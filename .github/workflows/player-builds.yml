@@ -22,12 +22,32 @@ jobs:
       - run: flutter pub get
       - run: flutter test test/schedule_test.dart
       - run: flutter build windows --release
-      - name: Pack
+      - name: Bundle VC++ runtime
+        shell: pwsh
+        run: |
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            Copy-Item "$env:WINDIR\System32\$dll" build/windows/x64/runner/Release/
+          }
+      - name: Pack zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath signage-player-windows-x64.zip
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value)
+          $release = (Resolve-Path build/windows/x64/runner/Release).Path
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$release" windows/installer/signage-player.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: signage-player-windows-x64
+          name: signage-player-windows-setup
+          path: player/windows/installer/output/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signage-player-windows-x64-zip
           path: player/signage-player-windows-x64.zip
 
   linux:

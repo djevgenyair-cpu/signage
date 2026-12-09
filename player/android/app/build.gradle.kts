@@ -29,11 +29,31 @@ android {
         versionName = flutter.versionName
     }
 
+    // Ключ выпуска лежит в репозитории (android/keystore/release.p12) и защищён паролем.
+    // Пароль задаётся переменной SIGNAGE_KEYSTORE_PASSWORD (в GitHub — секрет с тем же именем).
+    // Без пароля release-сборка подписывается отладочным ключом — годится только для разработки.
+    val releaseKeystore = rootProject.file("keystore/release.p12")
+    val releaseKeystorePassword = System.getenv("SIGNAGE_KEYSTORE_PASSWORD").orEmpty()
+
+    signingConfigs {
+        if (releaseKeystorePassword.isNotEmpty()) {
+            create("release") {
+                storeFile = releaseKeystore
+                storeType = "PKCS12"
+                storePassword = releaseKeystorePassword
+                keyAlias = "signage"
+                keyPassword = releaseKeystorePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseKeystorePassword.isNotEmpty()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

@@ -6,6 +6,14 @@ on:
     paths: ['player/**', '.github/workflows/player-builds.yml']
   workflow_dispatch:
   workflow_call:
+    inputs:
+      require_release_key:
+        description: Падать, если нет пароля ключа выпуска Android
+        type: boolean
+        default: false
+    secrets:
+      SIGNAGE_KEYSTORE_PASSWORD:
+        required: false
 
 jobs:
   windows:
@@ -137,3 +145,44 @@ jobs:
           path: |
             player/signage-player-linux-x64.tar.gz
             player/dist/*.deb
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: player
+    env:
+      SIGNAGE_KEYSTORE_PASSWORD: ${{ secrets.SIGNAGE_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release key
+        if: ${{ inputs.require_release_key }}
+        run: |
+          if [ -z "$SIGNAGE_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Не задан секрет SIGNAGE_KEYSTORE_PASSWORD (Settings → Secrets and variables → Actions)"
+            exit 1
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - name: Verify signature
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee certs.txt
+          if [ -n "$SIGNAGE_KEYSTORE_PASSWORD" ]; then
+            grep -q "CN=Signage Player" certs.txt || { echo "::error::APK подписан не ключом выпуска"; exit 1; }
+          fi
+          VERSION=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml)
+          mkdir -p dist && cp "$APK" "dist/signage-player-$VERSION.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signage-player-android
+          path: player/dist/*.apk

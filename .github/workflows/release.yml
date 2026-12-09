@@ -15,6 +15,9 @@ permissions:
 jobs:
   player:
     uses: ./.github/workflows/player-builds.yml
+    with:
+      require_release_key: true
+    secrets: inherit
   server:
     uses: ./.github/workflows/server-packages.yml
 
@@ -39,6 +42,11 @@ jobs:
           TAG="${GITHUB_REF_NAME##*/}"      # release/v1.2.3 -> v1.2.3
           TAG="${TAG#release-}"             # claude/release-v1.2.3 -> v1.2.3
           sed "s|(\.\./\.\./blob/main/README.md)|(https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/README.md)|" .github/release/notes.md > notes.md
-          gh release create "$TAG" upload/* --target "$GITHUB_SHA" \
-            --title "Signage ${TAG#v} (плеер $PLAYER, сервер $SERVER)" \
-            --notes-file notes.md
+          TITLE="Signage ${TAG#v} (плеер $PLAYER, сервер $SERVER)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Выпуск уже есть (повторный запуск): обновляем файлы и описание.
+            gh release upload "$TAG" upload/* --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file notes.md
+          else
+            gh release create "$TAG" upload/* --target "$GITHUB_SHA" --title "$TITLE" --notes-file notes.md
+          fi

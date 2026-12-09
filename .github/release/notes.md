@@ -6,7 +6,7 @@
 | `signage-player-windows-x64.zip` | Windows, переносная версия без установки |
 | `signage-player_*_amd64.deb` | **Ubuntu 24.04+.** `sudo apt install ./signage-player_*_amd64.deb` |
 | `signage-player-linux-x64.tar.gz` | Linux, архив без установки (нужен `libmpv2`) |
-| Android TV | APK собирается отдельно (`flutter build apk --release`) |
+| `signage-player-*.apk` | **Android TV и Android-приставки.** Режим киоска — см. README |
 
 **Сторож.** Плеер запускается при входе в систему и перезапускается, если его закрыли, он упал
 или завис (60 секунд без «пульса»).

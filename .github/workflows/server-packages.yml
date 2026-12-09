@@ -52,7 +52,7 @@ jobs:
         run: |
           set -eu
           export DEBIAN_FRONTEND=noninteractive
-          apt-get update
+          for i in 1 2 3; do apt-get update && break; sleep 20; done
           apt-get install -y ./signage-server_*_${{ matrix.arch }}.deb curl
           set -a; . /etc/signage-server/signage-server.env; set +a
           cd /opt/signage-server

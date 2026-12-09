@@ -18,6 +18,10 @@
 	<integer>10</integer>
 	<key>LimitLoadToSessionType</key>
 	<string>Aqua</string>
+	<key>StandardOutPath</key>
+	<string>/private/tmp/signage-player-hangcheck.log</string>
+	<key>StandardErrorPath</key>
+	<string>/private/tmp/signage-player-hangcheck.log</string>
 	<key>ProcessType</key>
 	<string>Standard</string>
 </dict>

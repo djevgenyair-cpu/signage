@@ -27,10 +27,12 @@ check() {
     kill -9 "$PID"
     rm -f "$MARK"
   else
+    echo "$(date '+%H:%M:%S') нет пульса ${AGE} с у pid $PID — проверю ещё раз"
     echo "$PID" > "$MARK"
   fi
 }
 
+echo "$(date '+%H:%M:%S') проверка зависания запущена (HOME=$HOME)"
 while :; do
   check
   sleep 15

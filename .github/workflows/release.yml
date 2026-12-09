@@ -28,10 +28,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -la artifacts
+          mkdir -p upload
+          find artifacts -type f -exec cp {} upload/ \;
+          ls -la upload
           PLAYER=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' player/pubspec.yaml)
           SERVER=$(node -p "require('./server/package.json').version")
           TAG="${GITHUB_REF_NAME}"
-          gh release create "$TAG" artifacts/* \
+          sed "s|(\.\./\.\./blob/main/README.md)|(https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/README.md)|" .github/release/notes.md > notes.md
+          gh release create "$TAG" upload/* \
             --title "Signage ${TAG#v} (плеер $PLAYER, сервер $SERVER)" \
-            --notes-file .github/release/notes.md
+            --notes-file notes.md

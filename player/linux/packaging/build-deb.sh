@@ -32,7 +32,7 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: Simple Signage <noreply@localhost>
 Installed-Size: $(du -sk "$ROOT" | cut -f1)
-Depends: libgtk-3-0t64 | libgtk-3-0, libmpv2, systemd
+Depends: libgtk-3-0t64 | libgtk-3-0, libmpv2, libegl1, libgles2, libgl1-mesa-dri, systemd
 Section: video
 Priority: optional
 Description: Плеер цифровых вывесок Signage

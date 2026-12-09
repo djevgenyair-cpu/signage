@@ -52,8 +52,10 @@ jobs:
         run: |
           set -eu
           export DEBIAN_FRONTEND=noninteractive
-          for i in 1 2 3; do apt-get update && break; sleep 20; done
-          apt-get install -y ./signage-server_*_${{ matrix.arch }}.deb curl
+          for i in 1 2 3; do
+            apt-get update && apt-get install -y ./signage-server_*_${{ matrix.arch }}.deb curl && break
+            [ $i = 3 ] && exit 1; sleep 20
+          done
           set -a; . /etc/signage-server/signage-server.env; set +a
           cd /opt/signage-server
           su -s /bin/sh signage -c "ADMIN_PASSWORD=$ADMIN_PASSWORD PORT=8080 DATA_DIR=/var/lib/signage-server /opt/signage-server/node/bin/node src/index.js" > /tmp/server.log 2>&1 &

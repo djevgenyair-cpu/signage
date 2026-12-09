@@ -23,11 +23,17 @@ jobs:
         working-directory: player
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - run: flutter --version
+      # Flutter из git, без subosito/flutter-action: в образе windows-2025-vs2026
+      # нет unzip, которым action распаковывает архив Flutter.
+      - name: Flutter
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 -b stable https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: |
+          flutter config --no-analytics
+          flutter --version
       - run: flutter pub get
       - run: flutter test test/schedule_test.dart
       - run: flutter build windows --release
@@ -157,8 +163,11 @@ jobs:
         run: |
           set -eu
           export DEBIAN_FRONTEND=noninteractive
-          for i in 1 2 3; do apt-get update && break; sleep 20; done
-          apt-get install -y ./dist/signage-player_*_${{ matrix.arch }}.deb xvfb xauth
+          # Повтор: зеркала обновляются, и файл из старого индекса может пропасть (404).
+          for i in 1 2 3; do
+            apt-get update && apt-get install -y ./dist/signage-player_*_${{ matrix.arch }}.deb xvfb xauth && break
+            [ $i = 3 ] && exit 1; sleep 20
+          done
           if ldd /opt/signage-player/signage_player | grep "not found"; then exit 1; fi
           xvfb-run -a -s "-screen 0 1280x720x24" sh -c '
             /opt/signage-player/signage_player > /tmp/player.log 2>&1 & P=$!

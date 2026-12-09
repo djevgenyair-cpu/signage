@@ -1,0 +1,88 @@
+name: Сборка плеера (macOS, Windows)
+
+# Запуск: вручную во вкладке Actions (можно указать тег релиза, куда положить файлы)
+# или автоматически при отправке тега вида v0.2.2.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Тег релиза, куда положить сборки (например v0.2.1). Пусто — только артефакты.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: player
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build macos --release
+      - name: Упаковать в DMG
+        run: |
+          V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          mkdir dmg
+          cp -R "build/macos/Build/Products/Release/Signage Player.app" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Signage Player" -srcfolder dmg -ov -format UDZO "../signage-player-$V-macos.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: signage-player-*-macos.dmg
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: player
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Упаковать в ZIP
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path pubspec.yaml -Pattern '^version:').Line -replace 'version:\s*','' -replace '\+.*',''
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "../signage-player-$v-windows.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: signage-player-*-windows.zip
+
+  release:
+    needs: [macos, windows]
+    if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Выложить в релиз
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Плеер ${TAG#v}" --notes "Сборки плеера."
+          gh release upload "$TAG" out/* -R "$GITHUB_REPOSITORY" --clobber

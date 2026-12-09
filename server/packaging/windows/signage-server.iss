@@ -1,4 +1,4 @@
-; Установщик сервера Signage для Windows (Inno Setup 6).
+﻿; Установщик сервера Signage для Windows (Inno Setup 6).
 ; Ожидает подготовленную папку (см. .github/workflows/server-packages.yml):
 ;   <StageDir>\node.exe, <StageDir>\signage-server.exe (WinSW), <StageDir>\server\...
 ; iscc /DAppVersion=x.y.z /DStageDir=<папка> signage-server.iss

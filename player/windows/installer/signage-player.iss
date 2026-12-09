@@ -1,4 +1,4 @@
-; Установщик Signage Player для Windows (Inno Setup 6).
+﻿; Установщик Signage Player для Windows (Inno Setup 6).
 ; Собирается в CI: iscc /DAppVersion=x.y.z /DSourceDir=<папка Release> signage-player.iss
 
 #ifndef AppVersion

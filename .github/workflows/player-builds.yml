@@ -243,39 +243,44 @@ jobs:
           lipo -archs "$BIN" | grep -q arm64 && lipo -archs "$BIN" | grep -q x86_64 || { echo "::error::сборка не универсальная"; exit 1; }
           macos/packaging/build-pkg.sh
       - name: Watchdog test (install, restart after kill and hang, stop)
+        timeout-minutes: 12
         run: |
           set -eu
+          # тайм-аут для каждой внешней команды: зависание даёт ошибку с журналом, а не час ожидания
+          t() { s=$1; shift; perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$s" "$@"; }
+          echo "$(date +%T) установка"
           PKG=$(ls dist/*.pkg)
-          sudo installer -pkg "$PKG" -target /
+          t 300 sudo installer -pkg "$PKG" -target / || { echo "::error::installer не завершился"; exit 1; }
+          echo "$(date +%T) установлено"
           ppid() { pgrep -u "$(id -u)" -x signage_player | head -1 || true; }
           wait_for() { for i in $(seq "$2"); do P=$(ppid); if [ -n "$P" ] && [ "$P" != "$1" ]; then echo "$P"; return 0; fi; sleep 1; done; return 1; }
           echo "консольный пользователь: $(stat -f %Su /dev/console), я: $(id -un)"
-          FIRST=$(wait_for none 30) || { launchctl print "gui/$(id -u)/com.simplesignage.signage-player" | head -30; echo "::error::сторож не запустил плеер"; exit 1; }
+          FIRST=$(wait_for none 30) || { t 20 launchctl print "gui/$(id -u)/com.simplesignage.signage-player" | head -30; echo "::error::сторож не запустил плеер"; exit 1; }
           echo "плеер запущен: $FIRST"
           kill -9 "$FIRST"
           SECOND=$(wait_for "$FIRST" 20) || { echo "::error::после kill -9 плеер не перезапущен"; exit 1; }
           echo "после kill -9 перезапущен: $SECOND"
           sleep 10
-          kill -STOP "$SECOND"
+          echo "$(date +%T) SIGSTOP"; kill -STOP "$SECOND"
           echo "плеер заморожен (SIGSTOP), ждём проверку зависания"
-          THIRD=$(wait_for "$SECOND" 180) || { cat ~/Library/Logs/SignagePlayer/watchdog.log || true; launchctl print "gui/$(id -u)/com.simplesignage.signage-player.hangcheck" | head -40; ls -la ~/Library/Application\ Support/SignagePlayer/ || true; echo "::error::зависший плеер не перезапущен"; exit 1; }
+          THIRD=$(wait_for "$SECOND" 180) || { cat ~/Library/Logs/SignagePlayer/watchdog.log || true; t 20 launchctl print "gui/$(id -u)/com.simplesignage.signage-player.hangcheck" | head -40; ls -la ~/Library/Application\ Support/SignagePlayer/ || true; echo "::error::зависший плеер не перезапущен"; exit 1; }
           echo "после зависания перезапущен: $THIRD"
           ps -axo pid,stat,etime,command | grep -E "signage_player|hangcheck" | grep -v grep || true
           if kill -0 "$SECOND" 2>/dev/null; then echo "::error::замороженный плеер $SECOND всё ещё жив"; exit 1; fi
           echo "--- журнал сторожа"; cat ~/Library/Logs/SignagePlayer/watchdog.log || true
           echo "--- вывод проверки зависания"; cat /private/tmp/signage-player-hangcheck.log || true
           grep -q "зависший плеер (pid $SECOND)" ~/Library/Logs/SignagePlayer/watchdog.log || { echo "::error::перезапуск не от проверки зависания"; exit 1; }
-          signage-watchdog stop-watchdog
+          echo "$(date +%T) stop-watchdog"; t 30 signage-watchdog stop-watchdog
           kill -9 "$THIRD"
           sleep 15
           [ -z "$(ppid)" ] || { echo "::error::после остановки сторожа плеер перезапустился"; exit 1; }
           echo "после остановки сторожа перезапусков нет"
-          signage-watchdog start
+          echo "$(date +%T) start"; t 30 signage-watchdog start
           wait_for none 20 >/dev/null || { echo "::error::start не запустил плеер"; exit 1; }
-          signage-watchdog stop
+          echo "$(date +%T) stop"; t 30 signage-watchdog stop
           sleep 5
           [ -z "$(ppid)" ] || { echo "::error::stop не закрыл плеер"; exit 1; }
-          signage-watchdog status
+          t 30 signage-watchdog status
           echo OK
       - uses: actions/upload-artifact@v4
         with:

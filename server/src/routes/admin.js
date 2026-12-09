@@ -1,0 +1,502 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { bearer } from '../auth.js';
+import { tx } from '../db.js';
+import { nowIso, removeExpired } from '../expiry.js';
+
+const TIME_RE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+
+class HttpError extends Error {
+  constructor(statusCode, message) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+const bad = (msg) => new HttpError(400, msg);
+const notFound = () => new HttpError(404, 'Не найдено');
+const id = (req) => Number(req.params.id);
+
+/** Сравнение имён без учёта регистра (в т. ч. кириллицы) и пробелов по краям. */
+const norm = (s) => String(s ?? '').trim().toLocaleLowerCase('ru');
+const nameTaken = (rows, name, exceptId = null) => rows.some((r) => r.id !== exceptId && norm(r.name) === norm(name));
+
+export default async function adminRoutes(app, { ctx }) {
+  const { db, auth, mediaDir } = ctx;
+
+  app.post('/login', async (req, reply) => {
+    if (!auth.checkPassword(req.body?.password ?? '')) return reply.code(401).send({ error: 'Неверный пароль' });
+    return { token: auth.adminToken };
+  });
+
+  app.addHook('onRequest', async (req, reply) => {
+    if (req.routeOptions.url === '/api/admin/login') return;
+    if (!auth.isAdmin(bearer(req))) return reply.code(401).send({ error: 'Требуется вход' });
+  });
+
+  // ---------- О сервере: адреса для плееров ----------
+  app.get('/info', async (req) => {
+    const port = Number(req.socket.localPort);
+    const addresses = Object.values(os.networkInterfaces())
+      .flat()
+      // 198.18.0.0/15 — служебная сеть VPN/прокси-клиентов, из локальной сети недоступна.
+      .filter((i) => i && i.family === 'IPv4' && !i.internal && !/^198\.(18|19)\./.test(i.address))
+      .map((i) => `http://${i.address}:${port}`);
+    const count = (t) => db.prepare(`SELECT count(*) AS n FROM ${t}`).get().n;
+    return {
+      version: JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version,
+      port,
+      addresses,
+      displays: db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n,
+      media: count('media'),
+      playlists: count('playlists'),
+    };
+  });
+
+  // ---------- Медиа ----------
+  app.get('/media', async () => {
+    removeExpired(db);
+    const now = nowIso();
+    return db
+      .prepare('SELECT id, name, type, mime, size, created_at AS createdAt, expires_at AS expiresAt, folder_id AS folderId FROM media ORDER BY id DESC')
+      .all()
+      .map((m) => ({ ...m, expired: m.expiresAt != null && m.expiresAt <= now }));
+  });
+
+  // Частичное обновление: { name?, expiresAt?, folderId? }. Истёкший файл сразу убирается из плейлистов.
+  app.put('/media/:id', async (req) => {
+    const m = db.prepare('SELECT id, name FROM media WHERE id = ?').get(id(req));
+    if (!m) throw notFound();
+    const body = req.body || {};
+    if ('name' in body) {
+      const name = String(body.name ?? '').trim();
+      const ext = path.extname(m.name);
+      if (!name || name === ext) throw bad('Введите имя');
+      if (name.length > 200 || /[\\/\u0000-\u001f]/.test(name)) throw bad('Недопустимое имя файла');
+      if (path.extname(name).toLowerCase() !== ext.toLowerCase()) throw bad(`Расширение должно остаться ${ext || '(без расширения)'}`);
+      if (nameTaken(db.prepare('SELECT id, name FROM media').all(), name, m.id)) {
+        throw new HttpError(409, `Файл «${name}» уже есть в библиотеке`);
+      }
+      db.prepare('UPDATE media SET name = ? WHERE id = ?').run(name, m.id);
+    }
+    if ('folderId' in body) {
+      db.prepare('UPDATE media SET folder_id = ? WHERE id = ?').run(mediaFolders.check(body.folderId), m.id);
+    }
+    let removed = 0;
+    if ('expiresAt' in body) {
+      const raw = body.expiresAt;
+      let expiresAt = null;
+      if (raw != null && raw !== '') {
+        const d = new Date(raw);
+        if (Number.isNaN(d.getTime())) throw bad('Неверная дата окончания');
+        expiresAt = d.toISOString();
+      }
+      db.prepare('UPDATE media SET expires_at = ? WHERE id = ?').run(expiresAt, m.id);
+      removed = removeExpired(db);
+    }
+    return { ok: true, removedFromPlaylists: removed };
+  });
+
+  app.post('/media', async (req) => {
+    const file = await req.file();
+    if (!file) throw bad('Нет файла');
+    const type = file.mimetype.startsWith('image/') ? 'image' : file.mimetype.startsWith('video/') ? 'video' : null;
+    if (!type) {
+      file.file.resume();
+      throw bad('Поддерживаются только изображения и видео');
+    }
+    // Необязательное поле name (идёт в форме до файла) — новое имя при переименовании дубликата.
+    const custom = String(file.fields?.name?.value ?? '').trim();
+    let folderId = null;
+    try {
+      folderId = mediaFolders.check(file.fields?.folderId?.value); // тоже идёт до файла
+    } catch (e) {
+      file.file.resume();
+      throw e;
+    }
+    const name = custom || file.filename;
+    const fail = (err) => {
+      file.file.resume();
+      throw err;
+    };
+    if (custom) {
+      if (custom.length > 200 || /[\\/\u0000-\u001f]/.test(custom)) fail(bad('Недопустимое имя файла'));
+      if (path.extname(custom).toLowerCase() !== path.extname(file.filename).toLowerCase()) {
+        fail(bad(`Расширение должно остаться ${path.extname(file.filename) || '(без расширения)'}`));
+      }
+    }
+    if (nameTaken(db.prepare('SELECT id, name FROM media').all(), name)) {
+      fail(new HttpError(409, `Файл «${name}» уже есть в библиотеке`));
+    }
+    const ext = path.extname(file.filename).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 10);
+    const filename = crypto.randomUUID() + ext;
+    const dest = path.join(mediaDir, filename);
+    const hash = crypto.createHash('sha256');
+    let size = 0;
+    const meter = new Transform({
+      transform(chunk, _enc, cb) {
+        hash.update(chunk);
+        size += chunk.length;
+        cb(null, chunk);
+      },
+    });
+    try {
+      await pipeline(file.file, meter, fs.createWriteStream(dest));
+      if (file.file.truncated) throw new HttpError(413, 'Файл слишком большой');
+    } catch (e) {
+      fs.rmSync(dest, { force: true });
+      throw e;
+    }
+    const r = db
+      .prepare('INSERT INTO media (name, type, filename, mime, size, sha256, folder_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(name, type, filename, file.mimetype, size, hash.digest('hex'), folderId);
+    return { id: Number(r.lastInsertRowid) };
+  });
+
+  app.get('/media/:id/file', async (req, reply) => {
+    const m = db.prepare('SELECT filename FROM media WHERE id = ?').get(id(req));
+    if (!m) throw notFound();
+    return reply.sendFile(m.filename, mediaDir);
+  });
+
+  // Удаление нескольких файлов: { ids: [..] }. Файлы пропадают и из всех плейлистов.
+  app.post('/media/delete', async (req) => {
+    const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number))].filter(Number.isInteger);
+    if (!ids.length) throw bad('Не выбраны файлы');
+    const get = db.prepare('SELECT id, filename FROM media WHERE id = ?');
+    const rows = ids.map((i) => get.get(i)).filter(Boolean);
+    const inPlaylists = db
+      .prepare(`SELECT count(DISTINCT playlist_id) AS n FROM playlist_items WHERE media_id IN (${rows.map(() => '?').join(',') || 'NULL'})`)
+      .get(...rows.map((r) => r.id)).n;
+    tx(db, () => {
+      const del = db.prepare('DELETE FROM media WHERE id = ?');
+      for (const r of rows) del.run(r.id);
+    });
+    for (const r of rows) fs.rmSync(path.join(mediaDir, r.filename), { force: true });
+    return { deleted: rows.length, playlistsAffected: inPlaylists };
+  });
+
+  app.delete('/media/:id', async (req) => {
+    const m = db.prepare('SELECT filename FROM media WHERE id = ?').get(id(req));
+    if (!m) throw notFound();
+    db.prepare('DELETE FROM media WHERE id = ?').run(id(req));
+    fs.rmSync(path.join(mediaDir, m.filename), { force: true });
+    return { ok: true };
+  });
+
+  // ---------- Плейлисты ----------
+  app.get('/playlists', async () => {
+    removeExpired(db);
+    return db
+      .prepare(
+        `SELECT p.id, p.name, p.updated_at, p.folder_id AS folderId, f.name AS folderName, count(i.id) AS items
+         FROM playlists p
+         LEFT JOIN playlist_items i ON i.playlist_id = p.id
+         LEFT JOIN playlist_folders f ON f.id = p.folder_id
+         GROUP BY p.id ORDER BY p.name`,
+      )
+      .all();
+  });
+
+  app.get('/playlists/:id', async (req) => {
+    removeExpired(db);
+    const p = db.prepare('SELECT id, name, folder_id AS folderId FROM playlists WHERE id = ?').get(id(req));
+    if (!p) throw notFound();
+    const items = db
+      .prepare(
+        `SELECT i.media_id AS mediaId, i.duration, m.name, m.type, m.expires_at AS expiresAt
+         FROM playlist_items i JOIN media m ON m.id = i.media_id
+         WHERE i.playlist_id = ? ORDER BY i.position`,
+      )
+      .all(id(req));
+    return { ...p, items };
+  });
+
+  app.post('/playlists', async (req) => {
+    const name = String(req.body?.name ?? '').trim();
+    if (!name) throw bad('Укажите название');
+    if (nameTaken(db.prepare('SELECT id, name FROM playlists').all(), name)) {
+      throw new HttpError(409, `Плейлист «${name}» уже существует`);
+    }
+    const r = db.prepare('INSERT INTO playlists (name, folder_id) VALUES (?, ?)').run(name, checkFolder(req.body?.folderId));
+    return { id: Number(r.lastInsertRowid) };
+  });
+
+  app.put('/playlists/:id', async (req) => {
+    const pid = id(req);
+    if (!db.prepare('SELECT 1 FROM playlists WHERE id = ?').get(pid)) throw notFound();
+    // Только перенос в другую папку: { folderId } без name и items.
+    if (req.body && 'folderId' in req.body && !('name' in req.body) && !('items' in req.body)) {
+      db.prepare('UPDATE playlists SET folder_id = ? WHERE id = ?').run(checkFolder(req.body.folderId), pid);
+      return { ok: true };
+    }
+    const name = String(req.body?.name ?? '').trim();
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (!name) throw bad('Укажите название');
+    if (nameTaken(db.prepare('SELECT id, name FROM playlists').all(), name, pid)) {
+      throw new HttpError(409, `Плейлист «${name}» уже существует`);
+    }
+    const getMedia = db.prepare('SELECT name, expires_at FROM media WHERE id = ?');
+    const now = nowIso();
+    for (const it of items) {
+      const m = getMedia.get(Number(it.mediaId));
+      if (!m) throw bad(`Медиа ${it.mediaId} не существует`);
+      if (m.expires_at != null && m.expires_at <= now) throw bad(`Срок действия «${m.name}» истёк`);
+      if (it.duration != null && !(Number.isInteger(it.duration) && it.duration > 0)) {
+        throw bad('Длительность должна быть целым числом секунд больше нуля');
+      }
+    }
+    const folderId = req.body && 'folderId' in req.body ? checkFolder(req.body.folderId) : undefined;
+    tx(db, () => {
+      db.prepare("UPDATE playlists SET name = ?, updated_at = datetime('now') WHERE id = ?").run(name, pid);
+      if (folderId !== undefined) db.prepare('UPDATE playlists SET folder_id = ? WHERE id = ?').run(folderId, pid);
+      db.prepare('DELETE FROM playlist_items WHERE playlist_id = ?').run(pid);
+      const ins = db.prepare('INSERT INTO playlist_items (playlist_id, media_id, position, duration) VALUES (?, ?, ?, ?)');
+      items.forEach((it, pos) => ins.run(pid, Number(it.mediaId), pos, it.duration ?? null));
+    });
+    return { ok: true };
+  });
+
+  app.delete('/playlists/:id', async (req) => {
+    db.prepare('DELETE FROM playlists WHERE id = ?').run(id(req));
+    return { ok: true };
+  });
+
+  // ---------- Папки (плейлистов и медиа) ----------
+  // Только для порядка в админке. Содержимое удалённой папки попадает в «Без папки».
+  const checkFolder = (v) => playlistFolders.check(v);
+  function folderRoutes(prefix, table, itemTable) {
+    const check = (v) => {
+      if (v == null || v === '') return null;
+      if (!db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(Number(v))) throw bad('Папка не найдена');
+      return Number(v);
+    };
+    const parentOf = (fid) => db.prepare(`SELECT parent_id AS p FROM ${table} WHERE id = ?`).get(fid)?.p ?? null;
+    // Имя уникально среди папок одного уровня.
+    const folderName = (name, parentId, exceptId = null) => {
+      name = String(name ?? '').trim();
+      if (!name) throw bad('Укажите название папки');
+      const siblings = db.prepare(`SELECT id, name FROM ${table} WHERE parent_id IS ?`).all(parentId);
+      if (nameTaken(siblings, name, exceptId)) throw new HttpError(409, `Папка «${name}» здесь уже есть`);
+      return name;
+    };
+    app.get(prefix, async () =>
+      db
+        .prepare(
+          `SELECT f.id, f.name, f.parent_id AS parentId, count(x.id) AS items
+           FROM ${table} f LEFT JOIN ${itemTable} x ON x.folder_id = f.id
+           GROUP BY f.id ORDER BY f.name COLLATE NOCASE`,
+        )
+        .all(),
+    );
+    app.post(prefix, async (req) => {
+      const parentId = check(req.body?.parentId);
+      const r = db.prepare(`INSERT INTO ${table} (name, parent_id) VALUES (?, ?)`).run(folderName(req.body?.name, parentId), parentId);
+      return { id: Number(r.lastInsertRowid) };
+    });
+    // { name?, parentId? } — переименовать и/или переложить в другую папку (null — на верхний уровень).
+    app.put(`${prefix}/:id`, async (req) => {
+      const fid = id(req);
+      const f = db.prepare(`SELECT id, name, parent_id AS parentId FROM ${table} WHERE id = ?`).get(fid);
+      if (!f) throw notFound();
+      const body = req.body || {};
+      let parentId = f.parentId;
+      if ('parentId' in body) {
+        parentId = check(body.parentId);
+        for (let p = parentId; p != null; p = parentOf(p)) {
+          if (p === fid) throw bad('Нельзя положить папку саму в себя');
+        }
+      }
+      const name = folderName('name' in body ? body.name : f.name, parentId, fid);
+      db.prepare(`UPDATE ${table} SET name = ?, parent_id = ? WHERE id = ?`).run(name, parentId, fid);
+      return { ok: true };
+    });
+    // Удаление: содержимое и подпапки переходят на уровень выше.
+    app.delete(`${prefix}/:id`, async (req) => {
+      const fid = id(req);
+      const parentId = parentOf(fid);
+      tx(db, () => {
+        db.prepare(`UPDATE ${itemTable} SET folder_id = ? WHERE folder_id = ?`).run(parentId, fid);
+        const taken = db.prepare(`SELECT id, name FROM ${table} WHERE parent_id IS ? AND id != ?`).all(parentId, fid);
+        for (const sub of db.prepare(`SELECT id, name FROM ${table} WHERE parent_id = ?`).all(fid)) {
+          let name = sub.name;
+          for (let i = 2; nameTaken(taken, name); i++) name = `${sub.name} (${i})`;
+          taken.push({ id: sub.id, name });
+          db.prepare(`UPDATE ${table} SET parent_id = ?, name = ? WHERE id = ?`).run(parentId, name, sub.id);
+        }
+        db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(fid);
+      });
+      return { ok: true };
+    });
+    return { check };
+  }
+
+  const playlistFolders = folderRoutes('/folders', 'playlist_folders', 'playlists');
+  const mediaFolders = folderRoutes('/media-folders', 'media_folders', 'media');
+
+  // ---------- Группы ----------
+  app.get('/groups', async () =>
+    db
+      .prepare(
+        `SELECT g.id, g.name,
+                (SELECT count(*) FROM displays d WHERE d.group_id = g.id AND d.paired = 1) AS displays,
+                (SELECT count(*) FROM schedules s WHERE s.group_id = g.id) AS schedules
+         FROM display_groups g ORDER BY g.name COLLATE NOCASE`,
+      )
+      .all(),
+  );
+
+  const groupName = (req, exceptId = null) => {
+    const name = String(req.body?.name ?? '').trim();
+    if (!name) throw bad('Укажите название');
+    if (nameTaken(db.prepare('SELECT id, name FROM display_groups').all(), name, exceptId)) {
+      throw new HttpError(409, `Группа «${name}» уже существует`);
+    }
+    return name;
+  };
+  /** Пустое значение — «без группы». */
+  const checkGroup = (v) => {
+    if (v == null || v === '') return null;
+    if (!db.prepare('SELECT 1 FROM display_groups WHERE id = ?').get(Number(v))) throw bad('Группа не найдена');
+    return Number(v);
+  };
+
+  app.post('/groups', async (req) => {
+    const r = db.prepare('INSERT INTO display_groups (name) VALUES (?)').run(groupName(req));
+    return { id: Number(r.lastInsertRowid) };
+  });
+
+  app.put('/groups/:id', async (req) => {
+    if (!db.prepare('SELECT 1 FROM display_groups WHERE id = ?').get(id(req))) throw notFound();
+    db.prepare('UPDATE display_groups SET name = ? WHERE id = ?').run(groupName(req, id(req)), id(req));
+    return { ok: true };
+  });
+
+  app.delete('/groups/:id', async (req) => {
+    db.prepare('DELETE FROM display_groups WHERE id = ?').run(id(req));
+    return { ok: true };
+  });
+
+  // ---------- Экраны ----------
+  /** Пустое значение — «по расписанию группы». */
+  const checkPlaylist = (v) => {
+    if (v == null || v === '') return null;
+    if (!db.prepare('SELECT 1 FROM playlists WHERE id = ?').get(Number(v))) throw bad('Плейлист не найден');
+    return Number(v);
+  };
+
+  app.get('/displays', async () =>
+    db
+      .prepare(
+        `SELECT d.id, d.name, d.group_id AS groupId, g.name AS groupName, d.playlist_id AS playlistId, d.muted,
+                d.platform, d.app_version AS appVersion,
+                d.ip, d.last_seen AS lastSeen,
+                CAST(strftime('%s', 'now') - strftime('%s', d.last_seen) AS INTEGER) AS seenAgo
+         FROM displays d LEFT JOIN display_groups g ON g.id = d.group_id
+         WHERE d.paired = 1 ORDER BY d.name`,
+      )
+      .all(),
+  );
+
+  app.post('/displays/pair', async (req) => {
+    const code = String(req.body?.code ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const name = String(req.body?.name ?? '').trim() || `Экран ${code}`;
+    const groupId = checkGroup(req.body?.groupId);
+    const playlistId = checkPlaylist(req.body?.playlistId);
+    const d = db.prepare('SELECT id FROM displays WHERE paired = 0 AND pair_code = ?').get(code);
+    if (!d) throw bad('Код не найден. Проверьте код на экране устройства.');
+    db.prepare('UPDATE displays SET paired = 1, pair_code = NULL, name = ?, group_id = ?, playlist_id = ? WHERE id = ?').run(
+      name,
+      groupId,
+      playlistId,
+      d.id,
+    );
+    return { id: d.id };
+  });
+
+  app.put('/displays/:id', async (req) => {
+    // Только звук: { muted }.
+    if (req.body && 'muted' in req.body && !('name' in req.body)) {
+      const r = db.prepare('UPDATE displays SET muted = ? WHERE id = ? AND paired = 1').run(req.body.muted ? 1 : 0, id(req));
+      if (r.changes === 0) throw notFound();
+      return { ok: true };
+    }
+    // Только перенос в другую группу: { groupId } без name.
+    if (req.body && 'groupId' in req.body && !('name' in req.body)) {
+      const r = db.prepare('UPDATE displays SET group_id = ? WHERE id = ? AND paired = 1').run(checkGroup(req.body.groupId), id(req));
+      if (r.changes === 0) throw notFound();
+      return { ok: true };
+    }
+    const name = String(req.body?.name ?? '').trim();
+    if (!name) throw bad('Укажите название');
+    const groupId = checkGroup(req.body?.groupId);
+    const playlistId = checkPlaylist(req.body?.playlistId);
+    const r = db
+      .prepare('UPDATE displays SET name = ?, group_id = ?, playlist_id = ? WHERE id = ? AND paired = 1')
+      .run(name, groupId, playlistId, id(req));
+    if (r.changes === 0) throw notFound();
+    return { ok: true };
+  });
+
+  app.delete('/displays/:id', async (req) => {
+    db.prepare('DELETE FROM displays WHERE id = ?').run(id(req));
+    return { ok: true };
+  });
+
+  // ---------- Расписание ----------
+  app.get('/schedules', async () =>
+    db
+      .prepare(
+        `SELECT s.id, s.playlist_id AS playlistId, p.name AS playlistName, s.group_id AS groupId, g.name AS groupName,
+                s.days, s.start_time AS start, s.end_time AS end, s.priority
+         FROM schedules s
+         JOIN playlists p ON p.id = s.playlist_id
+         JOIN display_groups g ON g.id = s.group_id
+         ORDER BY g.name, s.priority DESC, s.start_time`,
+      )
+      .all(),
+  );
+
+  /** Проверка правила расписания; exceptId — правило, которое сейчас редактируют. */
+  const scheduleBody = (b = {}, exceptId = null) => {
+    const days = [...new Set(String(b.days ?? '1234567').split(''))].filter((d) => /[1-7]/.test(d)).sort().join('');
+    const start = String(b.start ?? '00:00');
+    const end = String(b.end ?? '24:00');
+    if (!days) throw bad('Выберите хотя бы один день');
+    if (!TIME_RE.test(start) || !TIME_RE.test(end) || start === '24:00') throw bad('Время в формате ЧЧ:ММ');
+    if (start === end) throw bad('Начало и конец совпадают');
+    const priority = Number.parseInt(b.priority ?? 0, 10) || 0;
+    if (!db.prepare('SELECT 1 FROM playlists WHERE id = ?').get(Number(b.playlistId))) throw bad('Выберите плейлист');
+    if (!db.prepare('SELECT 1 FROM display_groups WHERE id = ?').get(Number(b.groupId))) throw bad('Выберите группу');
+    const same = db
+      .prepare(
+        'SELECT 1 FROM schedules WHERE playlist_id = ? AND group_id = ? AND days = ? AND start_time = ? AND end_time = ? AND id IS NOT ?',
+      )
+      .get(Number(b.playlistId), Number(b.groupId), days, start, end, exceptId);
+    if (same) throw new HttpError(409, 'Такое правило уже есть: тот же плейлист, группа, дни и время');
+    return [Number(b.playlistId), Number(b.groupId), days, start, end, priority];
+  };
+
+  app.post('/schedules', async (req) => {
+    const r = db
+      .prepare('INSERT INTO schedules (playlist_id, group_id, days, start_time, end_time, priority) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(...scheduleBody(req.body));
+    return { id: Number(r.lastInsertRowid) };
+  });
+
+  app.put('/schedules/:id', async (req) => {
+    const sid = id(req);
+    if (!db.prepare('SELECT 1 FROM schedules WHERE id = ?').get(sid)) throw notFound();
+    db.prepare('UPDATE schedules SET playlist_id = ?, group_id = ?, days = ?, start_time = ?, end_time = ?, priority = ? WHERE id = ?')
+      .run(...scheduleBody(req.body, sid), sid);
+    return { ok: true };
+  });
+
+  app.delete('/schedules/:id', async (req) => {
+    db.prepare('DELETE FROM schedules WHERE id = ?').run(id(req));
+    return { ok: true };
+  });
+}

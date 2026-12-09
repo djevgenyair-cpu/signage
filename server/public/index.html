@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Signage — админка</title>
+  <script>
+    // Тема применяется до отрисовки, чтобы не было вспышки светлого фона.
+    (function () {
+      var t = localStorage.getItem('theme') || 'system';
+      if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="login" class="login" hidden>
+    <form id="login-form" class="login-card">
+      <div class="brand brand-lg"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5v11l9-5.5z"/></svg></span>Signage</div>
+      <p class="muted">Панель управления экранами</p>
+      <input type="password" name="password" placeholder="Пароль" autofocus required>
+      <button>Войти</button>
+      <p class="error" id="login-error"></p>
+    </form>
+  </div>
+
+  <div id="app" class="shell" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5v11l9-5.5z"/></svg></span>Signage</div>
+      <nav>
+        <a href="#displays"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>Экраны</span></a>
+        <a href="#media"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg><span>Медиа</span></a>
+        <a href="#playlists"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h12M4 12h12M4 18h8"/><path d="M17 15v6l4-3z"/></svg><span>Плейлисты</span></a>
+        <a href="#schedule"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Расписание</span></a>
+        <a href="#settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Настройки</span></a>
+      </nav>
+      <div class="sidebar-foot">
+        <button class="icon-btn" id="theme-toggle" title="Переключить тему">
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        </button>
+        <button class="icon-btn" id="logout" title="Выйти"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button>
+      </div>
+    </aside>
+    <div class="content">
+      <header class="page-head"><h1 id="page-title"></h1><p class="muted" id="page-sub"></p></header>
+      <main id="view"></main>
+    </div>
+  </div>
+  <div id="toast" hidden></div>
+  <dialog id="preview">
+    <div class="row" style="flex-wrap:nowrap;margin-bottom:10px">
+      <h3 id="preview-title" class="grow" style="margin:0;overflow-wrap:anywhere"></h3>
+      <button class="secondary" id="preview-close" title="Закрыть">✕</button>
+    </div>
+    <div id="preview-body"></div>
+    <p class="muted small" id="preview-meta" style="margin:10px 0 0"></p>
+  </dialog>
+  <dialog id="dup">
+    <h3>Такой файл уже есть</h3>
+    <p id="dup-text"></p>
+    <label class="muted small" for="dup-name">Новое имя</label>
+    <div class="row" style="flex-wrap:nowrap;margin-top:4px">
+      <input id="dup-name" class="grow" autocomplete="off">
+      <span id="dup-ext" class="muted"></span>
+    </div>
+    <p class="error small" id="dup-error"></p>
+    <div class="row" style="justify-content:space-between">
+      <button class="link" value="skip-all">Пропустить все дубликаты</button>
+      <div class="row">
+        <button class="secondary" value="skip">Пропустить</button>
+        <button value="rename">Переименовать</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="unsaved">
+    <h3>Сохранить изменения?</h3>
+    <p id="unsaved-text"></p>
+    <div class="row" style="justify-content:flex-end">
+      <button class="secondary" value="cancel">Отмена</button>
+      <button class="secondary" value="discard">Не сохранять</button>
+      <button value="save" autofocus>Сохранить</button>
+    </div>
+  </dialog>
+  <dialog id="picker"></dialog>
+  <dialog id="ask"></dialog>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Fastify from 'fastify';
+import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import { openDb } from './db.js';
+import { createAuth } from './auth.js';
+import { removeExpired } from './expiry.js';
+import adminRoutes from './routes/admin.js';
+import playerRoutes from './routes/player.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(here, '..', 'data'));
+const MEDIA_DIR = path.join(DATA_DIR, 'media');
+const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 2048);
+fs.mkdirSync(MEDIA_DIR, { recursive: true });
+
+const ctx = {
+  db: openDb(path.join(DATA_DIR, 'signage.db')),
+  auth: createAuth(DATA_DIR),
+  mediaDir: MEDIA_DIR,
+};
+
+const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' }, trustProxy: true });
+// Обработчик ошибок задаётся до плагинов, чтобы они его унаследовали.
+app.setErrorHandler((err, req, reply) => {
+  const status = err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
+  if (status === 500) req.log.error(err);
+  reply.code(status).send({ error: status === 500 ? 'Внутренняя ошибка сервера' : err.message });
+});
+
+await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024, files: 1 } });
+await app.register(fastifyStatic, { root: path.join(here, '..', 'public') });
+await app.register(adminRoutes, { prefix: '/api/admin', ctx });
+await app.register(playerRoutes, { prefix: '/api/player', ctx });
+
+// Раз в минуту убираем из плейлистов медиа с истёкшим сроком действия.
+const sweepExpired = () => {
+  try {
+    const n = removeExpired(ctx.db);
+    if (n) app.log.info(`Убрано из плейлистов по сроку действия: ${n}`);
+  } catch (e) {
+    app.log.error(e);
+  }
+};
+sweepExpired();
+setInterval(sweepExpired, 60_000).unref();
+
+await app.listen({ port: Number(process.env.PORT || 8080), host: process.env.HOST || '0.0.0.0' });

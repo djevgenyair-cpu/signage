@@ -1,0 +1,10 @@
+#!/bin/sh
+# Перед обновлением останавливаем плеер и сторожа текущего пользователя.
+LABEL=com.simplesignage.signage-player
+USER_ID=$(stat -f %u /dev/console)
+if [ "$USER_ID" != 0 ]; then
+  launchctl bootout "gui/$USER_ID/$LABEL.hangcheck" 2>/dev/null || true
+  launchctl bootout "gui/$USER_ID/$LABEL" 2>/dev/null || true
+fi
+pkill -x signage_player 2>/dev/null || true
+exit 0

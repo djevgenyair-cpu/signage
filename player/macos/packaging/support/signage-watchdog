@@ -1,0 +1,34 @@
+#!/bin/sh
+# Управление сторожем Signage Player на macOS.
+LABEL=com.simplesignage.signage-player
+STOP=/private/tmp/signage-player-watchdog.stopped
+DOMAIN="gui/$(id -u)"
+
+case "$1" in
+  stop-watchdog)
+    touch "$STOP"
+    echo "Сторож остановлен, плеер продолжает работать без перезапусков." ;;
+  stop)
+    touch "$STOP"
+    pkill -u "$(id -u)" -x signage_player
+    echo "Плеер закрыт, сторож остановлен." ;;
+  start)
+    rm -f "$STOP"
+    launchctl kickstart "$DOMAIN/$LABEL" && echo "Сторож включён, плеер запущен." ;;
+  restart)
+    rm -f "$STOP"
+    launchctl kickstart -k "$DOMAIN/$LABEL" && echo "Плеер перезапущен." ;;
+  status)
+    if [ -e "$STOP" ]; then echo "Сторож: выключен"; else echo "Сторож: включён"; fi
+    PID=$(pgrep -u "$(id -u)" -x signage_player | head -1)
+    if [ -n "$PID" ]; then echo "Плеер: работает (pid $PID)"; else echo "Плеер: не запущен"; fi ;;
+  *)
+    echo "Использование: signage-watchdog start|stop|stop-watchdog|restart|status"
+    echo "  start          включить сторожа и запустить плеер"
+    echo "  stop           закрыть плеер и остановить сторожа"
+    echo "  stop-watchdog  остановить только сторожа (плеер продолжит работу)"
+    echo "  restart        перезапустить плеер"
+    echo "  status         состояние"
+    echo "Сторож остаётся выключенным до перезагрузки или команды start."
+    exit 1 ;;
+esac

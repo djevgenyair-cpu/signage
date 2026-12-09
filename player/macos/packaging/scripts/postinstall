@@ -1,0 +1,22 @@
+#!/bin/sh
+# Включает сторожа: агенты launchd для всех пользователей (при входе) и сразу —
+# для пользователя, который сейчас вошёл в систему.
+LABEL=com.simplesignage.signage-player
+SUPPORT="/Library/Application Support/SignagePlayer"
+for L in "$LABEL" "$LABEL.hangcheck"; do
+  chown root:wheel "/Library/LaunchAgents/$L.plist"
+  chmod 644 "/Library/LaunchAgents/$L.plist"
+done
+chmod 755 "$SUPPORT/hangcheck.sh" "$SUPPORT/signage-watchdog" "$SUPPORT/uninstall.sh"
+mkdir -p /usr/local/bin
+ln -sf "$SUPPORT/signage-watchdog" /usr/local/bin/signage-watchdog
+rm -f /private/tmp/signage-player-watchdog.stopped
+
+USER_ID=$(stat -f %u /dev/console)
+if [ "$USER_ID" != 0 ]; then
+  for L in "$LABEL" "$LABEL.hangcheck"; do
+    launchctl bootout "gui/$USER_ID/$L" 2>/dev/null || true
+    launchctl bootstrap "gui/$USER_ID" "/Library/LaunchAgents/$L.plist" || true
+  done
+fi
+exit 0

@@ -1,0 +1,329 @@
+name: Player builds
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['player/**', '.github/workflows/player-builds.yml']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      require_release_key:
+        description: Падать, если нет пароля ключа выпуска Android
+        type: boolean
+        default: false
+    secrets:
+      SIGNAGE_KEYSTORE_PASSWORD:
+        required: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: player
+    steps:
+      - uses: actions/checkout@v4
+      # Flutter из git, без subosito/flutter-action: в образе windows-2025-vs2026
+      # нет unzip, которым action распаковывает архив Flutter.
+      - name: Flutter
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 -b stable https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: |
+          flutter config --no-analytics
+          flutter --version
+      - run: flutter pub get
+      - run: flutter test test/schedule_test.dart
+      - run: flutter build windows --release
+      - name: Watchdog test (restart after kill, stop)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = (Resolve-Path build/windows/x64/runner/Release).Path
+          if (-not (Test-Path "$dir\signage_watchdog.exe")) { throw 'signage_watchdog.exe не попал в сборку' }
+          function PlayerPid { (Get-Process signage_player -ErrorAction SilentlyContinue | Select-Object -First 1).Id }
+          Start-Process "$dir\signage_watchdog.exe"
+          Start-Sleep 15
+          $first = PlayerPid
+          if (-not $first) { throw 'сторож не запустил плеер' }
+          Write-Host "плеер запущен: pid $first"
+          Stop-Process -Id $first -Force
+          Start-Sleep 8
+          $second = PlayerPid
+          if (-not $second -or $second -eq $first) { throw 'сторож не перезапустил плеер' }
+          Write-Host "после закрытия перезапущен: pid $second"
+          & "$dir\signage_watchdog.exe" --stop-watchdog | Out-Null
+          Start-Sleep 3
+          if (Get-Process signage_watchdog -ErrorAction SilentlyContinue) { throw 'сторож не остановился' }
+          if (-not (PlayerPid)) { throw '--stop-watchdog не должен закрывать плеер' }
+          Stop-Process -Id (PlayerPid) -Force
+          Start-Sleep 8
+          if (PlayerPid) { throw 'после остановки сторожа плеер не должен перезапускаться' }
+          Write-Host 'после остановки сторожа перезапусков нет'
+          Start-Process "$dir\signage_watchdog.exe"
+          Start-Sleep 10
+          & "$dir\signage_watchdog.exe" --stop | Out-Null
+          Start-Sleep 3
+          if ((PlayerPid) -or (Get-Process signage_watchdog -ErrorAction SilentlyContinue)) { throw '--stop не закрыл плеер и сторожа' }
+          Get-Content "$env:LOCALAPPDATA\SignagePlayer\watchdog.log"
+          Write-Host 'OK'
+      - name: Bundle VC++ runtime
+        shell: pwsh
+        run: |
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            Copy-Item "$env:WINDIR\System32\$dll" build/windows/x64/runner/Release/
+          }
+      - name: Pack zip
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath signage-player-windows-x64.zip
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value)
+          $release = (Resolve-Path build/windows/x64/runner/Release).Path
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$release" windows/installer/signage-player.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signage-player-windows-setup
+          path: player/windows/installer/output/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signage-player-windows-x64-zip
+          path: player/signage-player-windows-x64.zip
+
+  linux:
+    # Сборка внутри Debian 12: пакет, собранный со старой glibc, работает и на новых
+    # системах — Debian 12, Debian 13, Ubuntu 24.04+.
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:12
+    defaults:
+      run:
+        working-directory: player
+    steps:
+      - name: System packages
+        working-directory: /
+        run: |
+          for i in 1 2 3; do apt-get update && break; sleep 20; done
+          apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip \
+            build-essential clang lld cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+            libstdc++-12-dev libmpv-dev mpv file
+          git config --global --add safe.directory '*'
+      - uses: actions/checkout@v4
+      - name: Flutter
+        working-directory: /
+        run: |
+          git clone --depth 1 -b stable https://github.com/flutter/flutter.git /opt/flutter
+          echo /opt/flutter/bin >> "$GITHUB_PATH"
+      - run: |
+          flutter config --no-analytics --no-cli-animations
+          flutter --version
+          flutter pub get
+      - run: flutter build linux --release
+      - name: Pack
+        run: |
+          FARCH=$([ "${{ matrix.arch }}" = arm64 ] && echo arm64 || echo x64)
+          file build/linux/$FARCH/release/bundle/signage_player
+          tar -czf signage-player-linux-${{ matrix.arch }}.tar.gz -C build/linux/$FARCH/release/bundle .
+          linux/packaging/build-deb.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signage-player-linux-${{ matrix.arch }}
+          path: |
+            player/signage-player-linux-${{ matrix.arch }}.tar.gz
+            player/dist/*.deb
+
+  linux-install-test:
+    # Чистая система: пакет ставится со всеми зависимостями, и плеер запускается.
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        image: ['debian:12', 'debian:13', 'ubuntu:24.04']
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signage-player-linux-${{ matrix.arch }}
+      - name: Install and run
+        run: |
+          set -eu
+          export DEBIAN_FRONTEND=noninteractive
+          # Повтор: зеркала обновляются, и файл из старого индекса может пропасть (404).
+          for i in 1 2 3; do
+            apt-get update && apt-get install -y ./dist/signage-player_*_${{ matrix.arch }}.deb xvfb xauth && break
+            [ $i = 3 ] && exit 1; sleep 20
+          done
+          if ldd /opt/signage-player/signage_player | grep "not found"; then exit 1; fi
+          xvfb-run -a -s "-screen 0 1280x720x24" sh -c '
+            /opt/signage-player/signage_player > /tmp/player.log 2>&1 & P=$!
+            sleep 15
+            if kill -0 $P; then echo "плеер работает 15 с"; kill $P; else cat /tmp/player.log; exit 1; fi'
+          echo "OK: ${{ matrix.image }} ${{ matrix.arch }}"
+
+  linux-watchdog-test:
+    # Сторож systemd: перезапуск после kill -9 и пульс без ложных перезапусков.
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signage-player-linux-${{ matrix.arch }}
+      - name: Watchdog test (systemd user service)
+        run: |
+          set -x
+          sudo apt-get update
+          sudo apt-get install -y ./dist/signage-player_*_${{ matrix.arch }}.deb xvfb mesa-utils libgl1-mesa-dri
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          for i in $(seq 20); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          Xvfb :99 -screen 0 1280x720x24 &
+          systemctl --user set-environment DISPLAY=:99
+          systemctl --user daemon-reload
+          systemctl --user start signage-player
+          sleep 15
+          systemctl --user status signage-player --no-pager || true
+          first=$(systemctl --user show -p MainPID --value signage-player)
+          test "$first" != 0
+          kill -9 "$first"
+          sleep 8
+          second=$(systemctl --user show -p MainPID --value signage-player)
+          test "$second" != 0 && test "$second" != "$first"
+          echo "после kill -9 перезапущен: $first -> $second"
+          # Пульс доходит до systemd: за 75 с (WatchdogSec=60) лишних перезапусков нет.
+          sleep 75
+          test "$(systemctl --user show -p MainPID --value signage-player)" = "$second"
+          systemctl --user stop signage-player
+          test "$(systemctl --user show -p MainPID --value signage-player)" = 0
+          journalctl --user -u signage-player --no-pager | tail -20 || true
+          echo OK
+
+  macos:
+    # Intel-раннеры: очередь на Apple Silicon у GitHub часто переполнена.
+    # Сборка всё равно универсальная (x86_64 + arm64).
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: player
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build macos --release
+      - name: Build pkg
+        run: |
+          BIN=build/macos/Build/Products/Release/signage_player.app/Contents/MacOS/signage_player
+          lipo -info "$BIN"
+          lipo -archs "$BIN" | grep -q arm64 && lipo -archs "$BIN" | grep -q x86_64 || { echo "::error::сборка не универсальная"; exit 1; }
+          macos/packaging/build-pkg.sh
+      - name: Watchdog test (install, restart after kill and hang, stop)
+        timeout-minutes: 12
+        run: |
+          set -eu
+          # тайм-аут для каждой внешней команды: зависание даёт ошибку с журналом, а не час ожидания
+          t() { s=$1; shift; perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$s" "$@"; }
+          echo "$(date +%T) установка"
+          PKG=$(ls dist/*.pkg)
+          t 300 sudo installer -pkg "$PKG" -target / || { echo "::error::installer не завершился"; exit 1; }
+          echo "$(date +%T) установлено"
+          ppid() { pgrep -u "$(id -u)" -x signage_player | head -1 || true; }
+          wait_for() { for i in $(seq "$2"); do P=$(ppid); if [ -n "$P" ] && [ "$P" != "$1" ]; then echo "$P"; return 0; fi; sleep 1; done; return 1; }
+          echo "консольный пользователь: $(stat -f %Su /dev/console), я: $(id -un)"
+          FIRST=$(wait_for none 30) || { t 20 launchctl print "gui/$(id -u)/com.simplesignage.signage-player" | head -30; echo "::error::сторож не запустил плеер"; exit 1; }
+          echo "плеер запущен: $FIRST"
+          kill -9 "$FIRST"
+          SECOND=$(wait_for "$FIRST" 20) || { echo "::error::после kill -9 плеер не перезапущен"; exit 1; }
+          echo "после kill -9 перезапущен: $SECOND"
+          sleep 10
+          echo "$(date +%T) SIGSTOP"; kill -STOP "$SECOND"
+          echo "плеер заморожен (SIGSTOP), ждём проверку зависания"
+          THIRD=$(wait_for "$SECOND" 180) || { cat ~/Library/Logs/SignagePlayer/watchdog.log || true; t 20 launchctl print "gui/$(id -u)/com.simplesignage.signage-player.hangcheck" | head -40; ls -la ~/Library/Application\ Support/SignagePlayer/ || true; echo "::error::зависший плеер не перезапущен"; exit 1; }
+          echo "после зависания перезапущен: $THIRD"
+          ps -axo pid,stat,etime,command | grep -E "signage_player|hangcheck" | grep -v grep || true
+          if kill -0 "$SECOND" 2>/dev/null; then echo "::error::замороженный плеер $SECOND всё ещё жив"; exit 1; fi
+          echo "--- журнал сторожа"; cat ~/Library/Logs/SignagePlayer/watchdog.log || true
+          echo "--- вывод проверки зависания"; cat /private/tmp/signage-player-hangcheck.log || true
+          grep -q "зависший плеер (pid $SECOND)" ~/Library/Logs/SignagePlayer/watchdog.log || { echo "::error::перезапуск не от проверки зависания"; exit 1; }
+          echo "$(date +%T) stop-watchdog"; t 30 signage-watchdog stop-watchdog
+          kill -9 "$THIRD"
+          sleep 15
+          [ -z "$(ppid)" ] || { echo "::error::после остановки сторожа плеер перезапустился"; exit 1; }
+          echo "после остановки сторожа перезапусков нет"
+          echo "$(date +%T) start"; t 30 signage-watchdog start
+          wait_for none 20 >/dev/null || { echo "::error::start не запустил плеер"; exit 1; }
+          echo "$(date +%T) stop"; t 30 signage-watchdog stop
+          sleep 5
+          [ -z "$(ppid)" ] || { echo "::error::stop не закрыл плеер"; exit 1; }
+          t 30 signage-watchdog status
+          echo OK
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signage-player-macos
+          path: player/dist/*.pkg
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: player
+    env:
+      SIGNAGE_KEYSTORE_PASSWORD: ${{ secrets.SIGNAGE_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release key
+        if: ${{ inputs.require_release_key }}
+        run: |
+          if [ -z "$SIGNAGE_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Не задан секрет SIGNAGE_KEYSTORE_PASSWORD (Settings → Secrets and variables → Actions)"
+            exit 1
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - name: Verify signature
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee certs.txt
+          if [ -n "$SIGNAGE_KEYSTORE_PASSWORD" ]; then
+            grep -q "CN=Signage Player" certs.txt || { echo "::error::APK подписан не ключом выпуска"; exit 1; }
+          fi
+          VERSION=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml)
+          mkdir -p dist && cp "$APK" "dist/signage-player-$VERSION.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signage-player-android
+          path: player/dist/*.apk

@@ -11,3 +11,6 @@ server/data/
 .idea/
 .vscode/
 *.log
+
+# Выход установщиков Inno Setup
+server/packaging/windows/output/

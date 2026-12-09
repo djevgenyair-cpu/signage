@@ -1,0 +1,22 @@
+# Плеер как пользовательская служба systemd: запускается при входе в графический
+# сеанс и перезапускается при закрытии, сбое (Restart=always) и зависании
+# (WatchdogSec: плеер подаёт пульс раз в 5 с).
+#   Остановить для обслуживания:  systemctl --user stop signage-player
+#   Журнал:                       journalctl --user -u signage-player -f
+[Unit]
+Description=Signage Player
+PartOf=graphical-session.target
+After=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/opt/signage-player/signage_player
+Restart=always
+RestartSec=3
+WatchdogSec=60
+NotifyAccess=all
+TimeoutStopSec=10
+
+[Install]
+WantedBy=graphical-session.target

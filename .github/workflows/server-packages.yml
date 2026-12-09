@@ -1,0 +1,115 @@
+name: Server packages
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['server/**', '.github/workflows/server-packages.yml']
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: server/packaging/linux/build-deb.sh ${{ matrix.arch }}
+      - name: Smoke test (install and start)
+        if: matrix.arch == 'amd64'
+        run: |
+          sudo apt-get install -y ./server/dist/signage-server_*_amd64.deb
+          sleep 3
+          systemctl status signage-server --no-pager
+          curl -fsS -o /dev/null http://localhost:8080/
+          PASS=$(sudo sed -n 's/^ADMIN_PASSWORD=//p' /etc/signage-server/signage-server.env)
+          curl -fsS -H 'content-type: application/json' -d "{\"password\":\"$PASS\"}" http://localhost:8080/api/admin/login >/dev/null
+          echo "OK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signage-server-ubuntu-${{ matrix.arch }}
+          path: server/dist/*.deb
+
+  ubuntu-install-test:
+    # Чистые системы: пакет ставится, встроенный Node запускает сервер, вход в админку работает.
+    needs: ubuntu
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        image: ['debian:12', 'debian:13', 'ubuntu:22.04', 'ubuntu:24.04']
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signage-server-ubuntu-${{ matrix.arch }}
+      - name: Install and run
+        run: |
+          set -eu
+          export DEBIAN_FRONTEND=noninteractive
+          for i in 1 2 3; do
+            apt-get update && apt-get install -y ./signage-server_*_${{ matrix.arch }}.deb curl && break
+            [ $i = 3 ] && exit 1; sleep 20
+          done
+          set -a; . /etc/signage-server/signage-server.env; set +a
+          cd /opt/signage-server
+          su -s /bin/sh signage -c "ADMIN_PASSWORD=$ADMIN_PASSWORD PORT=8080 DATA_DIR=/var/lib/signage-server /opt/signage-server/node/bin/node src/index.js" > /tmp/server.log 2>&1 &
+          for i in $(seq 30); do curl -fsS -o /dev/null http://localhost:8080/ && break; sleep 1; done
+          curl -fsS -H 'content-type: application/json' -d "{\"password\":\"$ADMIN_PASSWORD\"}" http://localhost:8080/api/admin/login >/dev/null || { cat /tmp/server.log; exit 1; }
+          echo "OK: ${{ matrix.image }} ${{ matrix.arch }}"
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Stage files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = "$env:RUNNER_TEMP\stage"
+          New-Item -ItemType Directory -Force "$stage\server" | Out-Null
+          $index = Invoke-RestMethod https://nodejs.org/dist/index.json
+          $node = ($index | Where-Object { $_.version -like 'v24.*' } | Select-Object -First 1).version
+          Write-Host "Node.js $node"
+          Invoke-WebRequest "https://nodejs.org/dist/$node/win-x64/node.exe" -OutFile "$stage\node.exe"
+          Invoke-WebRequest "https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe" -OutFile "$stage\signage-server.exe"
+          Copy-Item -Recurse server/src, server/public, server/package.json, server/package-lock.json "$stage\server\"
+          Push-Location "$stage\server"
+          npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+          Remove-Item package-lock.json
+          Pop-Location
+          "STAGE=$stage" >> $env:GITHUB_ENV
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content server/package.json | ConvertFrom-Json).version
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DAppVersion=$version" "/DStageDir=$env:STAGE" server/packaging/windows/signage-server.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test (silent install, service, login)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem server/packaging/windows/output/*.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PORT=8085','/ADMINPASSWORD=ci-test-pass','/LOG=install.log' -Wait -PassThru
+          Get-Content install.log -Tail 30
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          Start-Sleep 5
+          Get-Service SignageServer | Format-List Name,Status,StartType
+          Invoke-WebRequest http://localhost:8085/ -UseBasicParsing | Out-Null
+          Invoke-RestMethod http://localhost:8085/api/admin/login -Method Post -ContentType 'application/json' -Body '{"password":"ci-test-pass"}' | Out-Null
+          Write-Host "OK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signage-server-windows-setup
+          path: server/packaging/windows/output/*.exe

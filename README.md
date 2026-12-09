@@ -69,6 +69,24 @@ player/   Flutter-плеер для Android TV, Windows и Linux
 можно и кнопкой ☀/☾ внизу меню. Выбор хранится в браузере. Там же — адреса сервера
 в локальной сети, которые нужно ввести на приставке (кнопка «Копировать»).
 
+## Установка
+
+- **Debian и Ubuntu с нуля, сервер и плеер по шагам:** [docs/install-debian-ubuntu.md](docs/install-debian-ubuntu.md)
+- Windows, macOS, Android — разделы ниже и описание выпуска.
+
+## Версия и выпуски
+
+Версия одна на всё — плеер для всех платформ, сервер и установщики — и хранится в файле `VERSION`.
+
+```bash
+scripts/set-version.sh 0.4.0      # поменять версию везде (pubspec, api.dart, package.json, versionCode Android)
+scripts/set-version.sh --check    # проверить, что версии совпадают
+git commit -am "Версия 0.4.0" && git push origin HEAD:release/v0.4.0   # собрать и опубликовать выпуск
+```
+
+Выпуск можно запустить и тегом: `git tag v0.4.0 && git push origin v0.4.0`. Сборка проверяет, что тег
+совпадает с `VERSION`, собирает плеер и сервер для всех платформ и публикует их в GitHub Releases.
+
 ## Сервер
 
 Нужен Node.js 22.13+ (используется встроенный `node:sqlite`).
@@ -92,6 +110,42 @@ docker run -d -p 8080:8080 -v signage-data:/data -e ADMIN_PASSWORD=секрет 
 | `PORT` | `8080` | |
 | `DATA_DIR` | `server/data` | база, медиафайлы, секрет |
 | `MAX_UPLOAD_MB` | `2048` | максимальный размер файла |
+
+### Установка сервера на Ubuntu
+
+Скачайте `signage-server_<версия>_amd64.deb` (или `_arm64.deb` для ARM) из сборки
+**Server packages** в GitHub Actions и выполните:
+
+```bash
+sudo apt install ./signage-server_0.3.0_amd64.deb
+```
+
+Пакет содержит собственный Node.js, ставит службу `signage-server` и выводит адрес
+админки и сгенерированный пароль.
+
+| | |
+|---|---|
+| Настройки (пароль, порт) | `/etc/signage-server/signage-server.env`, затем `sudo systemctl restart signage-server` |
+| Данные (база, медиа) | `/var/lib/signage-server` |
+| Журнал | `journalctl -u signage-server -f` |
+| Удаление | `sudo apt remove signage-server` — данные остаются; `sudo apt purge signage-server` — удалить всё |
+
+Обновление — так же, `sudo apt install ./новый.deb`: пароль и данные сохраняются.
+
+### Установка сервера на Windows
+
+Запустите `signage-server-setup-<версия>.exe` (Windows 10/11, Server 2019+, x64).
+Установщик спросит порт и пароль администратора, зарегистрирует службу
+**Signage Server** (автозапуск, перезапуск при сбое) и откроет порт в брандмауэре.
+
+| | |
+|---|---|
+| Данные и журналы | `C:\ProgramData\Signage Server` |
+| Админка | Пуск → Signage Server → Админ-панель |
+| Тихая установка | `signage-server-setup.exe /VERYSILENT /PORT=8080 /ADMINPASSWORD=секрет` |
+
+Обновление — запустить новый установщик (пароль можно оставить пустым — сохранится).
+При удалении данные в `ProgramData` остаются.
 
 ## Плеер
 
@@ -121,12 +175,18 @@ flutter build linux --release                                 # на Linux, ну
 
 Адрес сервера можно зашить при сборке: `--dart-define=SERVER_URL=http://192.168.1.10:8080`.
 
+**Подпись APK.** Ключ выпуска лежит в `player/android/keystore/release.p12` (PKCS12, алиас `signage`)
+и защищён паролем. Пароль передаётся переменной `SIGNAGE_KEYSTORE_PASSWORD`, в GitHub это секрет
+с тем же именем. Без пароля APK подписывается отладочным ключом компьютера, где идёт сборка, и такой
+APK не встанет поверх версии из выпуска. Храните пароль надёжно: без него нельзя выпустить
+обновление для уже установленных плееров.
+
 Управление: на экране кода или подключения есть кнопка «Сменить сервер»;
 во время показа — клавиша **Меню** на пульте, **F2** или **S** на клавиатуре, на телефоне или планшете — **5 быстрых касаний** экрана (за 3 секунды).
 
 ### Android-приставки
 
-Установка: `adb install signage-player-0.2.1.apk` или с флешки через файловый менеджер.
+Установка: `adb install signage-player-0.3.0.apk` или с флешки через файловый менеджер.
 Релизный APK подписан отладочным ключом — для распространения заведите свой (`android/key.properties`).
 
 **Режим киоска (рекомендуется для вывесок).** Плеер назначается владельцем устройства
@@ -140,7 +200,7 @@ flutter build linux --release                                 # на Linux, ну
 аккаунтов Google** (иначе Android откажет):
 
 ```bash
-adb install signage-player-0.2.1.apk
+adb install signage-player-0.3.0.apk
 adb shell dpm set-device-owner com.simplesignage.signage_player/.SignageAdminReceiver
 adb shell am start -n com.simplesignage.signage_player/.MainActivity
 ```
@@ -165,12 +225,63 @@ adb shell am start -n com.simplesignage.signage_player/.MainActivity
 
 ### Linux
 
-Нужен mpv: `sudo apt install libmpv-dev mpv`. Автозапуск — через `~/.config/autostart`
-или systemd-юнит пользователя.
+Для сборки нужен mpv: `sudo apt install libmpv-dev mpv`. Установка и автозапуск —
+см. «Linux (Debian 12/13, Ubuntu 24.04+, Raspberry Pi OS 64-bit)» ниже.
 
 ### Windows
 
-Автозапуск — ярлык в `shell:startup` или задача в Планировщике «При входе в систему».
+Установщик `signage-player-setup-<версия>.exe` ставит плеер вместе со **сторожем**
+(`signage_watchdog.exe`). Сторож запускается при входе в Windows и запускает плеер, а затем
+перезапускает его, если плеер закрыли (в том числе через Диспетчер задач), он упал или
+завис (60 с без «пульса»). Если плеер падает больше 5 раз за минуту, сторож делает паузу на 30 с.
+
+Сторожа можно закрыть, и тогда перезапуски прекращаются:
+
+| Как | Что происходит |
+|---|---|
+| Значок в трее → «Остановить сторожа» | сторож закрывается, плеер работает дальше |
+| Значок в трее → «Закрыть плеер и сторожа» | закрываются оба |
+| Пуск → Signage Player → тот же пункт, или `signage_watchdog.exe --stop-watchdog` / `--stop` | то же из меню или командной строки |
+| Пуск → Signage Player | снова запустить сторожа и плеер |
+
+Журнал сторожа: `%LOCALAPPDATA%\SignagePlayer\watchdog.log`. Для экрана без клавиатуры
+включите автоматический вход пользователя в Windows (`netplwiz`).
+
+### macOS 12+
+
+Установщик `signage-player-<версия>.pkg` ставит «Signage Player» в «Программы» и включает
+**сторожа** через launchd. Сторож запускает плеер при входе пользователя и перезапускает его,
+если плеер закрыли (в том числе через ⌘Q или «Завершить принудительно»), он упал или завис
+(60 секунд без «пульса»; проверка идёт раз в 15 секунд).
+
+| Как | Что происходит |
+|---|---|
+| Меню «Сторож» → «Остановить сторожа» или `signage-watchdog stop-watchdog` | плеер работает дальше, но больше не перезапускается |
+| Меню «Сторож» → «Закрыть плеер и сторожа» или `signage-watchdog stop` | закрываются оба |
+| Открыть Signage Player из «Программ» или `signage-watchdog start` | сторож снова включается, плеер запускается |
+| `signage-watchdog status` | состояние сторожа и плеера |
+
+В полноэкранном режиме меню появляется, если подвести курсор к верху экрана. Остановленный сторож
+остаётся выключенным до перезагрузки или команды `start`. Журнал сторожа:
+`~/Library/Logs/SignagePlayer/watchdog.log`. Удаление:
+`sudo "/Library/Application Support/SignagePlayer/uninstall.sh"`.
+
+Установщик не подписан Apple: при первом открытии щёлкните по нему правой кнопкой → «Открыть».
+Для экрана без клавиатуры включите автоматический вход: «Системные настройки» → «Пользователи и группы».
+Сборка на Mac: `flutter build macos --release && macos/packaging/build-pkg.sh`.
+
+### Linux (Debian 12/13, Ubuntu 24.04+, Raspberry Pi OS 64-bit)
+
+`sudo apt install ./signage-player_<версия>_amd64.deb` (или `_arm64.deb` для ARM) — плеер ставится как пользовательская
+служба systemd: запускается при входе в графический сеанс и перезапускается при закрытии,
+сбое или зависании (`WatchdogSec=60`).
+
+```bash
+systemctl --user stop signage-player     # остановить (перезапусков не будет до входа в сеанс)
+systemctl --user start signage-player    # запустить
+systemctl --user disable signage-player  # отключить автозапуск для себя
+journalctl --user -u signage-player -f   # журнал
+```
 
 ## API плеера
 

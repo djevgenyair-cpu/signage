@@ -1,0 +1,41 @@
+#!/bin/sh
+set -e
+ENV=/etc/signage-server/signage-server.env
+DATA=/var/lib/signage-server
+
+if [ "$1" = "configure" ]; then
+  if ! getent passwd signage >/dev/null; then
+    adduser --system --group --home "$DATA" --no-create-home --quiet signage
+  fi
+  mkdir -p "$DATA"
+  chown -R signage:signage "$DATA"
+  chmod 0750 "$DATA"
+  chown root:signage "$ENV"
+  chmod 0640 "$ENV"
+
+  NEW_PASSWORD=""
+  if grep -q '^ADMIN_PASSWORD=$' "$ENV"; then
+    NEW_PASSWORD="$(openssl rand -base64 12 | tr -d '/+=' | cut -c1-12)"
+    sed -i "s/^ADMIN_PASSWORD=\$/ADMIN_PASSWORD=$NEW_PASSWORD/" "$ENV"
+  fi
+
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable signage-server.service >/dev/null 2>&1 || true
+    systemctl restart signage-server.service || true
+  fi
+
+  PORT="$(sed -n 's/^PORT=//p' "$ENV" | tail -1)"
+  IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo ""
+  echo "  Signage server установлен."
+  echo "  Админка:  http://${IP:-localhost}:${PORT:-8080}"
+  if [ -n "$NEW_PASSWORD" ]; then
+    echo "  Пароль:   $NEW_PASSWORD"
+  fi
+  echo "  Настройки: $ENV  (пароль, порт)"
+  echo "  Данные:    $DATA"
+  echo "  Служба:    sudo systemctl status signage-server"
+  echo ""
+fi
+exit 0

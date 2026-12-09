@@ -33,17 +33,39 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "autostart"; Description: "Запускать плеер при входе в Windows"; GroupDescription: "Дополнительно:"
+Name: "autostart"; Description: "Запускать плеер при входе в Windows (со сторожем: перезапуск при закрытии, сбое и зависании)"; GroupDescription: "Дополнительно:"
 Name: "desktopicon"; Description: "Ярлык на рабочем столе"; GroupDescription: "Дополнительно:"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Signage Player"; Filename: "{app}\signage_player.exe"
+; Все ярлыки запускают сторожа, а он — плеер.
+Name: "{group}\Signage Player"; Filename: "{app}\signage_watchdog.exe"; IconFilename: "{app}\signage_player.exe"
+Name: "{group}\Остановить сторожа (плеер продолжит работу)"; Filename: "{app}\signage_watchdog.exe"; Parameters: "--stop-watchdog"; IconFilename: "{app}\signage_player.exe"
+Name: "{group}\Закрыть плеер и сторожа"; Filename: "{app}\signage_watchdog.exe"; Parameters: "--stop"; IconFilename: "{app}\signage_player.exe"
 Name: "{group}\Удалить Signage Player"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Signage Player"; Filename: "{app}\signage_player.exe"; Tasks: desktopicon
-Name: "{commonstartup}\Signage Player"; Filename: "{app}\signage_player.exe"; Tasks: autostart
+Name: "{autodesktop}\Signage Player"; Filename: "{app}\signage_watchdog.exe"; IconFilename: "{app}\signage_player.exe"; Tasks: desktopicon
+Name: "{commonstartup}\Signage Player"; Filename: "{app}\signage_watchdog.exe"; IconFilename: "{app}\signage_player.exe"; Tasks: autostart
 
 [Run]
-Filename: "{app}\signage_player.exe"; Description: "Запустить Signage Player"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\signage_watchdog.exe"; Description: "Запустить Signage Player"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{app}\signage_watchdog.exe"; Parameters: "--stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopPlayer"
+
+[Code]
+{ Перед обновлением останавливаем сторожа и плеер, иначе файлы заняты,
+  а сторож перезапустит закрытый установщиком плеер. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+  Exe: String;
+begin
+  Result := '';
+  Exe := ExpandConstant('{app}\signage_watchdog.exe');
+  if FileExists(Exe) then
+    Exec(Exe, '--stop', '', SW_HIDE, ewWaitUntilTerminated, Code)
+  else
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM signage_player.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;

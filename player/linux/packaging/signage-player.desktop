@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Signage Player
+Comment=Плеер цифровых вывесок
+Exec=systemctl --user start signage-player.service
+Icon=video-display
+Terminal=false
+Categories=AudioVideo;

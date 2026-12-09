@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+  # Включаем автозапуск для всех пользователей (при следующем входе в сеанс).
+  systemctl --global enable signage-player.service >/dev/null 2>&1 || true
+  echo ""
+  echo "  Signage Player установлен."
+  echo "  Плеер запустится при следующем входе в графический сеанс и будет"
+  echo "  перезапускаться при закрытии, сбое или зависании."
+  echo "  Запустить сейчас:  systemctl --user start signage-player"
+  echo "  Остановить:        systemctl --user stop signage-player"
+  echo "  Для экрана без клавиатуры включите автовход пользователя"
+  echo "  (Настройки → Пользователи → Автоматический вход)."
+  echo ""
+fi
+exit 0

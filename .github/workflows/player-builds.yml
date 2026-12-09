@@ -22,6 +22,38 @@ jobs:
       - run: flutter pub get
       - run: flutter test test/schedule_test.dart
       - run: flutter build windows --release
+      - name: Watchdog test (restart after kill, stop)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = (Resolve-Path build/windows/x64/runner/Release).Path
+          if (-not (Test-Path "$dir\signage_watchdog.exe")) { throw 'signage_watchdog.exe не попал в сборку' }
+          function PlayerPid { (Get-Process signage_player -ErrorAction SilentlyContinue | Select-Object -First 1).Id }
+          Start-Process "$dir\signage_watchdog.exe"
+          Start-Sleep 15
+          $first = PlayerPid
+          if (-not $first) { throw 'сторож не запустил плеер' }
+          Write-Host "плеер запущен: pid $first"
+          Stop-Process -Id $first -Force
+          Start-Sleep 8
+          $second = PlayerPid
+          if (-not $second -or $second -eq $first) { throw 'сторож не перезапустил плеер' }
+          Write-Host "после закрытия перезапущен: pid $second"
+          & "$dir\signage_watchdog.exe" --stop-watchdog | Out-Null
+          Start-Sleep 3
+          if (Get-Process signage_watchdog -ErrorAction SilentlyContinue) { throw 'сторож не остановился' }
+          if (-not (PlayerPid)) { throw '--stop-watchdog не должен закрывать плеер' }
+          Stop-Process -Id (PlayerPid) -Force
+          Start-Sleep 8
+          if (PlayerPid) { throw 'после остановки сторожа плеер не должен перезапускаться' }
+          Write-Host 'после остановки сторожа перезапусков нет'
+          Start-Process "$dir\signage_watchdog.exe"
+          Start-Sleep 10
+          & "$dir\signage_watchdog.exe" --stop | Out-Null
+          Start-Sleep 3
+          if ((PlayerPid) -or (Get-Process signage_watchdog -ErrorAction SilentlyContinue)) { throw '--stop не закрыл плеер и сторожа' }
+          Get-Content "$env:LOCALAPPDATA\SignagePlayer\watchdog.log"
+          Write-Host 'OK'
       - name: Bundle VC++ runtime
         shell: pwsh
         run: |
@@ -68,8 +100,39 @@ jobs:
       - run: flutter pub get
       - run: flutter build linux --release
       - name: Pack
-        run: tar -czf signage-player-linux-x64.tar.gz -C build/linux/x64/release/bundle .
+        run: |
+          tar -czf signage-player-linux-x64.tar.gz -C build/linux/x64/release/bundle .
+          linux/packaging/build-deb.sh amd64
+      - name: Watchdog test (systemd user service)
+        run: |
+          set -x
+          sudo apt-get install -y ./dist/signage-player_*_amd64.deb xvfb mesa-utils libgl1-mesa-dri
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          for i in $(seq 20); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          Xvfb :99 -screen 0 1280x720x24 &
+          systemctl --user set-environment DISPLAY=:99
+          systemctl --user daemon-reload
+          systemctl --user start signage-player
+          sleep 15
+          systemctl --user status signage-player --no-pager || true
+          first=$(systemctl --user show -p MainPID --value signage-player)
+          test "$first" != 0
+          kill -9 "$first"
+          sleep 8
+          second=$(systemctl --user show -p MainPID --value signage-player)
+          test "$second" != 0 && test "$second" != "$first"
+          echo "после kill -9 перезапущен: $first -> $second"
+          # Пульс доходит до systemd: за 75 с (WatchdogSec=60) лишних перезапусков нет.
+          sleep 75
+          test "$(systemctl --user show -p MainPID --value signage-player)" = "$second"
+          systemctl --user stop signage-player
+          test "$(systemctl --user show -p MainPID --value signage-player)" = 0
+          journalctl --user -u signage-player --no-pager | tail -20 || true
+          echo OK
       - uses: actions/upload-artifact@v4
         with:
           name: signage-player-linux-x64
-          path: player/signage-player-linux-x64.tar.gz
+          path: |
+            player/signage-player-linux-x64.tar.gz
+            player/dist/*.deb

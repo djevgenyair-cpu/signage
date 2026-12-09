@@ -31,17 +31,19 @@ dpkg --print-architecture      # amd64 или arm64
 | Сервер | `signage-server_0.3.0_amd64.deb` | `signage-server_0.3.0_arm64.deb` |
 | Плеер | `signage-player_0.3.0_amd64.deb` | `signage-player_0.3.0_arm64.deb` |
 
-Если репозиторий приватный, по прямой ссылке через `wget` файл не скачается. Есть три способа:
+Скачать прямо на компьютер, где будете ставить (подставляет архитектуру сама):
 
-- **через браузер** на этом компьютере: войдите в GitHub, откройте выпуск, нажмите на файл;
-- **с другого компьютера**: скачайте в браузере и перенесите на флешке или командой
-  `scp signage-server_0.3.0_amd64.deb user@192.168.1.10:~`;
-- **через GitHub CLI**:
-  ```bash
-  sudo apt install gh
-  gh auth login
-  gh release download --repo djevgenyair-cpu/signage --pattern "signage-server_*_$(dpkg --print-architecture).deb"
-  ```
+```bash
+V=0.3.0
+ARCH=$(dpkg --print-architecture)
+BASE=https://github.com/djevgenyair-cpu/signage/releases/download/v$V
+
+wget "$BASE/signage-server_${V}_${ARCH}.deb"   # для сервера
+wget "$BASE/signage-player_${V}_${ARCH}.deb"   # для плеера
+```
+
+Если на компьютере нет интернета — скачайте файл в браузере на другом компьютере и перенесите
+на флешке или по сети: `scp signage-server_0.3.0_amd64.deb user@192.168.1.10:~`.
 
 ---
 
@@ -65,10 +67,9 @@ hostname -I
 
 ### 2.2. Установка
 
-Перейдите в папку со скачанным файлом (обычно `~/Загрузки` или `~/Downloads`) и выполните:
+В папке со скачанным файлом (после `wget` — текущая папка; из браузера — `~/Загрузки`) выполните:
 
 ```bash
-cd ~/Загрузки
 sudo apt install ./signage-server_0.3.0_amd64.deb
 ```
 
@@ -162,7 +163,6 @@ sudo systemctl start signage-server
 ### 3.2. Установка
 
 ```bash
-cd ~/Загрузки
 sudo apt install ./signage-player_0.3.0_amd64.deb
 ```
 

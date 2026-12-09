@@ -93,6 +93,42 @@ docker run -d -p 8080:8080 -v signage-data:/data -e ADMIN_PASSWORD=секрет 
 | `DATA_DIR` | `server/data` | база, медиафайлы, секрет |
 | `MAX_UPLOAD_MB` | `2048` | максимальный размер файла |
 
+### Установка сервера на Ubuntu
+
+Скачайте `signage-server_<версия>_amd64.deb` (или `_arm64.deb` для ARM) из сборки
+**Server packages** в GitHub Actions и выполните:
+
+```bash
+sudo apt install ./signage-server_0.1.0_amd64.deb
+```
+
+Пакет содержит собственный Node.js, ставит службу `signage-server` и выводит адрес
+админки и сгенерированный пароль.
+
+| | |
+|---|---|
+| Настройки (пароль, порт) | `/etc/signage-server/signage-server.env`, затем `sudo systemctl restart signage-server` |
+| Данные (база, медиа) | `/var/lib/signage-server` |
+| Журнал | `journalctl -u signage-server -f` |
+| Удаление | `sudo apt remove signage-server` — данные остаются; `sudo apt purge signage-server` — удалить всё |
+
+Обновление — так же, `sudo apt install ./новый.deb`: пароль и данные сохраняются.
+
+### Установка сервера на Windows
+
+Запустите `signage-server-setup-<версия>.exe` (Windows 10/11, Server 2019+, x64).
+Установщик спросит порт и пароль администратора, зарегистрирует службу
+**Signage Server** (автозапуск, перезапуск при сбое) и откроет порт в брандмауэре.
+
+| | |
+|---|---|
+| Данные и журналы | `C:\ProgramData\Signage Server` |
+| Админка | Пуск → Signage Server → Админ-панель |
+| Тихая установка | `signage-server-setup.exe /VERYSILENT /PORT=8080 /ADMINPASSWORD=секрет` |
+
+Обновление — запустить новый установщик (пароль можно оставить пустым — сохранится).
+При удалении данные в `ProgramData` остаются.
+
 ## Плеер
 
 Нужен Flutter 3.50+ (Dart 3.14). Платформенные папки android/windows/linux/macos уже сгенерированы.

@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+fi
+# При полном удалении (apt purge) стираем данные и пользователя.
+if [ "$1" = "purge" ]; then
+  rm -rf /var/lib/signage-server /etc/signage-server
+  if getent passwd signage >/dev/null; then
+    deluser --system --quiet signage >/dev/null 2>&1 || true
+  fi
+fi
+exit 0

@@ -92,30 +92,101 @@ jobs:
           path: player/signage-player-windows-x64.zip
 
   linux:
-    runs-on: ubuntu-latest
+    # Сборка внутри Debian 12: пакет, собранный со старой glibc, работает и на новых
+    # системах — Debian 12, Debian 13, Ubuntu 24.04+.
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:12
     defaults:
       run:
         working-directory: player
     steps:
-      - uses: actions/checkout@v4
       - name: System packages
+        working-directory: /
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libgtk-3-dev libmpv-dev mpv
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - run: flutter pub get
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev \
+            libmpv-dev mpv file
+          git config --global --add safe.directory '*'
+      - uses: actions/checkout@v4
+      - name: Flutter
+        working-directory: /
+        run: |
+          git clone --depth 1 -b stable https://github.com/flutter/flutter.git /opt/flutter
+          echo /opt/flutter/bin >> "$GITHUB_PATH"
+      - run: |
+          flutter config --no-analytics --no-cli-animations
+          flutter --version
+          flutter pub get
       - run: flutter build linux --release
       - name: Pack
         run: |
-          tar -czf signage-player-linux-x64.tar.gz -C build/linux/x64/release/bundle .
-          linux/packaging/build-deb.sh amd64
+          FARCH=$([ "${{ matrix.arch }}" = arm64 ] && echo arm64 || echo x64)
+          file build/linux/$FARCH/release/bundle/signage_player
+          tar -czf signage-player-linux-${{ matrix.arch }}.tar.gz -C build/linux/$FARCH/release/bundle .
+          linux/packaging/build-deb.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signage-player-linux-${{ matrix.arch }}
+          path: |
+            player/signage-player-linux-${{ matrix.arch }}.tar.gz
+            player/dist/*.deb
+
+  linux-install-test:
+    # Чистая система: пакет ставится со всеми зависимостями, и плеер запускается.
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        image: ['debian:12', 'debian:13', 'ubuntu:24.04']
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signage-player-linux-${{ matrix.arch }}
+      - name: Install and run
+        run: |
+          set -eu
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y ./dist/signage-player_*_${{ matrix.arch }}.deb xvfb xauth
+          if ldd /opt/signage-player/signage_player | grep "not found"; then exit 1; fi
+          xvfb-run -a -s "-screen 0 1280x720x24" sh -c '
+            /opt/signage-player/signage_player > /tmp/player.log 2>&1 & P=$!
+            sleep 15
+            if kill -0 $P; then echo "плеер работает 15 с"; kill $P; else cat /tmp/player.log; exit 1; fi'
+          echo "OK: ${{ matrix.image }} ${{ matrix.arch }}"
+
+  linux-watchdog-test:
+    # Сторож systemd: перезапуск после kill -9 и пульс без ложных перезапусков.
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signage-player-linux-${{ matrix.arch }}
       - name: Watchdog test (systemd user service)
         run: |
           set -x
-          sudo apt-get install -y ./dist/signage-player_*_amd64.deb xvfb mesa-utils libgl1-mesa-dri
+          sudo apt-get update
+          sudo apt-get install -y ./dist/signage-player_*_${{ matrix.arch }}.deb xvfb mesa-utils libgl1-mesa-dri
           sudo loginctl enable-linger "$USER"
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
           for i in $(seq 20); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
@@ -139,12 +210,6 @@ jobs:
           test "$(systemctl --user show -p MainPID --value signage-player)" = 0
           journalctl --user -u signage-player --no-pager | tail -20 || true
           echo OK
-      - uses: actions/upload-artifact@v4
-        with:
-          name: signage-player-linux-x64
-          path: |
-            player/signage-player-linux-x64.tar.gz
-            player/dist/*.deb
 
   macos:
     # Intel-раннеры: очередь на Apple Silicon у GitHub часто переполнена.

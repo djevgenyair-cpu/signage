@@ -4,8 +4,9 @@
 |---|---|
 | `signage-player-setup-*.exe` | **Windows 10/11 x64.** Установщик плеера вместе со сторожем |
 | `signage-player-windows-x64.zip` | Windows, переносная версия без установки |
-| `signage-player_*_amd64.deb` | **Ubuntu 24.04+.** `sudo apt install ./signage-player_*_amd64.deb` |
-| `signage-player-linux-x64.tar.gz` | Linux, архив без установки (нужен `libmpv2`) |
+| `signage-player_*_amd64.deb` | **Debian 12/13, Ubuntu 24.04+ (x86-64).** `sudo apt install ./signage-player_*_amd64.deb` |
+| `signage-player_*_arm64.deb` | **Debian 12/13, Ubuntu 24.04+, Raspberry Pi OS 64-bit (ARM64)** |
+| `signage-player-linux-*.tar.gz` | Linux amd64/arm64, архив без установки (нужен `libmpv2`) |
 | `signage-player-*.pkg` | **macOS 12+ (Intel и Apple Silicon).** Установщик плеера вместе со сторожем |
 | `signage-player-*.apk` | **Android TV и Android-приставки.** Режим киоска — см. README |
 
@@ -13,7 +14,7 @@
 или завис (60 секунд без «пульса»).
 - Windows: значок в трее, через него можно «Остановить сторожа» (плеер продолжит работать) или
   «Закрыть плеер и сторожа». Те же пункты есть в меню «Пуск».
-- Ubuntu: плеер работает как пользовательская служба systemd, остановить: `systemctl --user stop signage-player`.
+- Debian/Ubuntu: плеер работает как пользовательская служба systemd, остановить: `systemctl --user stop signage-player`.
 - macOS: сторож работает через launchd. Остановить его можно в меню «Сторож» (подведите курсор к верху экрана)
   или командой `signage-watchdog stop-watchdog`, а закрыть плеер вместе со сторожем — командой `signage-watchdog stop`.
 
@@ -24,8 +25,8 @@
 | Файл | Для чего |
 |---|---|
 | `signage-server-setup-*.exe` | **Windows 10/11, Server 2019+ x64.** Служба «Signage Server» |
-| `signage-server_*_amd64.deb` | **Ubuntu/Debian x64.** `sudo apt install ./signage-server_*_amd64.deb` |
-| `signage-server_*_arm64.deb` | Ubuntu/Debian ARM64 |
+| `signage-server_*_amd64.deb` | **Debian 11+, Ubuntu 22.04+ (x86-64).** `sudo apt install ./signage-server_*_amd64.deb` |
+| `signage-server_*_arm64.deb` | **Debian 11+, Ubuntu 22.04+, Raspberry Pi OS 64-bit (ARM64)** |
 
 Node.js уже встроен в пакеты. Сервер работает как служба: запускается при загрузке системы без
 входа пользователя и перезапускается при сбое.

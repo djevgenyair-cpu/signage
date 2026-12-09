@@ -221,7 +221,7 @@ adb shell am start -n com.simplesignage.signage_player/.MainActivity
 ### Linux
 
 Для сборки нужен mpv: `sudo apt install libmpv-dev mpv`. Установка и автозапуск —
-см. «Linux (Ubuntu 24.04+)» ниже.
+см. «Linux (Debian 12/13, Ubuntu 24.04+, Raspberry Pi OS 64-bit)» ниже.
 
 ### Windows
 
@@ -265,9 +265,9 @@ adb shell am start -n com.simplesignage.signage_player/.MainActivity
 Для экрана без клавиатуры включите автоматический вход: «Системные настройки» → «Пользователи и группы».
 Сборка на Mac: `flutter build macos --release && macos/packaging/build-pkg.sh`.
 
-### Linux (Ubuntu 24.04+)
+### Linux (Debian 12/13, Ubuntu 24.04+, Raspberry Pi OS 64-bit)
 
-`sudo apt install ./signage-player_<версия>_amd64.deb` — плеер ставится как пользовательская
+`sudo apt install ./signage-player_<версия>_amd64.deb` (или `_arm64.deb` для ARM) — плеер ставится как пользовательская
 служба systemd: запускается при входе в графический сеанс и перезапускается при закрытии,
 сбое или зависании (`WatchdogSec=60`).
 

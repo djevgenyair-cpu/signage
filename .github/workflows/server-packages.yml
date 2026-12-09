@@ -5,6 +5,7 @@ on:
     branches: [main, 'claude/**']
     paths: ['server/**', '.github/workflows/server-packages.yml']
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   ubuntu:

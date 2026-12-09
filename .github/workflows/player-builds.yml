@@ -5,6 +5,7 @@ on:
     branches: [main, 'claude/**']
     paths: ['player/**', '.github/workflows/player-builds.yml']
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   windows:

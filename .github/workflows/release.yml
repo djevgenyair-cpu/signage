@@ -1,0 +1,37 @@
+name: Release
+
+# Выпуск: git tag v2026.12.09 && git push origin v2026.12.09
+# Собирает плеер и сервер для всех платформ и публикует их в GitHub Release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  player:
+    uses: ./.github/workflows/player-builds.yml
+  server:
+    uses: ./.github/workflows/server-packages.yml
+
+  publish:
+    needs: [player, server]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la artifacts
+          PLAYER=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' player/pubspec.yaml)
+          SERVER=$(node -p "require('./server/package.json').version")
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" artifacts/* \
+            --title "Signage ${TAG#v} (плеер $PLAYER, сервер $SERVER)" \
+            --notes-file .github/release/notes.md

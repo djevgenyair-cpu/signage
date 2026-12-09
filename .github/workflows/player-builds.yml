@@ -147,7 +147,10 @@ jobs:
             player/dist/*.deb
 
   macos:
-    runs-on: macos-latest
+    # Intel-раннеры: очередь на Apple Silicon у GitHub часто переполнена.
+    # Сборка всё равно универсальная (x86_64 + arm64).
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: player
@@ -161,7 +164,9 @@ jobs:
       - run: flutter build macos --release
       - name: Build pkg
         run: |
-          lipo -info build/macos/Build/Products/Release/signage_player.app/Contents/MacOS/signage_player
+          BIN=build/macos/Build/Products/Release/signage_player.app/Contents/MacOS/signage_player
+          lipo -info "$BIN"
+          lipo -archs "$BIN" | grep -q arm64 && lipo -archs "$BIN" | grep -q x86_64 || { echo "::error::сборка не универсальная"; exit 1; }
           macos/packaging/build-pkg.sh
       - name: Watchdog test (install, restart after kill and hang, stop)
         run: |

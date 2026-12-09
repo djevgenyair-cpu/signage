@@ -55,7 +55,7 @@ jobs:
           ls -la upload
           TAG="${GITHUB_REF_NAME##*/}"      # release/v1.2.3 -> v1.2.3
           TAG="${TAG#release-}"             # claude/release-v1.2.3 -> v1.2.3
-          sed "s|(\.\./\.\./blob/main/README.md)|(https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/README.md)|" .github/release/notes.md > notes.md
+          sed "s|(\.\./\.\./blob/main/|(https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/|g" .github/release/notes.md > notes.md
           TITLE="Signage ${TAG#v}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Выпуск уже есть (повторный запуск): обновляем файлы и описание.

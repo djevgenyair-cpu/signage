@@ -35,6 +35,7 @@ Node.js уже встроен в пакеты. Сервер работает к�
 - Ubuntu: в конце установки выводятся адрес админки и сгенерированный пароль.
   Настройки лежат в `/etc/signage-server/signage-server.env`, данные в `/var/lib/signage-server`.
 
+Пошаговая установка на Debian и Ubuntu: [docs/install-debian-ubuntu.md](../../blob/main/docs/install-debian-ubuntu.md).
 Подробности в [README](../../blob/main/README.md).
 
 > Установщик для macOS не подписан и не заверен Apple, поэтому при первом открытии щёлкните

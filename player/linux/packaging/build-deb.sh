@@ -19,6 +19,11 @@ mkdir -p "$ROOT/opt/signage-player" "$ROOT/usr/lib/systemd/user" "$ROOT/usr/shar
 cp -r "$BUNDLE"/. "$ROOT/opt/signage-player/"
 install -m 0644 "$HERE/signage-player.service" "$ROOT/usr/lib/systemd/user/"
 install -m 0644 "$HERE/signage-player.desktop" "$ROOT/usr/share/applications/"
+install -m 0755 "$HERE/signage-player-start" "$ROOT/opt/signage-player/"
+# Автозапуск через XDG: работает во всех рабочих столах (Xfce, LXQt, Raspberry Pi OS…),
+# а не только в тех, что запускают graphical-session.target (GNOME, KDE).
+mkdir -p "$ROOT/etc/xdg/autostart"
+install -m 0644 "$HERE/signage-player-autostart.desktop" "$ROOT/etc/xdg/autostart/signage-player.desktop"
 install -m 0755 "$HERE/debian/postinst" "$HERE/debian/prerm" "$ROOT/DEBIAN/"
 
 cat > "$ROOT/DEBIAN/control" <<CTRL

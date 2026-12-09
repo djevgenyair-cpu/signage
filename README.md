@@ -201,8 +201,8 @@ adb shell am start -n com.simplesignage.signage_player/.MainActivity
 
 ### Linux
 
-Нужен mpv: `sudo apt install libmpv-dev mpv`. Автозапуск — через `~/.config/autostart`
-или systemd-юнит пользователя.
+Для сборки нужен mpv: `sudo apt install libmpv-dev mpv`. Установка и автозапуск —
+см. «Linux (Ubuntu 24.04+)» ниже.
 
 ### Windows
 

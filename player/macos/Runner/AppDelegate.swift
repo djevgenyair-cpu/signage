@@ -4,7 +4,7 @@ import FlutterMacOS
 /// Сторож на macOS — агенты launchd (см. macos/packaging):
 ///   com.simplesignage.signage-player            — запускает плеер при входе и перезапускает
 ///                                                 при закрытии или сбое (KeepAlive);
-///   com.simplesignage.signage-player.hangcheck  — раз в 30 с проверяет пульс и закрывает
+///   com.simplesignage.signage-player.hangcheck  — раз в 15 с проверяет пульс и закрывает
 ///                                                 зависший плеер, launchd запускает его снова.
 /// Сторож выключен, пока существует файл [Watchdog.stopFile].
 enum Watchdog {

@@ -25,8 +25,8 @@
 | Файл | Для чего |
 |---|---|
 | `signage-server-setup-*.exe` | **Windows 10/11, Server 2019+ x64.** Служба «Signage Server» |
-| `signage-server_*_amd64.deb` | **Debian 11+, Ubuntu 22.04+ (x86-64).** `sudo apt install ./signage-server_*_amd64.deb` |
-| `signage-server_*_arm64.deb` | **Debian 11+, Ubuntu 22.04+, Raspberry Pi OS 64-bit (ARM64)** |
+| `signage-server_*_amd64.deb` | **Debian 12+, Ubuntu 22.04+ (x86-64).** `sudo apt install ./signage-server_*_amd64.deb` |
+| `signage-server_*_arm64.deb` | **Debian 12+, Ubuntu 22.04+, Raspberry Pi OS 64-bit (ARM64)** |
 
 Node.js уже встроен в пакеты. Сервер работает как служба: запускается при загрузке системы без
 входа пользователя и перезапускается при сбое.

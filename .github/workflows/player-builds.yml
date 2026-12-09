@@ -249,7 +249,7 @@ jobs:
           sleep 10
           kill -STOP "$SECOND"
           echo "плеер заморожен (SIGSTOP), ждём проверку зависания"
-          THIRD=$(wait_for "$SECOND" 180) || { cat ~/Library/Logs/SignagePlayer/watchdog.log || true; echo "::error::зависший плеер не перезапущен"; exit 1; }
+          THIRD=$(wait_for "$SECOND" 180) || { cat ~/Library/Logs/SignagePlayer/watchdog.log || true; launchctl print "gui/$(id -u)/com.simplesignage.signage-player.hangcheck" | head -40; ls -la ~/Library/Application\ Support/SignagePlayer/ || true; echo "::error::зависший плеер не перезапущен"; exit 1; }
           echo "после зависания перезапущен: $THIRD"
           cat ~/Library/Logs/SignagePlayer/watchdog.log
           signage-watchdog stop-watchdog

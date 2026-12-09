@@ -11,6 +11,8 @@ import 'dart:io';
 ///   тогда плеер просто работает без перезапусков.
 /// * Linux: пульс отправляется в systemd (`WATCHDOG=1`), если плеер запущен
 ///   службой `signage-player.service` с `WatchdogSec`.
+/// * macOS: пульс — файл `~/Library/Application Support/SignagePlayer/player.heartbeat`,
+///   его проверяет агент launchd `com.simplesignage.signage-player.hangcheck`.
 class Watchdog {
   Watchdog._();
 
@@ -30,6 +32,15 @@ class Watchdog {
       } catch (_) {
         return;
       }
+    } else if (Platform.isMacOS) {
+      final home = Platform.environment['HOME'];
+      if (home == null) return;
+      _dir = Directory('$home/Library/Application Support/SignagePlayer');
+      try {
+        _dir!.createSync(recursive: true);
+      } catch (_) {
+        return;
+      }
     } else if (Platform.isLinux) {
       if (Platform.environment['NOTIFY_SOCKET'] == null) return;
       _notify('READY=1');
@@ -41,9 +52,10 @@ class Watchdog {
   }
 
   static void _beat() {
-    if (Platform.isWindows) {
+    if (_dir != null) {
       try {
-        File('${_dir!.path}\\player.heartbeat').writeAsStringSync(DateTime.now().toIso8601String());
+        File('${_dir!.path}${Platform.pathSeparator}player.heartbeat')
+            .writeAsStringSync(DateTime.now().toIso8601String());
       } catch (_) {}
     } else {
       _notify('WATCHDOG=1');

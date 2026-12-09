@@ -146,6 +146,59 @@ jobs:
             player/signage-player-linux-x64.tar.gz
             player/dist/*.deb
 
+  macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: player
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build macos --release
+      - name: Build pkg
+        run: |
+          lipo -info build/macos/Build/Products/Release/signage_player.app/Contents/MacOS/signage_player
+          macos/packaging/build-pkg.sh
+      - name: Watchdog test (install, restart after kill and hang, stop)
+        run: |
+          set -eu
+          PKG=$(ls dist/*.pkg)
+          sudo installer -pkg "$PKG" -target /
+          ppid() { pgrep -u "$(id -u)" -x signage_player | head -1 || true; }
+          wait_for() { for i in $(seq "$2"); do P=$(ppid); if [ -n "$P" ] && [ "$P" != "$1" ]; then echo "$P"; return 0; fi; sleep 1; done; return 1; }
+          echo "консольный пользователь: $(stat -f %Su /dev/console), я: $(id -un)"
+          FIRST=$(wait_for none 30) || { launchctl print "gui/$(id -u)/com.simplesignage.signage-player" | head -30; echo "::error::сторож не запустил плеер"; exit 1; }
+          echo "плеер запущен: $FIRST"
+          kill -9 "$FIRST"
+          SECOND=$(wait_for "$FIRST" 20) || { echo "::error::после kill -9 плеер не перезапущен"; exit 1; }
+          echo "после kill -9 перезапущен: $SECOND"
+          sleep 10
+          kill -STOP "$SECOND"
+          echo "плеер заморожен (SIGSTOP), ждём проверку зависания"
+          THIRD=$(wait_for "$SECOND" 180) || { cat ~/Library/Logs/SignagePlayer/watchdog.log || true; echo "::error::зависший плеер не перезапущен"; exit 1; }
+          echo "после зависания перезапущен: $THIRD"
+          cat ~/Library/Logs/SignagePlayer/watchdog.log
+          signage-watchdog stop-watchdog
+          kill -9 "$THIRD"
+          sleep 15
+          [ -z "$(ppid)" ] || { echo "::error::после остановки сторожа плеер перезапустился"; exit 1; }
+          echo "после остановки сторожа перезапусков нет"
+          signage-watchdog start
+          wait_for none 20 >/dev/null || { echo "::error::start не запустил плеер"; exit 1; }
+          signage-watchdog stop
+          sleep 5
+          [ -z "$(ppid)" ] || { echo "::error::stop не закрыл плеер"; exit 1; }
+          signage-watchdog status
+          echo OK
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signage-player-macos
+          path: player/dist/*.pkg
+
   android:
     runs-on: ubuntu-latest
     defaults:

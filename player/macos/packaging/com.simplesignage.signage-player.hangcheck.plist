@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Проверка зависания Signage Player раз в 30 с (см. hangcheck.sh). -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.simplesignage.signage-player.hangcheck</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>/Library/Application Support/SignagePlayer/hangcheck.sh</string>
+	</array>
+	<key>StartInterval</key>
+	<integer>30</integer>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+</dict>
+</plist>

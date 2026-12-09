@@ -69,6 +69,19 @@ player/   Flutter-плеер для Android TV, Windows и Linux
 можно и кнопкой ☀/☾ внизу меню. Выбор хранится в браузере. Там же — адреса сервера
 в локальной сети, которые нужно ввести на приставке (кнопка «Копировать»).
 
+## Версия и выпуски
+
+Версия одна на всё — плеер для всех платформ, сервер и установщики — и хранится в файле `VERSION`.
+
+```bash
+scripts/set-version.sh 0.4.0      # поменять версию везде (pubspec, api.dart, package.json, versionCode Android)
+scripts/set-version.sh --check    # проверить, что версии совпадают
+git commit -am "Версия 0.4.0" && git push origin HEAD:release/v0.4.0   # собрать и опубликовать выпуск
+```
+
+Выпуск можно запустить и тегом: `git tag v0.4.0 && git push origin v0.4.0`. Сборка проверяет, что тег
+совпадает с `VERSION`, собирает плеер и сервер для всех платформ и публикует их в GitHub Releases.
+
 ## Сервер
 
 Нужен Node.js 22.13+ (используется встроенный `node:sqlite`).
@@ -99,7 +112,7 @@ docker run -d -p 8080:8080 -v signage-data:/data -e ADMIN_PASSWORD=секрет 
 **Server packages** в GitHub Actions и выполните:
 
 ```bash
-sudo apt install ./signage-server_0.1.0_amd64.deb
+sudo apt install ./signage-server_0.3.0_amd64.deb
 ```
 
 Пакет содержит собственный Node.js, ставит службу `signage-server` и выводит адрес
@@ -168,7 +181,7 @@ APK не встанет поверх версии из выпуска. Хран�
 
 ### Android-приставки
 
-Установка: `adb install signage-player-0.2.1.apk` или с флешки через файловый менеджер.
+Установка: `adb install signage-player-0.3.0.apk` или с флешки через файловый менеджер.
 Релизный APK подписан отладочным ключом — для распространения заведите свой (`android/key.properties`).
 
 **Режим киоска (рекомендуется для вывесок).** Плеер назначается владельцем устройства
@@ -182,7 +195,7 @@ APK не встанет поверх версии из выпуска. Хран�
 аккаунтов Google** (иначе Android откажет):
 
 ```bash
-adb install signage-player-0.2.1.apk
+adb install signage-player-0.3.0.apk
 adb shell dpm set-device-owner com.simplesignage.signage_player/.SignageAdminReceiver
 adb shell am start -n com.simplesignage.signage_player/.MainActivity
 ```

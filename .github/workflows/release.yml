@@ -1,9 +1,10 @@
 name: Release
 
 # Собирает плеер и сервер для всех платформ и публикует их в GitHub Release.
-# Запуск — любой из способов:
-#   git tag v2026.12.09 && git push origin v2026.12.09
-#   git push origin HEAD:release/v2026.12.09   (тег создастся сам)
+# Версия одна на всё — файл VERSION (менять: scripts/set-version.sh X.Y.Z).
+# Запуск — любой из способов (номер должен совпадать с VERSION):
+#   git tag v0.3.0 && git push origin v0.3.0
+#   git push origin HEAD:release/v0.3.0   (тег создастся сам)
 on:
   push:
     tags: ['v*']
@@ -13,12 +14,27 @@ permissions:
   contents: write
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check version
+        run: |
+          scripts/set-version.sh --check
+          TAG="${GITHUB_REF_NAME##*/}"; TAG="${TAG#release-}"
+          if [ "$TAG" != "v$(cat VERSION)" ]; then
+            echo "::error::Тег $TAG не совпадает с версией v$(cat VERSION) из файла VERSION"
+            exit 1
+          fi
+
   player:
+    needs: version
     uses: ./.github/workflows/player-builds.yml
     with:
       require_release_key: true
     secrets: inherit
   server:
+    needs: version
     uses: ./.github/workflows/server-packages.yml
 
   publish:
@@ -37,12 +53,10 @@ jobs:
           mkdir -p upload
           find artifacts -type f -exec cp {} upload/ \;
           ls -la upload
-          PLAYER=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' player/pubspec.yaml)
-          SERVER=$(node -p "require('./server/package.json').version")
           TAG="${GITHUB_REF_NAME##*/}"      # release/v1.2.3 -> v1.2.3
           TAG="${TAG#release-}"             # claude/release-v1.2.3 -> v1.2.3
           sed "s|(\.\./\.\./blob/main/README.md)|(https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/README.md)|" .github/release/notes.md > notes.md
-          TITLE="Signage ${TAG#v} (плеер $PLAYER, сервер $SERVER)"
+          TITLE="Signage ${TAG#v}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Выпуск уже есть (повторный запуск): обновляем файлы и описание.
             gh release upload "$TAG" upload/* --clobber

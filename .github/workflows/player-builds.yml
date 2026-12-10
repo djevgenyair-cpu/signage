@@ -261,12 +261,17 @@ jobs:
           SECOND=$(wait_for "$FIRST" 20) || { echo "::error::после kill -9 плеер не перезапущен"; exit 1; }
           echo "после kill -9 перезапущен: $SECOND"
           sleep 10
-          echo "$(date +%T) SIGSTOP"; kill -STOP "$SECOND"
-          echo "плеер заморожен (SIGSTOP), ждём проверку зависания"
+          # Зависание изображаем «замороженным» пульсом: старая дата + запрет записи.
+          # Не SIGSTOP: замороженное полноэкранное окно GitHub принимает за зависшую машину и выключает её.
+          BEAT="$HOME/Library/Application Support/SignagePlayer/player.heartbeat"
+          [ -f "$BEAT" ] || { echo "::error::плеер не пишет пульс"; exit 1; }
+          touch -t 202001010000 "$BEAT"; chflags uchg "$BEAT"
+          echo "$(date +%T) пульс плеера $SECOND остановлен, ждём проверку зависания"
           THIRD=$(wait_for "$SECOND" 180) || { cat ~/Library/Logs/SignagePlayer/watchdog.log || true; t 20 launchctl print "gui/$(id -u)/com.simplesignage.signage-player.hangcheck" | head -40; ls -la ~/Library/Application\ Support/SignagePlayer/ || true; echo "::error::зависший плеер не перезапущен"; exit 1; }
+          chflags nouchg "$BEAT"
           echo "после зависания перезапущен: $THIRD"
           ps -axo pid,stat,etime,command | grep -E "signage_player|hangcheck" | grep -v grep || true
-          if kill -0 "$SECOND" 2>/dev/null; then echo "::error::замороженный плеер $SECOND всё ещё жив"; exit 1; fi
+          if kill -0 "$SECOND" 2>/dev/null; then echo "::error::«зависший» плеер $SECOND всё ещё жив"; exit 1; fi
           echo "--- журнал сторожа"; cat ~/Library/Logs/SignagePlayer/watchdog.log || true
           echo "--- вывод проверки зависания"; cat /private/tmp/signage-player-hangcheck.log || true
           grep -q "зависший плеер (pid $SECOND)" ~/Library/Logs/SignagePlayer/watchdog.log || { echo "::error::перезапуск не от проверки зависания"; exit 1; }

@@ -221,9 +221,9 @@ jobs:
           echo OK
 
   macos:
-    # Intel-раннеры: очередь на Apple Silicon у GitHub часто переполнена.
-    # Сборка всё равно универсальная (x86_64 + arm64).
-    runs-on: macos-15-intel
+    # Apple Silicon: на Intel-раннерах (macos-15-intel) GitHub выключал машину посреди
+    # теста с окном плеера. Сборка всё равно универсальная (x86_64 + arm64), проверка lipo ниже.
+    runs-on: macos-15
     timeout-minutes: 60
     defaults:
       run:

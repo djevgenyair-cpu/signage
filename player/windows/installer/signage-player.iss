@@ -49,10 +49,15 @@ Name: "{autodesktop}\Signage Player"; Filename: "{app}\signage_watchdog.exe"; Ic
 Name: "{commonstartup}\Signage Player"; Filename: "{app}\signage_watchdog.exe"; IconFilename: "{app}\signage_player.exe"; Tasks: autostart
 
 [Run]
+; Автопоиск сервера: разрешаем плееру принимать ответы сервера из локальной сети,
+; иначе при первом поиске Windows покажет на экране запрос брандмауэра.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Signage Player Discovery"""; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Signage Player Discovery"" dir=in action=allow program=""{app}\signage_player.exe"" protocol=UDP remoteip=localsubnet"; Flags: runhidden waituntilterminated
 Filename: "{app}\signage_watchdog.exe"; Description: "Запустить Signage Player"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{app}\signage_watchdog.exe"; Parameters: "--stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopPlayer"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Signage Player Discovery"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveDiscoveryFirewall"
 
 [Code]
 { Перед обновлением останавливаем сторожа и плеер, иначе файлы заняты,

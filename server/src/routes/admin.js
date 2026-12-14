@@ -423,6 +423,19 @@ export default async function adminRoutes(app, { ctx }) {
       .all(),
   );
 
+  // Ожидающие подключения: плееры, которые нашли сервер и показывают код, но ещё не добавлены.
+  // Плеер в ожидании опрашивает сервер раз в несколько секунд; молчащие дольше 2 минут не показываем.
+  app.get('/displays/pending', async () =>
+    db
+      .prepare(
+        `SELECT id, pair_code AS code, platform, app_version AS appVersion, ip, last_seen AS lastSeen,
+                CAST(strftime('%s', 'now') - strftime('%s', created_at) AS INTEGER) AS waiting
+         FROM displays WHERE paired = 0 AND pair_code IS NOT NULL AND last_seen > datetime('now', '-2 minutes')
+         ORDER BY created_at DESC LIMIT 50`,
+      )
+      .all(),
+  );
+
   app.post('/displays/pair', async (req) => {
     const code = String(req.body?.code ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     const name = String(req.body?.name ?? '').trim() || `Экран ${code}`;

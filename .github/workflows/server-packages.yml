@@ -43,6 +43,13 @@ jobs:
           sudo sed -i 's/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=reset-pass/' $ENVF
           sudo systemctl restart signage-server; sleep 3
           login admin reset-pass >/dev/null || { echo "::error::сброс пароля через файл настроек не сработал"; exit 1; }
+          # Автопоиск: сервер отвечает плееру на широковещательный UDP-запрос.
+          /opt/signage-server/node/bin/node -e '
+            const s = require("dgram").createSocket("udp4");
+            const t = setTimeout(() => { console.error("::error::нет ответа на автопоиск"); process.exit(1); }, 3000);
+            s.on("message", (m) => { const j = JSON.parse(m); if (j.signage !== 1 || j.port !== 8080) process.exit(1);
+              console.log("автопоиск:", m.toString()); clearTimeout(t); s.close(); });
+            s.bind(() => { s.setBroadcast(true); s.send("SIGNAGE_DISCOVER 1", 41980, "255.255.255.255"); });'
           echo "OK"
       - uses: actions/upload-artifact@v4
         with:
@@ -141,6 +148,16 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "reset exit code $($p.ExitCode)" }
           Start-Sleep 5
           & $login 'reset-user' 'reset-pass' | Out-Null
+          # Автопоиск: сервер отвечает на UDP-запрос плеера.
+          $udp = New-Object System.Net.Sockets.UdpClient
+          $udp.Client.ReceiveTimeout = 3000
+          $req = [Text.Encoding]::ASCII.GetBytes('SIGNAGE_DISCOVER 1')
+          [void]$udp.Send($req, $req.Length, '127.0.0.1', 41980)
+          $from = New-Object System.Net.IPEndPoint([Net.IPAddress]::Any, 0)
+          $reply = [Text.Encoding]::UTF8.GetString($udp.Receive([ref]$from)) | ConvertFrom-Json
+          if ($reply.signage -ne 1 -or $reply.port -ne 8085) { throw "неверный ответ автопоиска" }
+          Write-Host "автопоиск: сервер $($reply.name), порт $($reply.port)"
+          if (-not (netsh advfirewall firewall show rule name="Signage Server Discovery" | Select-String 'UDP')) { throw 'нет правила брандмауэра для автопоиска' }
           Write-Host "OK"
       - uses: actions/upload-artifact@v4
         with:

@@ -89,6 +89,9 @@ export function createAuth(dataDir, db, log = console) {
   }
   account = load();
 
+  // Постоянный идентификатор сервера: по нему плеер узнаёт свой сервер при смене IP-адреса.
+  const serverId = crypto.createHmac('sha256', secret).update('server-id').digest('hex').slice(0, 16);
+
   // Токен зависит от логина и пароля: их смена разлогинивает все остальные сеансы.
   const tokenFor = (a) => crypto.createHmac('sha256', secret).update(`admin:${a.login}:${a.passHash}`).digest('hex');
   let adminToken = tokenFor(account);
@@ -119,6 +122,7 @@ export function createAuth(dataDir, db, log = console) {
   };
 
   return {
+    serverId,
     get login() {
       return account.login;
     },

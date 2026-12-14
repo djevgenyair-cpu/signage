@@ -42,8 +42,8 @@ rm -f "$APP/package-lock.json"
 
 install -m 0644 "$HERE/signage-server.service" "$ROOT/lib/systemd/system/"
 install -m 0640 "$HERE/signage-server.env" "$ROOT/etc/signage-server/signage-server.env"
-for f in postinst prerm postrm conffiles; do install -m 0755 "$HERE/debian/$f" "$ROOT/DEBIAN/"; done
-chmod 0644 "$ROOT/DEBIAN/conffiles"
+for f in config postinst prerm postrm conffiles templates; do install -m 0755 "$HERE/debian/$f" "$ROOT/DEBIAN/"; done
+chmod 0644 "$ROOT/DEBIAN/conffiles" "$ROOT/DEBIAN/templates"
 
 SIZE="$(du -sk "$ROOT" | cut -f1)"
 cat > "$ROOT/DEBIAN/control" <<CTRL
@@ -52,7 +52,7 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: Simple Signage <noreply@localhost>
 Installed-Size: $SIZE
-Depends: adduser, openssl
+Depends: adduser, openssl, debconf (>= 0.5) | debconf-2.0
 Section: web
 Priority: optional
 Description: Сервер цифровых вывесок Signage

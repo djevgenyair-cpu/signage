@@ -2107,7 +2107,7 @@ $('#theme-toggle').onclick = () => {
 };
 
 async function viewSettings(view) {
-  const info = await api('/info').catch(() => null);
+  const [info, account] = await Promise.all([api('/info').catch(() => null), api('/account').catch(() => null)]);
   const cur = themeSetting();
   const preview = (k) => k === 'system'
     ? `<div class="theme-preview tp-system"><div class="tp-light"><div class="tp-side"><i class="a"></i><i></i></div><div class="tp-main"><div class="tp-card"></div></div></div>
@@ -2129,6 +2129,18 @@ async function viewSettings(view) {
       Выбор запоминается в этом браузере.</p>
     </section>
     <section class="card">
+      <h2>Учётная запись</h2>
+      <form id="account-form" class="account-form" autocomplete="off">
+        <label>Логин<input name="login" value="${esc(account?.login ?? '')}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
+        <label>Новый пароль<input type="password" name="newPassword" autocomplete="new-password" placeholder="не менять" maxlength="128"></label>
+        <label>Новый пароль ещё раз<input type="password" name="newPassword2" autocomplete="new-password" maxlength="128"></label>
+        <label>Текущий пароль<input type="password" name="currentPassword" autocomplete="current-password" required></label>
+        <div class="row"><button>Сохранить</button><p class="error" id="account-error" style="margin:0"></p></div>
+      </form>
+      <p class="muted small" style="margin:12px 0 0">После смены логина или пароля другие браузеры выйдут из админ-панели.
+      Забытый пароль сбрасывается на сервере: новый пароль в установщике или в файле настроек.</p>
+    </section>
+    <section class="card">
       <h2>Адрес сервера для плееров</h2>
       ${info?.addresses?.length ? `
         <ul class="addr-list">${info.addresses.map((a) => `
@@ -2147,6 +2159,33 @@ async function viewSettings(view) {
     view.querySelectorAll('[data-theme-opt]').forEach((x) => x.classList.toggle('selected', x === b));
     toast(`Тема: ${THEMES[b.dataset.themeOpt].label.toLowerCase()}`);
   }));
+  $('#account-form', view).onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const err = $('#account-error', view);
+    err.textContent = '';
+    if (f.newPassword.value !== f.newPassword2.value) {
+      err.textContent = 'Новые пароли не совпадают';
+      return;
+    }
+    if (f.newPassword.value && f.newPassword.value.length < 4) {
+      err.textContent = 'Пароль должен быть не короче 4 символов';
+      return;
+    }
+    try {
+      const r = await api('/account', {
+        method: 'PUT',
+        body: { login: f.login.value, newPassword: f.newPassword.value, currentPassword: f.currentPassword.value },
+      });
+      token = r.token;
+      localStorage.setItem('token', r.token);
+      f.login.value = r.login;
+      f.newPassword.value = f.newPassword2.value = f.currentPassword.value = '';
+      toast('Учётная запись сохранена');
+    } catch (ex) {
+      err.textContent = ex.message;
+    }
+  };
   view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = async () => {
     try {
       await navigator.clipboard.writeText(b.dataset.copy);
@@ -2164,7 +2203,7 @@ const TITLES = {
   media: ['Медиа', 'Картинки и видео для показа'],
   playlists: ['Плейлисты', 'Порядок и длительность показа файлов'],
   schedule: ['Расписание', 'Какой плейлист играет в группе экранов по дням и часам'],
-  settings: ['Настройки', 'Оформление и подключение плееров'],
+  settings: ['Настройки', 'Учётная запись, оформление и подключение плееров'],
 };
 const markNav = (hash) =>
   document.querySelectorAll('.sidebar nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === hash));
@@ -2202,7 +2241,12 @@ function logout() {
 $('#login-form').onsubmit = async (e) => {
   e.preventDefault();
   try {
-    const { token: t } = await api('/login', { method: 'POST', body: { password: e.target.password.value } });
+    const { token: t } = await api('/login', {
+      method: 'POST',
+      body: { login: e.target.login.value, password: e.target.password.value },
+    });
+    e.target.password.value = '';
+    $('#login-error').textContent = '';
     token = t;
     localStorage.setItem('token', t);
     $('#login').hidden = true;

@@ -94,19 +94,26 @@ git commit -am "Версия 0.4.0" && git push origin HEAD:release/v0.4.0   # �
 ```bash
 cd server
 npm install
-ADMIN_PASSWORD=секрет npm start
+ADMIN_LOGIN=admin ADMIN_PASSWORD=секрет npm start
 ```
 
 Админка: http://localhost:8080. Через Docker:
 
 ```bash
 docker build -t signage-server server
-docker run -d -p 8080:8080 -v signage-data:/data -e ADMIN_PASSWORD=секрет signage-server
+docker run -d -p 8080:8080 -v signage-data:/data -e ADMIN_LOGIN=admin -e ADMIN_PASSWORD=секрет signage-server
 ```
 
 | Переменная | По умолчанию | |
 |---|---|---|
+| `ADMIN_LOGIN` | `admin` | логин админки, заданный при установке |
 | `ADMIN_PASSWORD` | `admin` | пароль админки — обязательно задайте |
+
+Вход в админку — по логину и паролю. Их можно сменить в самой админке (**Настройки → Учётная запись**);
+они хранятся в базе (пароль — хешем scrypt). `ADMIN_LOGIN`/`ADMIN_PASSWORD` применяются при первом
+запуске и каждый раз, когда их значения меняются: так задаются данные при установке и сбрасывается
+забытый пароль. Пока переменные не меняются, действуют логин и пароль из админки.
+После 5 неверных попыток входа с одного адреса — пауза 1 минута.
 | `PORT` | `8080` | |
 | `DATA_DIR` | `server/data` | база, медиафайлы, секрет |
 | `MAX_UPLOAD_MB` | `2048` | максимальный размер файла |
@@ -120,31 +127,33 @@ docker run -d -p 8080:8080 -v signage-data:/data -e ADMIN_PASSWORD=секрет 
 sudo apt install ./signage-server_0.3.0_amd64.deb
 ```
 
+Установщик спросит логин и пароль администратора (пустой пароль — будет создан случайный).
 Пакет содержит собственный Node.js, ставит службу `signage-server` и выводит адрес
-админки и сгенерированный пароль.
+админки и логин. Подробно: [docs/install-debian-ubuntu.md](docs/install-debian-ubuntu.md).
 
 | | |
 |---|---|
-| Настройки (пароль, порт) | `/etc/signage-server/signage-server.env`, затем `sudo systemctl restart signage-server` |
+| Настройки (порт; сброс пароля) | `/etc/signage-server/signage-server.env`, затем `sudo systemctl restart signage-server` |
 | Данные (база, медиа) | `/var/lib/signage-server` |
 | Журнал | `journalctl -u signage-server -f` |
 | Удаление | `sudo apt remove signage-server` — данные остаются; `sudo apt purge signage-server` — удалить всё |
 
-Обновление — так же, `sudo apt install ./новый.deb`: пароль и данные сохраняются.
+Обновление — так же, `sudo apt install ./новый.deb`: логин, пароль и данные сохраняются.
 
 ### Установка сервера на Windows
 
 Запустите `signage-server-setup-<версия>.exe` (Windows 10/11, Server 2019+, x64).
-Установщик спросит порт и пароль администратора, зарегистрирует службу
+Установщик спросит порт, логин и пароль администратора, зарегистрирует службу
 **Signage Server** (автозапуск, перезапуск при сбое) и откроет порт в брандмауэре.
 
 | | |
 |---|---|
 | Данные и журналы | `C:\ProgramData\Signage Server` |
 | Админка | Пуск → Signage Server → Админ-панель |
-| Тихая установка | `signage-server-setup.exe /VERYSILENT /PORT=8080 /ADMINPASSWORD=секрет` |
+| Тихая установка | `signage-server-setup.exe /VERYSILENT /PORT=8080 /ADMINLOGIN=admin /ADMINPASSWORD=секрет` |
 
-Обновление — запустить новый установщик (пароль можно оставить пустым — сохранится).
+Обновление — запустить новый установщик и оставить пароль пустым: сохранятся логин и пароль,
+в том числе заданные в админке. Новый пароль в установщике заменяет прежний — так сбрасывается забытый.
 При удалении данные в `ProgramData` остаются.
 
 ## Плеер
@@ -161,7 +170,7 @@ flutter test
 Проверка связки с живым сервером (регистрация, привязка, манифест, скачивание в кэш):
 
 ```bash
-SIGNAGE_SERVER=http://localhost:8080 SIGNAGE_ADMIN_PASSWORD=секрет flutter test test/server_integration_test.dart
+SIGNAGE_SERVER=http://localhost:8080 SIGNAGE_ADMIN_LOGIN=admin SIGNAGE_ADMIN_PASSWORD=секрет flutter test test/server_integration_test.dart
 ```
 
 Сборка:

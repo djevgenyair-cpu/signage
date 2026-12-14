@@ -659,3 +659,8 @@ dialog#rule-dlg { width: min(92vw, 480px); padding: 20px 22px; }
 .time-row input[type=time] { width: 116px; }
 .check-lbl { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; margin-left: 4px; cursor: pointer; }
 .danger-link { color: var(--danger) !important; padding: 0; }
+
+/* Учётная запись в настройках */
+.account-form { display: grid; gap: 12px; max-width: 360px; }
+.account-form label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.account-form label input { color: var(--text); }

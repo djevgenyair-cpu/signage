@@ -1,5 +1,5 @@
 // Проверка связки плеер ↔ сервер. Запускается только с живым сервером:
-//   SIGNAGE_SERVER=http://localhost:8080 SIGNAGE_ADMIN_PASSWORD=... flutter test test/server_integration_test.dart
+//   SIGNAGE_SERVER=http://localhost:8080 SIGNAGE_ADMIN_LOGIN=admin SIGNAGE_ADMIN_PASSWORD=... flutter test test/server_integration_test.dart
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,13 +10,14 @@ import 'package:signage_player/src/cache.dart';
 import 'package:signage_player/src/models.dart';
 
 final server = Platform.environment['SIGNAGE_SERVER'];
+final adminLogin = Platform.environment['SIGNAGE_ADMIN_LOGIN'] ?? 'admin';
 final password = Platform.environment['SIGNAGE_ADMIN_PASSWORD'] ?? 'admin';
 
 void main() {
   test('регистрация, привязка, манифест, кэш', () async {
     // Админ: вход, файл, плейлист, расписание.
     final login = await http.post(Uri.parse('$server/api/admin/login'),
-        headers: {'content-type': 'application/json'}, body: jsonEncode({'password': password}));
+        headers: {'content-type': 'application/json'}, body: jsonEncode({'login': adminLogin, 'password': password}));
     final admin = {'Authorization': 'Bearer ${jsonDecode(login.body)['token']}'};
     Future<Map<String, dynamic>> adminJson(String method, String path, Object body) async {
       final r = http.Request(method, Uri.parse('$server/api/admin$path'))

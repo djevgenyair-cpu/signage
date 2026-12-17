@@ -150,4 +150,62 @@ test('сервер Signage активирует код на портале и п
     return (await scall('/api/admin/displays/pair', { code: data.pairCode }, stoken)).status;
   };
   assert.deepEqual([await pair(), await pair(), await pair(), await pair()], [200, 200, 200, 402]);
+
+  // Вход по аккаунту клиента с этого сервера.
+  const cust = (await call('/api/admin/customers', { token })).data.find((c) => c.name === 'Тест');
+  await call(`/api/admin/customers/${cust.id}`, { method: 'PUT', token, body: { name: 'Тест', email: 'test@example.ru' } });
+  await call('/api/admin/codes', { method: 'POST', token, body: { customerId: cust.id, displays: 5 } });
+  const { data: { url } } = await call(`/api/admin/customers/${cust.id}/invite`, { method: 'POST', token });
+  await fetch(url.replace(/^https?:\/\/[^/]+/, base), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ password: 'password1', password2: 'password1' }) });
+  const acc = await scall('/api/admin/license/account', { email: 'test@example.ru', password: 'password1' }, stoken);
+  assert.equal(acc.status, 200, JSON.stringify(acc.data));
+  assert.equal(acc.data.maxDisplays, 8);
+  assert.equal(acc.data.license.account, 'test@example.ru');
+  assert.equal((await scall('/api/admin/license/account', { email: 'test@example.ru', password: 'нет' }, stoken)).status, 400);
+});
+
+test('аккаунт клиента: приглашение, пароль, вход с сервера, перенос лицензий', async (t) => {
+  const { app, base, call, token } = await startPortal();
+  t.after(() => app.close());
+  const { data: { id } } = await call('/api/admin/customers', { method: 'POST', token, body: { name: 'ООО Лето', email: ' Ivan@Example.RU ' } });
+  assert.equal((await call('/api/admin/customers', { method: 'POST', token, body: { name: 'Другой', email: 'ivan@example.ru' } })).status, 409);
+  await call('/api/admin/codes', { method: 'POST', token, body: { customerId: id, displays: 4, users: 1, count: 2 } });
+
+  const srvA = '1111111111111111';
+  const srvB = '2222222222222222';
+  // Пароль ещё не задан — вход не проходит.
+  assert.equal((await call('/api/account/attach', { method: 'POST', body: { email: 'ivan@example.ru', password: 'x', serverId: srvA } })).status, 401);
+
+  const { data: { url } } = await call(`/api/admin/customers/${id}/invite`, { method: 'POST', token });
+  const path = new URL(url).pathname;
+  assert.match((await call(path)).data, /ivan@example\.ru/);
+  const set = (p1, p2) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ password: p1, password2: p2 }) });
+  assert.equal((await set('password1', 'other')).status, 400);
+  assert.equal((await set('short', 'short')).status, 400);
+  assert.equal((await set('password1', 'password1')).status, 200);
+  assert.equal((await call(path)).status, 410, 'ссылка одноразовая');
+
+  assert.equal((await call('/api/account/attach', { method: 'POST', body: { email: 'ivan@example.ru', password: 'wrong', serverId: srvA } })).status, 401);
+  let r = await call('/api/account/attach', { method: 'POST', body: { email: 'IVAN@example.ru', password: 'password1', serverId: srvA } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.maxDisplays, 9); // 1 + 4 + 4: новые ключи привязались к серверу
+  assert.equal(r.data.account, 'ivan@example.ru');
+  assert.equal(JSON.parse(Buffer.from(JSON.parse(r.data.licenseFile).license, 'base64url')).account, 'ivan@example.ru');
+  assert.deepEqual(r.data.servers, []);
+
+  // Новый сервер: вход показывает старый, перенос по fromServer.
+  r = await call('/api/account/attach', { method: 'POST', body: { email: 'ivan@example.ru', password: 'password1', serverId: srvB } });
+  assert.equal(r.data.maxDisplays, 1);
+  assert.equal(r.data.servers[0].serverId, srvA);
+  assert.equal(r.data.servers[0].displays, 8);
+  r = await call('/api/account/attach', { method: 'POST', body: { email: 'ivan@example.ru', password: 'password1', serverId: srvB, fromServer: srvA } });
+  assert.equal(r.data.maxDisplays, 9);
+  assert.equal((await call('/api/license', { method: 'POST', body: { serverId: srvA } })).data.maxDisplays, 1);
+  // Чужой сервер так не перенести.
+  assert.equal((await call('/api/account/attach', { method: 'POST', body: { email: 'ivan@example.ru', password: 'password1', serverId: srvA, fromServer: '3333333333333333' } })).status, 404);
+
+  const cust = (await call(`/api/admin/customers/${id}`, { token })).data;
+  assert.equal(cust.hasPassword, 1);
+  assert.equal(cust.pass_hash, undefined);
 });

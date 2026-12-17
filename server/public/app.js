@@ -2263,13 +2263,22 @@ function licenseCard(lic) {
       </div>
       ${over ? `<p class="warn-text">Экранов подключено больше, чем лицензий. Они продолжают работать, но новый экран
         добавить нельзя, пока не добавите лицензии или не удалите лишние экраны.</p>` : ''}
-      ${l ? `<p class="muted small">Лицензия ${esc(l.licenseId)}${l.customer ? ` · ${esc(l.customer)}` : ''} · обновлена ${esc(l.issuedAt.slice(0, 10))}</p>
+      ${l ? `<p class="muted small">Лицензия ${esc(l.licenseId)}${l.customer ? ` · ${esc(l.customer)}` : ''}${l.account ? ` · аккаунт <b>${esc(l.account)}</b>` : ''}
+        · обновлена ${esc(l.issuedAt.slice(0, 10))}</p>
         ${l.codes.length ? `<details class="license-codes"><summary>Активированные коды: ${l.codes.length}</summary>
           <ul>${l.codes.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ul>
           <p class="muted small">Сохраните коды: по любому из них лицензии переносятся на новый сервер.</p></details>` : ''}`
         : `<p class="muted small">Бесплатный режим: ${lic.maxDisplays} экран без лицензии. Чтобы подключить больше экранов,
           введите код активации.</p>`}
       ${lic.problem ? `<p class="error">Файл лицензии не принят: ${esc(lic.problem)}</p>` : ''}
+      <form id="account-login" class="row" autocomplete="off">
+        <input name="email" type="email" placeholder="e-mail аккаунта" value="${esc(l?.account ?? '')}" style="flex:1;min-width:200px" required>
+        <input name="password" type="password" placeholder="пароль" autocomplete="off" style="flex:1;min-width:160px" required>
+        <button>${l?.account ? 'Обновить по аккаунту' : 'Войти по e-mail'}</button>
+      </form>
+      <p class="muted small" style="margin:6px 0 10px">Вход привязывает к этому серверу все новые ключи аккаунта и позволяет перенести лицензии
+        с другого сервера. Пароль на сервере не сохраняется. Или введите код активации:</p>
+      <div id="account-servers"></div>
       <form id="license-form" class="row" autocomplete="off">
         <input name="code" placeholder="SSG-XXXX-XXXX-XXXX-XXXX" maxlength="32" spellcheck="false" autocapitalize="characters"
           style="flex:1;min-width:240px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace" required>
@@ -2291,6 +2300,9 @@ function licenseCard(lic) {
       </details>
     </section>`;
 }
+
+// Вход по аккаунту: e-mail и пароль держим в памяти страницы, пока клиент выбирает, с какого сервера перенести.
+let accountSession = null;
 
 function bindLicenseCard(view) {
   const err = $('#license-error', view);
@@ -2323,6 +2335,53 @@ function bindLicenseCard(view) {
       } catch (ex2) {
         err.textContent = ex2.message;
       }
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  const acc = $('#account-login', view);
+  const showServers = (servers) => {
+    const box = $('#account-servers', view);
+    if (!servers.length) {
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = `<div class="pending"><div class="pending-title">Другие серверы этого аккаунта</div>
+      ${servers.map((s) => `<div class="pending-row"><code>${esc(s.serverId)}</code>
+        <span class="muted small" style="flex:1">экранов: ${s.displays}, аккаунтов: ${s.users}${s.lastSeen ? `, был на связи ${esc(s.lastSeen.slice(0, 10))}` : ''}</span>
+        <button class="secondary" data-move="${esc(s.serverId)}">Перенести сюда</button></div>`).join('')}</div>`;
+    box.querySelectorAll('[data-move]').forEach((b) => (b.onclick = async () => {
+      const ok = await askDialog({
+        title: 'Перенести лицензии на этот сервер?',
+        text: `Все лицензии сервера ${b.dataset.move} перейдут сюда. Старый сервер потеряет их при ближайшем обновлении лицензии.`,
+        ok: 'Перенести',
+      });
+      if (!ok) return;
+      try {
+        const r = await api('/license/account', { method: 'POST', body: { email: accountSession.email, password: accountSession.password, fromServer: b.dataset.move } });
+        accountSession = null;
+        done(r);
+      } catch (ex) {
+        err.textContent = ex.message;
+      }
+    }));
+  };
+  if (accountSession) {
+    acc.email.value = accountSession.email;
+    showServers(accountSession.servers);
+  }
+  acc.onsubmit = async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    const btn = acc.querySelector('button');
+    btn.disabled = true;
+    try {
+      const r = await api('/license/account', { method: 'POST', body: { email: acc.email.value, password: acc.password.value } });
+      accountSession = r.servers.length ? { email: acc.email.value, password: acc.password.value, servers: r.servers } : null;
+      toast(`Вход выполнен: экранов ${r.maxDisplays}`);
+      route();
+    } catch (ex) {
+      err.textContent = ex.message;
     } finally {
       btn.disabled = false;
     }

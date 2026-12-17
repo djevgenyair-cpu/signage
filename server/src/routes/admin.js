@@ -69,7 +69,7 @@ export default async function adminRoutes(app, { ctx }) {
       maxUsers: license.maxUsers,
       usedDisplays: pairedCount(),
       usedUsers: 1,
-      license: l && { licenseId: l.licenseId, customer: l.customer, codes: l.codes, issuedAt: l.issuedAt },
+      license: l && { licenseId: l.licenseId, customer: l.customer, account: l.account, codes: l.codes, issuedAt: l.issuedAt },
       problem: license.problem,
       portalUrl: license.portalUrl || null,
     };
@@ -87,6 +87,18 @@ export default async function adminRoutes(app, { ctx }) {
     }
     req.log.info(`Лицензия активирована: экранов ${license.maxDisplays}, аккаунтов ${license.maxUsers}`);
     return licenseInfo();
+  });
+
+  // { email, password, fromServer? } — вход по аккаунту клиента на портале лицензий.
+  app.post('/license/account', async (req) => {
+    let r;
+    try {
+      r = await license.login(req.body?.email, req.body?.password, { fromServer: req.body?.fromServer });
+    } catch (e) {
+      throw bad(e.message);
+    }
+    req.log.info(`Вход в аккаунт лицензий${req.body?.fromServer ? `, перенос с сервера ${req.body.fromServer}` : ''}: экранов ${license.maxDisplays}`);
+    return { ...licenseInfo(), servers: r.servers };
   });
 
   // { code } — ссылка для активации с телефона или другого компьютера, если у сервера нет интернета.

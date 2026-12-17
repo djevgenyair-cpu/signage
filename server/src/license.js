@@ -11,7 +11,8 @@ import { TRUSTED_LICENSE_KEYS } from './license-keys.js';
  *
  *   { "license": "<base64url JSON>", "sig": "<base64url подпись Ed25519>" }
  *
- * JSON внутри: { licenseId, customer, serverId, maxDisplays, maxUsers, codes, issuedAt }.
+ * JSON внутри: { licenseId, customer, account, serverId, maxDisplays, maxUsers, codes, issuedAt }
+ * (account — e-mail аккаунта клиента на портале).
  * Подпись проверяется открытыми ключами из license-keys.js (и LICENSE_PUBLIC_KEY, если задан).
  * Файл действует только на сервере с тем же serverId. Лицензия бессрочная: срока у неё нет.
  *
@@ -75,6 +76,7 @@ export function verifyLicense(text, serverId, keys = publicKeys()) {
     license: {
       licenseId: String(lic.licenseId ?? ''),
       customer: String(lic.customer ?? ''),
+      account: String(lic.account ?? ''),
       serverId: lic.serverId,
       maxDisplays: n(lic.maxDisplays),
       maxUsers: n(lic.maxUsers),
@@ -135,7 +137,7 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
         signal: AbortSignal.timeout(15_000),
       });
     } catch (e) {
-      throw new Error(`Нет связи с порталом лицензий (${e.cause?.code || e.message}). Активируйте код без интернета`);
+      throw new Error(`Нет связи с порталом лицензий (${e.cause?.code || e.message})`);
     }
     let data = null;
     try {
@@ -181,6 +183,19 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
       if (!portalUrl()) throw new Error('Адрес портала лицензий не задан (LICENSE_PORTAL_URL). Активируйте код без интернета');
       const data = await post('/api/activate', { code, serverId, ...(transfer ? { transfer: true } : {}) });
       return install(data.licenseFile);
+    },
+
+    /**
+     * Вход по e-mail и паролю аккаунта клиента на портале. Портал привязывает к серверу все новые ключи
+     * аккаунта, а с fromServer переносит сюда лицензии того сервера. Пароль нигде не сохраняется.
+     * Возвращает { servers } — другие серверы аккаунта, с которых можно перенести лицензии.
+     */
+    async login(email, password, { fromServer } = {}) {
+      if (!portalUrl()) throw new Error('Адрес портала лицензий не задан (LICENSE_PORTAL_URL)');
+      if (!String(email ?? '').trim() || !password) throw new Error('Введите e-mail и пароль');
+      const data = await post('/api/account/attach', { email: String(email).trim(), password: String(password), serverId, ...(fromServer ? { fromServer } : {}) });
+      install(data.licenseFile);
+      return { servers: Array.isArray(data.servers) ? data.servers : [] };
     },
 
     /**

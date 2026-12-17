@@ -169,7 +169,8 @@ async function viewCustomers(view, id) {
     </section>
     <section class="card">
       ${rows.length ? `<table><thead><tr><th>Клиент</th><th>E-mail</th><th>Экраны</th><th>Аккаунты</th><th>Ключей</th><th>Заметка</th></tr></thead><tbody>
-        ${rows.map((c) => `<tr><td><a href="#customers/${c.id}">${esc(c.name)}</a></td><td>${esc(c.email ?? '')}</td>
+        ${rows.map((c) => `<tr><td><a href="#customers/${c.id}">${esc(c.name)}</a></td>
+          <td>${esc(c.email ?? '')}${c.email ? `<div class="muted small">${c.hasPassword ? 'аккаунт активен' : 'пароль не задан'}</div>` : ''}</td>
           <td>${c.displays}</td><td>${c.users}</td><td>${c.codes}</td><td class="small">${esc(c.note ?? '')}</td></tr>`).join('')}
       </tbody></table>` : '<p class="muted">Клиентов пока нет. Клиент создаётся и при выпуске ключа.</p>'}
     </section>`;
@@ -189,7 +190,19 @@ async function viewCustomer(view, id) {
     <p><a href="#customers">← Клиенты</a></p>
     <section class="card">
       <h2>${esc(c.name)}</h2>
-      <p class="muted small">${esc(c.email ?? '')} ${esc(c.note ?? '')}</p>
+      <form id="edit-form" class="form-row">
+        <label style="flex:1">Название<input name="name" value="${esc(c.name)}" required></label>
+        <label style="flex:1">E-mail (логин клиента)<input name="email" type="email" value="${esc(c.email ?? '')}"></label>
+        <label style="flex:1">Заметка<input name="note" value="${esc(c.note ?? '')}"></label>
+        <button class="secondary">Сохранить</button>
+      </form>
+      <div class="created" style="margin-top:14px">
+        <b>Аккаунт клиента:</b> ${!c.email ? 'укажите e-mail, чтобы клиент мог входить на своих серверах.'
+          : c.hasPassword ? `активен, вход по <code>${esc(c.email)}</code>.` : 'пароль ещё не задан.'}
+        ${c.email ? `<div class="toolbar" style="margin:8px 0 0"><button class="secondary" id="invite">${c.hasPassword ? 'Ссылка для сброса пароля' : 'Ссылка для входа клиента'}</button></div>
+          <p class="muted small" id="invite-url" style="margin:8px 0 0">По ссылке клиент задаёт пароль (ссылка действует 7 дней). Затем он входит на своём сервере
+          в «Настройки → Лицензия» по e-mail и паролю: все его новые ключи привязываются к этому серверу, лицензии с другого сервера переносятся без кодов.</p>` : ''}
+      </div>
       <h2 style="margin-top:16px">Серверы</h2>
       ${c.servers.length ? `<table><thead><tr><th>Номер сервера</th><th>Куплено экранов</th><th>Аккаунтов</th><th>Итого в лицензии</th><th>Последняя активация</th><th></th></tr></thead><tbody>
         ${c.servers.map((s) => `<tr><td><code>${esc(s.serverId)}</code></td><td>${s.displays}</td><td>${s.users}</td>
@@ -202,6 +215,20 @@ async function viewCustomer(view, id) {
           <td><span class="status ${r.status}">${STATUS[r.status]}</span></td><td>${r.serverId ? `<code>${esc(r.serverId)}</code>` : '—'}</td>
           <td class="small">${esc(r.basis ?? '')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Ключей нет.</p>'}
     </section>`;
+  $('#edit-form', view).onsubmit = safe(async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    await api(`/customers/${c.id}`, { method: 'PUT', body: { name: f.name.value, email: f.email.value, note: f.note.value } });
+    toast('Клиент сохранён');
+    route();
+  });
+  const inv = $('#invite', view);
+  if (inv) inv.onclick = safe(async () => {
+    const { url } = await api(`/customers/${c.id}/invite`, { method: 'POST' });
+    $('#invite-url', view).innerHTML = `Отправьте клиенту ссылку (действует 7 дней): <code>${esc(url)}</code>
+      <button class="secondary small" id="copy-inv">Копировать</button>`;
+    $('#copy-inv', view).onclick = () => copy(url, 'Ссылка скопирована');
+  });
   view.querySelectorAll('[data-lic]').forEach((b) => (b.onclick = safe(async () => {
     const r = await fetch(`/api/admin/servers/${b.dataset.lic}/license`, { headers: { Authorization: `Bearer ${token}` } });
     if (!r.ok) throw new Error('Не удалось получить файл');
@@ -210,11 +237,11 @@ async function viewCustomer(view, id) {
 }
 
 // ---------- Журнал и настройки ----------
-const ACTIONS = { login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', customer: 'Новый клиент', download: 'Скачан файл лицензии' };
+const ACTIONS = { login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для входа клиента', password: 'Клиент задал пароль', email: 'Смена e-mail', customer: 'Новый клиент', download: 'Скачан файл лицензии' };
 async function viewLog(view) {
   const rows = await api('/log');
   view.innerHTML = `<section class="card"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td class="small">${date(r.at)}</td><td class="small">${esc(r.actor === 'admin' ? 'вы' : r.actor)}</td>
+    ${rows.map((r) => `<tr><td class="small">${date(r.at)}</td><td class="small">${esc(r.actor === 'admin' ? 'вы' : r.actor.replace(/^account:/, '').replace(/^server:/, 'сервер '))}</td>
       <td>${esc(ACTIONS[r.action] ?? r.action)}</td><td class="small">${esc(r.details ?? '')}</td></tr>`).join('')}
   </tbody></table></section>`;
 }

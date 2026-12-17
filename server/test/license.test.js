@@ -76,6 +76,14 @@ test('createLicense: бесплатный режим, файл, активаци
   assert.equal(sent.body.transfer, true);
   assert.equal(lic.maxDisplays, 18);
 
+  // Вход по аккаунту: e-mail и пароль уходят на портал, сервер их не хранит.
+  portalDisplays = 21;
+  const r = await lic.login('ivan@example.ru', 'pw', { fromServer: 'old' });
+  assert.equal(sent.url, 'https://portal.example/api/account/attach');
+  assert.deepEqual(sent.body, { email: 'ivan@example.ru', password: 'pw', serverId: 'srv1', fromServer: 'old' });
+  assert.deepEqual(r.servers, []);
+  assert.equal(lic.maxDisplays, 21);
+
   // Ежедневное обновление: ключи ушли на другой сервер — лимит уменьшается.
   portalDisplays = 11;
   assert.equal(await lic.refresh(), true);

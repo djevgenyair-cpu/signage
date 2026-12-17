@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'controller.dart';
+import 'discovery.dart';
 import 'kiosk.dart';
 import 'playlist_player.dart';
 
@@ -117,8 +118,16 @@ class _SignageAppState extends State<SignageApp> {
     switch (c.phase) {
       case Phase.loading:
         return const SizedBox.shrink();
+      case Phase.searching:
+        return _SearchScreen(
+            servers: c.found, onPick: (s) => c.setServer(s.url, serverId: s.id), onManual: c.openSetup);
       case Phase.setup:
-        return SetupScreen(initial: c.serverUrl ?? 'http://', onSubmit: c.setServer);
+        return SetupScreen(
+          initial: c.serverUrl ?? 'http://',
+          onSubmit: c.setServer,
+          servers: c.found,
+          onPick: (s) => c.setServer(s.url, serverId: s.id),
+        );
       case Phase.connecting:
         return _Message(
           title: 'Подключение к серверу…',
@@ -129,7 +138,11 @@ class _SignageAppState extends State<SignageApp> {
         return _Message(
           title: c.pairCode ?? '',
           big: true,
-          lines: ['Введите этот код в админке: Экраны → Добавить экран', c.serverUrl ?? ''],
+          lines: [
+            'В админке: Экраны → «Ожидают подключения» → Добавить',
+            'или введите код в поле «Код с экрана»',
+            c.serverUrl ?? '',
+          ],
           onSettings: c.openSetup,
         );
       case Phase.playing:
@@ -163,9 +176,7 @@ class _Message extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: big
-                  ? t.displayLarge?.copyWith(fontWeight: FontWeight.bold, letterSpacing: 16)
-                  : t.headlineMedium,
+              style: big ? t.displayLarge?.copyWith(fontWeight: FontWeight.bold, letterSpacing: 16) : t.headlineMedium,
             ),
             const SizedBox(height: 24),
             for (final l in lines)
@@ -184,11 +195,99 @@ class _Message extends StatelessWidget {
   }
 }
 
+/// Первый запуск: поиск сервера в сети. Найден один — контроллер подключается сам.
+class _SearchScreen extends StatelessWidget {
+  const _SearchScreen({required this.servers, required this.onPick, required this.onManual});
+
+  final List<FoundServer> servers;
+  final void Function(FoundServer) onPick;
+  final VoidCallback onManual;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final muted = t.titleMedium?.copyWith(color: Colors.white60);
+    final several = servers.length > 1;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!several) ...[
+              const Center(child: SizedBox(width: 48, height: 48, child: CircularProgressIndicator())),
+              const SizedBox(height: 32),
+              Text('Поиск сервера в сети…', textAlign: TextAlign.center, style: t.headlineMedium),
+              const SizedBox(height: 16),
+              Text(
+                'Плеер и сервер должны быть в одной сети. Если сервер не находится, введите его адрес вручную.',
+                textAlign: TextAlign.center,
+                style: muted,
+              ),
+            ] else ...[
+              Text('Найдено несколько серверов', textAlign: TextAlign.center, style: t.headlineMedium),
+              const SizedBox(height: 8),
+              Text('Выберите, к какому подключиться', textAlign: TextAlign.center, style: muted),
+              const SizedBox(height: 24),
+              _ServerList(servers: servers, onPick: onPick, autofocus: true),
+            ],
+            const SizedBox(height: 32),
+            OutlinedButton(autofocus: !several, onPressed: onManual, child: const Text('Ввести адрес вручную')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ServerList extends StatelessWidget {
+  const _ServerList({required this.servers, required this.onPick, this.autofocus = false});
+
+  final List<FoundServer> servers;
+  final void Function(FoundServer) onPick;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, s) in servers.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: FilledButton.tonal(
+              autofocus: autofocus && i == 0,
+              onPressed: () => onPick(s),
+              style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16)),
+              child: Column(
+                children: [
+                  Text(s.name, style: const TextStyle(fontSize: 18)),
+                  Text(s.url, style: const TextStyle(fontSize: 13, color: Colors.white60)),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class SetupScreen extends StatefulWidget {
-  const SetupScreen({super.key, required this.initial, required this.onSubmit});
+  const SetupScreen({
+    super.key,
+    required this.initial,
+    required this.onSubmit,
+    this.servers = const [],
+    this.onPick,
+  });
 
   final String initial;
   final Future<void> Function(String url) onSubmit;
+
+  /// Серверы, найденные в сети: выбрать одним нажатием вместо ввода адреса.
+  final List<FoundServer> servers;
+  final void Function(FoundServer)? onPick;
 
   @override
   State<SetupScreen> createState() => _SetupScreenState();
@@ -309,27 +408,36 @@ class _SetupScreenState extends State<SetupScreen> {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Адрес сервера', style: Theme.of(context).textTheme.headlineMedium),
-            const SizedBox(height: 24),
-            TextField(
-              controller: _text,
-              // Пустой адрес — сразу вводим; заданный — фокус на кнопке, без клавиатуры.
-              autofocus: !_hasAddress,
-              keyboardType: TextInputType.url,
-              decoration: InputDecoration(border: const OutlineInputBorder(), errorText: _error),
-              onSubmitted: (_) => _submit(),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(autofocus: _hasAddress, onPressed: _submit, child: const Text('Подключить')),
-            const SizedBox(height: 32),
-            _kioskSection(context),
-          ],
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.servers.isNotEmpty && widget.onPick != null) ...[
+                Text('Найдены в сети', style: Theme.of(context).textTheme.headlineMedium),
+                const SizedBox(height: 16),
+                _ServerList(servers: widget.servers, onPick: widget.onPick!),
+                const SizedBox(height: 24),
+              ],
+              Text('Адрес сервера', style: Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height: 24),
+              TextField(
+                controller: _text,
+                // Пустой адрес — сразу вводим; заданный — фокус на кнопке, без клавиатуры.
+                autofocus: !_hasAddress,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(border: const OutlineInputBorder(), errorText: _error),
+                onSubmitted: (_) => _submit(),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(autofocus: _hasAddress, onPressed: _submit, child: const Text('Подключить')),
+              const SizedBox(height: 32),
+              _kioskSection(context),
+            ],
+          ),
         ),
       ),
     );

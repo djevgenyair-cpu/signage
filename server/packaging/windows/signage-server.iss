@@ -12,6 +12,9 @@
 #endif
 #define ServiceExe "signage-server.exe"
 #define FirewallRule "Signage Server"
+; Автопоиск сервера плеерами в локальной сети (UDP, порт фиксированный — см. server/src/discovery.js).
+#define DiscoveryRule "Signage Server Discovery"
+#define DiscoveryPort "41980"
 
 [Setup]
 AppId={{9F3C1A52-7B4E-4C1D-A8E2-3D5B6F7A9C10}
@@ -54,6 +57,7 @@ Filename: "http://localhost:{code:GetPort}/"; Description: "Открыть ад�
 Filename: "{app}\{#ServiceExe}"; Parameters: "stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopService"
 Filename: "{app}\{#ServiceExe}"; Parameters: "uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FirewallRule}"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveFirewall"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#DiscoveryRule}"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveDiscoveryFirewall"
 
 [UninstallDelete]
 Type: files; Name: "{app}\signage-server.xml"
@@ -285,6 +289,11 @@ begin
       'advfirewall firewall delete rule name="{#FirewallRule}"');
     RunHidden(ExpandConstant('{sys}\netsh.exe'),
       'advfirewall firewall add rule name="{#FirewallRule}" dir=in action=allow protocol=TCP localport=' + GetPort(''));
+    RunHidden(ExpandConstant('{sys}\netsh.exe'),
+      'advfirewall firewall delete rule name="{#DiscoveryRule}"');
+    { Только локальная подсеть: отвечать на поиск из интернета незачем. }
+    RunHidden(ExpandConstant('{sys}\netsh.exe'),
+      'advfirewall firewall add rule name="{#DiscoveryRule}" dir=in action=allow protocol=UDP localport={#DiscoveryPort} remoteip=localsubnet');
     if RunHidden(Svc, 'install') <> 0 then
       MsgBox('Не удалось зарегистрировать службу Signage Server.', mbError, MB_OK)
     else

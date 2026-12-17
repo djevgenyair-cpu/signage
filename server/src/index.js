@@ -7,6 +7,7 @@ import fastifyStatic from '@fastify/static';
 import { openDb } from './db.js';
 import { createAuth } from './auth.js';
 import { removeExpired } from './expiry.js';
+import { startDiscovery } from './discovery.js';
 import adminRoutes from './routes/admin.js';
 import playerRoutes from './routes/player.js';
 
@@ -48,4 +49,11 @@ const sweepExpired = () => {
 sweepExpired();
 setInterval(sweepExpired, 60_000).unref();
 
-await app.listen({ port: Number(process.env.PORT || 8080), host: process.env.HOST || '0.0.0.0' });
+const PORT = Number(process.env.PORT || 8080);
+await app.listen({ port: PORT, host: process.env.HOST || '0.0.0.0' });
+startDiscovery({
+  port: PORT,
+  serverId: ctx.auth.serverId,
+  version: JSON.parse(fs.readFileSync(path.join(here, '..', 'package.json'), 'utf8')).version,
+  log: app.log,
+});

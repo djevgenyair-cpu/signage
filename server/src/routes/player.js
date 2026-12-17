@@ -24,7 +24,7 @@ export default async function playerRoutes(app, { ctx }) {
     db.prepare(
       "INSERT INTO displays (token, pair_code, platform, app_version, ip, last_seen) VALUES (?, ?, ?, ?, ?, datetime('now'))",
     ).run(token, pairCode, platform, appVersion, req.ip);
-    return { token, pairCode };
+    return { token, pairCode, serverId: auth.serverId };
   });
 
   function device(req, reply) {
@@ -41,8 +41,8 @@ export default async function playerRoutes(app, { ctx }) {
     db.prepare(
       "UPDATE displays SET last_seen = datetime('now'), ip = ?, platform = coalesce(?, platform), app_version = coalesce(?, app_version) WHERE id = ?",
     ).run(req.ip, req.headers['x-player-platform'] ?? null, req.headers['x-player-version'] ?? null, d.id);
-    if (!d.paired) return { status: 'pending', pairCode: d.pair_code };
-    return { status: 'ok', ...buildManifest(db, d) };
+    if (!d.paired) return { status: 'pending', pairCode: d.pair_code, serverId: auth.serverId };
+    return { status: 'ok', serverId: auth.serverId, ...buildManifest(db, d) };
   });
 
   app.get('/media/:id', async (req, reply) => {

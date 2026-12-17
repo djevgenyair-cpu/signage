@@ -260,6 +260,12 @@ function openPreview(m) {
  * isDirty — синхронная проверка для закрытия вкладки браузера.
  */
 let leaveGuard = null;
+/** Опрос «Ожидают подключения» на странице экранов. */
+let pendingTimer = null;
+const stopPending = () => {
+  clearInterval(pendingTimer);
+  pendingTimer = null;
+};
 let isDirty = () => false;
 const canLeave = async () => (leaveGuard ? leaveGuard() : true);
 
@@ -427,6 +433,7 @@ async function viewDisplays(view) {
       <div class="stack">
         <section class="card pair-wrap">
           <h2>Добавить экран${curGroup ? ` в группу «${esc(curGroup.name)}»` : ''}</h2>
+          <div id="pending"></div>
           <form id="pair" class="pair-form">
             <input name="code" placeholder="Код с экрана" required style="text-transform:uppercase">
             <input name="name" placeholder="Название, например «Холл 1»">
@@ -434,7 +441,9 @@ async function viewDisplays(view) {
             <select name="playlistId" title="Плейлист">${playlistOptions(playlists, folders, null, NO_PLAYLIST)}</select>
             <button>Привязать</button>
           </form>
-          <p class="muted">Запустите плеер на приставке, укажите адрес сервера — на экране появится код из 6 символов.</p>
+          <p class="muted">Запустите плеер на приставке в той же сети: он сам найдёт сервер и покажет код из 6 символов,
+          а экран появится выше в «Ожидают подключения». Если плеер не нашёл сервер (другая сеть), введите на нём адрес
+          сервера (Настройки → Адрес сервера для плееров), затем код — в поле «Код с экрана».</p>
         </section>
         <section class="card">
           <h2>${esc(title)} (${displays.length})</h2>
@@ -505,6 +514,44 @@ async function viewDisplays(view) {
     await api(`/groups/${g.id}`, { method: 'DELETE' });
     route();
   })));
+
+  // ----- ожидающие подключения: обновляются, пока открыта страница -----
+  const pendingBox = $('#pending', view);
+  const pairForm = $('#pair', view);
+  const renderPending = (list) => {
+    pendingBox.innerHTML = list.length ? `
+      <div class="pending">
+        <div class="pending-title"><span class="pulse"></span>Ожидают подключения (${list.length})</div>
+        ${list.map((p) => `
+          <div class="pending-row">
+            <code class="pending-code">${esc(p.code)}</code>
+            <span class="muted small grow">${esc([p.platform, p.appVersion].filter(Boolean).join(' ') || 'плеер')}${p.ip ? ` · ${esc(p.ip)}` : ''}</span>
+            <button data-pending="${esc(p.code)}" title="Привязать с названием, группой и плейлистом из формы ниже">Добавить</button>
+          </div>`).join('')}
+        <p class="muted small" style="margin:6px 0 0">Сверьте код с кодом на экране. Название, группу и плейлист берём из формы ниже.</p>
+      </div>` : '';
+    pendingBox.querySelectorAll('[data-pending]').forEach((b) => (b.onclick = safe(async () => {
+      const f = Object.fromEntries(new FormData(pairForm));
+      await api('/displays/pair', { method: 'POST', body: { ...f, code: b.dataset.pending } });
+      toast(`Экран ${b.dataset.pending} добавлен`);
+      route();
+    })));
+  };
+  let pendingKey = '';
+  const loadPending = async () => {
+    if (!pendingBox.isConnected) return stopPending();
+    try {
+      const list = await api('/displays/pending');
+      const key = JSON.stringify(list.map((p) => [p.id, p.code, p.ip]));
+      if (key !== pendingKey) {
+        pendingKey = key;
+        renderPending(list);
+      }
+    } catch {}
+  };
+  stopPending();
+  pendingTimer = setInterval(loadPending, 5000);
+  loadPending();
 
   $('#pair', view).onsubmit = safe(async (e) => {
     e.preventDefault();
@@ -2210,6 +2257,7 @@ const markNav = (hash) =>
 
 const route = safe(async () => {
   leaveGuard = null;
+  stopPending();
   isDirty = () => false;
   const name = location.hash.slice(1) in views ? location.hash.slice(1) : 'displays';
   markNav(`#${name}`);

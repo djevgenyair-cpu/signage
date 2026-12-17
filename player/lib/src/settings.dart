@@ -14,6 +14,11 @@ class Settings {
   String? get serverUrl => _prefs.getString('serverUrl') ?? (_defaultServer.isEmpty ? null : _defaultServer);
   Future<void> setServerUrl(String value) => _prefs.setString('serverUrl', value);
 
+  /// Идентификатор сервера (из ответов сервера и автопоиска): чтобы найти его при смене IP.
+  String? get serverId => _prefs.getString('serverId');
+  Future<void> setServerId(String? value) =>
+      value == null ? _prefs.remove('serverId') : _prefs.setString('serverId', value);
+
   String? get token => _prefs.getString('token');
   Future<void> setToken(String? value) => value == null ? _prefs.remove('token') : _prefs.setString('token', value);
 }

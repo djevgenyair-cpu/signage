@@ -12,7 +12,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'portal-'));
 
 async function startPortal() {
-  const { app, signingKey } = await buildPortal({ dataDir: tmp(), adminLogin: 'owner', adminPassword: 'pw' });
+  const mail = [];
+  const { app, signingKey } = await buildPortal({ dataDir: tmp(), adminLogin: 'owner', adminPassword: 'pw', sendCode: async (email, code) => mail.push({ email, code }) });
   await app.listen({ port: 0, host: '127.0.0.1' });
   const base = `http://127.0.0.1:${app.server.address().port}`;
   const call = async (p, { method = 'GET', body, token } = {}) => {
@@ -27,7 +28,8 @@ async function startPortal() {
     return { status: r.status, data, headers: r.headers };
   };
   const { data: { token } } = await call('/api/admin/login', { method: 'POST', body: { login: 'Owner', password: 'pw' } });
-  return { app, base, call, token, signingKey };
+  const lastCode = (email) => mail.findLast((m) => m.email === email)?.code;
+  return { app, base, call, token, signingKey, mail, lastCode };
 }
 
 test('портал: ключи, активация, повтор, чужой сервер, отвязка, отзыв', async (t) => {
@@ -116,12 +118,12 @@ test('портал: ключи, активация, повтор, чужой с�
 });
 
 test('сервер Signage активирует код на портале и подключает купленные экраны', async (t) => {
-  const { app, base, call, token, signingKey } = await startPortal();
+  const { app, base, call, token, signingKey, lastCode } = await startPortal();
   t.after(() => app.close());
   const dir = tmp();
   const port = 20000 + Math.floor(Math.random() * 20000);
   const srv = spawn(process.execPath, [path.join(here, '..', '..', 'server', 'src', 'index.js')], {
-    env: { ...process.env, DATA_DIR: dir, PORT: String(port), HOST: '127.0.0.1', DISCOVERY: 'off', ADMIN_PASSWORD: 'secret',
+    env: { ...process.env, DATA_DIR: dir, PORT: String(port), HOST: '127.0.0.1', DISCOVERY: 'off', ADMIN_LOGIN: 'Test@Example.ru', ADMIN_PASSWORD: 'secret',
       LICENSE_PUBLIC_KEY: signingKey.publicKey, LICENSE_PORTAL_URL: base, LOG_LEVEL: 'warn' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
@@ -136,7 +138,7 @@ test('сервер Signage активирует код на портале и п
       body: body && JSON.stringify(body) });
     return { status: r.status, data: await r.json() };
   };
-  const stoken = (await scall('/api/admin/login', { login: 'admin', password: 'secret' })).data.token;
+  const stoken = (await scall('/api/admin/login', { login: 'test@example.ru', password: 'secret' })).data.token;
   const code = (await call('/api/admin/codes', { method: 'POST', token, body: { customerName: 'Тест', displays: 2, users: 1 } })).data[0].code;
 
   const r = await scall('/api/admin/license/activate', { code }, stoken);
@@ -151,22 +153,40 @@ test('сервер Signage активирует код на портале и п
   };
   assert.deepEqual([await pair(), await pair(), await pair(), await pair()], [200, 200, 200, 402]);
 
-  // Вход по аккаунту клиента с этого сервера.
-  const cust = (await call('/api/admin/customers', { token })).data.find((c) => c.name === 'Тест');
-  await call(`/api/admin/customers/${cust.id}`, { method: 'PUT', token, body: { name: 'Тест', email: 'test@example.ru' } });
+  // Логин админки — e-mail: при входе сервер сам заводит аккаунт на портале, почта подтверждается кодом из письма.
+  const waitAccount = async (pred) => {
+    for (let i = 0; i < 60; i++) {
+      const info = (await scall('/api/admin/license', null, stoken)).data;
+      if (info.account && pred(info.account)) return info;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error('аккаунт не дождались');
+  };
+  let info = await waitAccount((a) => a.needCode);
+  assert.equal(info.account.email, 'test@example.ru');
+  assert.equal(info.maxDisplays, 3, 'до подтверждения ключи аккаунта не привязаны');
+  const cust = (await call('/api/admin/customers', { token })).data.find((c) => c.email === 'test@example.ru');
+  assert.equal(cust.emailVerified, 0);
   await call('/api/admin/codes', { method: 'POST', token, body: { customerId: cust.id, displays: 5 } });
-  const { data: { url } } = await call(`/api/admin/customers/${cust.id}/invite`, { method: 'POST', token });
-  await fetch(url.replace(/^https?:\/\/[^/]+/, base), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ password: 'password1', password2: 'password1' }) });
-  const acc = await scall('/api/admin/license/account', { email: 'test@example.ru', password: 'password1' }, stoken);
-  assert.equal(acc.status, 200, JSON.stringify(acc.data));
-  assert.equal(acc.data.maxDisplays, 8);
-  assert.equal(acc.data.license.account, 'test@example.ru');
-  assert.equal((await scall('/api/admin/license/account', { email: 'test@example.ru', password: 'нет' }, stoken)).status, 400);
+  assert.equal((await scall('/api/admin/license/confirm', { code: '000000' === lastCode('test@example.ru') ? '111111' : '000000' }, stoken)).status, 400);
+  info = (await scall('/api/admin/license/confirm', { code: lastCode('test@example.ru') }, stoken)).data;
+  assert.equal(info.account.ok, true, JSON.stringify(info.account));
+  assert.equal(info.maxDisplays, 8);
+  assert.equal(info.license.account, 'test@example.ru');
+  // Повторный вход из карточки лицензии — с паролем админки, кода уже не нужно.
+  assert.equal((await scall('/api/admin/license/account', { password: 'нет' }, stoken)).status, 400);
+  assert.equal((await scall('/api/admin/license/account', { password: 'secret' }, stoken)).data.account.ok, true);
+  // Смена пароля админки меняет пароль аккаунта на портале.
+  const put = await fetch(`${sbase}/api/admin/account`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stoken}` },
+    body: JSON.stringify({ currentPassword: 'secret', login: 'test@example.ru', newPassword: 'secret2' }) });
+  assert.equal(put.status, 200);
+  const attach = (password) => call('/api/account/attach', { method: 'POST', body: { email: 'test@example.ru', password, serverId: '9999999999999999' } });
+  assert.equal((await attach('secret')).status, 401);
+  assert.equal((await attach('secret2')).status, 200);
 });
 
-test('аккаунт клиента: приглашение, пароль, вход с сервера, перенос лицензий', async (t) => {
-  const { app, base, call, token } = await startPortal();
+test('аккаунт клиента: подтверждение почты, пароль, перенос лицензий', async (t) => {
+  const { app, call, token, mail, lastCode } = await startPortal();
   t.after(() => app.close());
   const { data: { id } } = await call('/api/admin/customers', { method: 'POST', token, body: { name: 'ООО Лето', email: ' Ivan@Example.RU ' } });
   assert.equal((await call('/api/admin/customers', { method: 'POST', token, body: { name: 'Другой', email: 'ivan@example.ru' } })).status, 409);
@@ -174,38 +194,56 @@ test('аккаунт клиента: приглашение, пароль, вх�
 
   const srvA = '1111111111111111';
   const srvB = '2222222222222222';
-  // Пароль ещё не задан — вход не проходит.
-  assert.equal((await call('/api/account/attach', { method: 'POST', body: { email: 'ivan@example.ru', password: 'x', serverId: srvA } })).status, 401);
+  const attach = (body) => call('/api/account/attach', { method: 'POST', body });
+  assert.equal((await attach({ email: 'admin', password: 'secret', serverId: srvA })).status, 400, 'логин не e-mail');
 
-  const { data: { url } } = await call(`/api/admin/customers/${id}/invite`, { method: 'POST', token });
-  const path = new URL(url).pathname;
-  assert.match((await call(path)).data, /ivan@example\.ru/);
-  const set = (p1, p2) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ password: p1, password2: p2 }) });
-  assert.equal((await set('password1', 'other')).status, 400);
-  assert.equal((await set('short', 'short')).status, 400);
-  assert.equal((await set('password1', 'password1')).status, 200);
-  assert.equal((await call(path)).status, 410, 'ссылка одноразовая');
-
-  assert.equal((await call('/api/account/attach', { method: 'POST', body: { email: 'ivan@example.ru', password: 'wrong', serverId: srvA } })).status, 401);
-  let r = await call('/api/account/attach', { method: 'POST', body: { email: 'IVAN@example.ru', password: 'password1', serverId: srvA } });
-  assert.equal(r.status, 200);
+  // Клиент, заведённый продавцом: первый вход с сервера — письмо с кодом, лицензии не выдаются.
+  let r = await attach({ email: 'IVAN@example.ru', password: 'password1', serverId: srvA });
+  assert.equal(r.status, 403);
+  assert.equal(r.data.needCode, true);
+  assert.equal(mail.length, 1);
+  const code = lastCode('ivan@example.ru');
+  assert.match(code, /^\d{6}$/);
+  // Повтор в течение минуты не шлёт новое письмо.
+  assert.equal((await attach({ email: 'ivan@example.ru', password: 'password1', serverId: srvA })).status, 403);
+  assert.equal(mail.length, 1);
+  // Чужой пароль с верным кодом не проходит; неверный код — тоже.
+  assert.equal((await attach({ email: 'ivan@example.ru', password: 'other', serverId: srvA, emailCode: code })).status, 400);
+  assert.equal((await attach({ email: 'ivan@example.ru', password: 'password1', serverId: srvA, emailCode: code === '000000' ? '111111' : '000000' })).status, 400);
+  r = await attach({ email: 'ivan@example.ru', password: 'password1', serverId: srvA, emailCode: code });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.maxDisplays, 9); // 1 + 4 + 4: новые ключи привязались к серверу
   assert.equal(r.data.account, 'ivan@example.ru');
   assert.equal(JSON.parse(Buffer.from(JSON.parse(r.data.licenseFile).license, 'base64url')).account, 'ivan@example.ru');
   assert.deepEqual(r.data.servers, []);
+  assert.equal((await attach({ email: 'ivan@example.ru', password: 'wrong', serverId: srvA })).status, 401);
 
-  // Новый сервер: вход показывает старый, перенос по fromServer.
-  r = await call('/api/account/attach', { method: 'POST', body: { email: 'ivan@example.ru', password: 'password1', serverId: srvB } });
+  // Новый сервер: вход без кода (почта подтверждена) показывает старый, перенос по fromServer.
+  r = await attach({ email: 'ivan@example.ru', password: 'password1', serverId: srvB });
   assert.equal(r.data.maxDisplays, 1);
   assert.equal(r.data.servers[0].serverId, srvA);
   assert.equal(r.data.servers[0].displays, 8);
-  r = await call('/api/account/attach', { method: 'POST', body: { email: 'ivan@example.ru', password: 'password1', serverId: srvB, fromServer: srvA } });
+  r = await attach({ email: 'ivan@example.ru', password: 'password1', serverId: srvB, fromServer: srvA });
   assert.equal(r.data.maxDisplays, 9);
   assert.equal((await call('/api/license', { method: 'POST', body: { serverId: srvA } })).data.maxDisplays, 1);
-  // Чужой сервер так не перенести.
-  assert.equal((await call('/api/account/attach', { method: 'POST', body: { email: 'ivan@example.ru', password: 'password1', serverId: srvA, fromServer: '3333333333333333' } })).status, 404);
+  assert.equal((await attach({ email: 'ivan@example.ru', password: 'password1', serverId: srvA, fromServer: '3333333333333333' })).status, 404);
+
+  // Смена пароля.
+  const pw = (oldPassword, newPassword) => call('/api/account/password', { method: 'POST', body: { email: 'ivan@example.ru', oldPassword, newPassword } });
+  assert.equal((await pw('wrong', 'password2')).status, 401);
+  assert.equal((await pw('password1', 'password2')).status, 200);
+  assert.equal((await attach({ email: 'ivan@example.ru', password: 'password1', serverId: srvB })).status, 401);
+  assert.equal((await attach({ email: 'ivan@example.ru', password: 'password2', serverId: srvB })).status, 200);
+
+  // Неизвестный e-mail — новый аккаунт после подтверждения.
+  assert.equal((await attach({ email: 'new@example.ru', password: 'pass', serverId: '4444444444444444' })).status, 403);
+  r = await attach({ email: 'new@example.ru', password: 'pass', serverId: '4444444444444444', emailCode: lastCode('new@example.ru') });
+  assert.equal(r.data.created, true);
+  assert.equal(r.data.maxDisplays, 1);
+  const customers = (await call('/api/admin/customers', { token })).data;
+  assert.ok(customers.some((c) => c.email === 'new@example.ru' && c.emailVerified));
 
   const cust = (await call(`/api/admin/customers/${id}`, { token })).data;
-  assert.equal(cust.hasPassword, 1);
+  assert.equal(cust.emailVerified, 1);
   assert.equal(cust.pass_hash, undefined);
 });

@@ -1,0 +1,22 @@
+# Портал лицензий в Docker / Synology Container Manager.
+# Данные (база и ключ подписи signing-key.pem) — в папке ./data рядом с этим файлом: делайте её резервную копию.
+services:
+  portal:
+    image: ghcr.io/djevgenyair-cpu/signage-portal:latest
+    # Или собрать из исходников (папка portal целиком рядом с этим файлом): закомментируйте image и раскомментируйте build.
+    # build: .
+    container_name: signage-portal
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./data:/data
+    environment:
+      PORTAL_ADMIN_LOGIN: admin
+      PORTAL_ADMIN_PASSWORD: "смените-этот-пароль"
+      # Публичный адрес портала (для ссылок «без интернета» и приглашений), без / в конце.
+      PORTAL_URL: "https://licenses.example.com"
+      # Почта для кодов подтверждения. Пример для Яндекса (пароль приложения, @ в логине — %40):
+      SMTP_URL: "smtps://you%40yandex.ru:пароль-приложения@smtp.yandex.ru:465"
+      MAIL_FROM: "Simple Signage <you@yandex.ru>"
+      TZ: Europe/Moscow

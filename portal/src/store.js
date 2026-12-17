@@ -97,10 +97,17 @@ export function openStore(file, signingKey) {
   `);
   // Аккаунт клиента: e-mail (в нижнем регистре) — логин, пароль задаётся по ссылке-приглашению.
   const custCols = db.prepare('PRAGMA table_info(customers)').all().map((c) => c.name);
-  for (const [col, type] of [['pass_hash', 'TEXT'], ['invite_token', 'TEXT'], ['invite_expires', 'TEXT']]) {
+  // email_verified — почта подтверждена кодом из письма; verify_* — выданный код и пароль, который он подтвердит.
+  for (const [col, type] of [['pass_hash', 'TEXT'], ['invite_token', 'TEXT'], ['invite_expires', 'TEXT'],
+    ['email_verified', 'INTEGER NOT NULL DEFAULT 0'], ['verify_hash', 'TEXT'], ['verify_pass', 'TEXT'],
+    ['verify_expires', 'TEXT'], ['verify_sent', 'TEXT'], ['verify_tries', 'INTEGER NOT NULL DEFAULT 0']]) {
     if (!custCols.includes(col)) db.exec(`ALTER TABLE customers ADD COLUMN ${col} ${type}`);
   }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS customers_email ON customers(email) WHERE email IS NOT NULL');
+  // Сервер, на котором клиент входил в админку, запоминается за его аккаунтом (даже без ключей).
+  if (!db.prepare('PRAGMA table_info(servers)').all().some((c) => c.name === 'customer_id')) {
+    db.exec('ALTER TABLE servers ADD COLUMN customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL');
+  }
   const log = (actor, action, details) => db.prepare('INSERT INTO log (actor, action, details) VALUES (?, ?, ?)').run(actor, action, details ?? null);
 
   /** Подписанный файл лицензии сервера: сумма всех его активных кодов плюс бесплатные места. */
@@ -136,6 +143,38 @@ export function openStore(file, signingKey) {
       this.statusCode = statusCode;
     }
   }
+  const CODE_TTL_MIN = 30;
+  const CODE_RESEND_SEC = 60;
+  const CODE_TRIES = 5;
+  const codeHash = (id, code) => crypto.createHash('sha256').update(`${id}:${String(code).replace(/\D/g, '')}`).digest('hex');
+
+  /**
+   * Код подтверждения почты. Возвращает { needCode, email, sendCode } — sendCode есть, только если
+   * письмо надо отправить (новый код не чаще раза в минуту). Код действует 30 минут и подтверждает
+   * тот пароль, с которым его запросили.
+   */
+  function issueCode(c, password) {
+    const recent = c.verify_sent && Date.now() - Date.parse(`${c.verify_sent}Z`) < CODE_RESEND_SEC * 1000 && c.verify_pass && verifyPassword(password, c.verify_pass);
+    if (recent) return { needCode: true, email: c.email };
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    db.prepare(`UPDATE customers SET verify_hash = ?, verify_pass = ?, verify_tries = 0, verify_sent = datetime('now'),
+                verify_expires = datetime('now', '+${CODE_TTL_MIN} minutes') WHERE id = ?`).run(codeHash(c.id, code), hashPassword(password), c.id);
+    log(`account:${c.email}`, 'code', 'отправлен код подтверждения почты');
+    return { needCode: true, email: c.email, sendCode: code };
+  }
+
+  function confirmCode(c, code, password) {
+    if (!c.verify_hash || !c.verify_expires || Date.parse(`${c.verify_expires}Z`) < Date.now()) {
+      throw new PortalError(400, 'Код устарел. Запросите новый');
+    }
+    if (c.verify_tries >= CODE_TRIES) throw new PortalError(429, 'Слишком много неверных кодов. Запросите новый');
+    const ok = codeHash(c.id, code) === c.verify_hash && verifyPassword(password, c.verify_pass);
+    if (!ok) {
+      db.prepare('UPDATE customers SET verify_tries = verify_tries + 1 WHERE id = ?').run(c.id);
+      throw new PortalError(400, 'Неверный код подтверждения');
+    }
+  }
+
 
   return {
     db,
@@ -192,23 +231,42 @@ export function openStore(file, signingKey) {
     setPassword(token, password) {
       const c = this.inviteCustomer(token);
       if (!c) throw new PortalError(410, 'Ссылка устарела. Попросите продавца прислать новую');
-      if (String(password ?? '').length < 8) throw new PortalError(400, 'Пароль должен быть не короче 8 символов');
+      if (String(password ?? '').length < 4) throw new PortalError(400, 'Пароль должен быть не короче 4 символов');
       db.prepare('UPDATE customers SET pass_hash = ?, invite_token = NULL, invite_expires = NULL WHERE id = ?').run(hashPassword(password), c.id);
       log(`account:${c.email}`, 'password', c.email);
       return c;
     },
 
     /**
-     * Вход клиента с сервера по e-mail и паролю. Привязывает к этому серверу все ещё не активированные
-     * ключи аккаунта, а с fromServer — переносит сюда все ключи того сервера (он должен быть этого
-     * аккаунта). Возвращает { license, file, servers } — servers: другие серверы аккаунта с их экранами.
+     * Вход клиента с сервера. E-mail и пароль — те же, что логин и пароль админки сервера, заданные при
+     * установке. Нет такого аккаунта — он создаётся; клиент, заведённый продавцом без пароля, получает
+     * этот пароль. Привязывает к серверу все ещё не активированные ключи аккаунта, а с fromServer —
+     * переносит сюда все ключи того сервера (он должен быть этого аккаунта).
+     * Возвращает { license, file, servers, account, created } — servers: другие серверы аккаунта с лицензиями.
      */
-    attach(emailInput, password, serverInput, ip, { fromServer } = {}) {
+    attach(emailInput, password, serverInput, ip, { fromServer, emailCode } = {}) {
       const email = normalizeEmail(emailInput);
       const serverId = normalizeServerId(serverInput);
+      if (!email) throw new PortalError(400, 'Логин админки должен быть e-mail, чтобы привязать сервер к аккаунту лицензий');
       if (!serverId) throw new PortalError(400, 'Неверный номер сервера');
-      const c = email ? db.prepare('SELECT * FROM customers WHERE email = ?').get(email) : null;
-      if (!verifyPassword(password, c?.pass_hash) || !c) throw new PortalError(401, 'Неверный e-mail или пароль');
+      if (String(password ?? '').length < 4) throw new PortalError(400, 'Пароль должен быть не короче 4 символов');
+      let c = db.prepare('SELECT * FROM customers WHERE email = ?').get(email);
+      let created = false;
+      if (c?.email_verified && c.pass_hash) {
+        if (!verifyPassword(password, c.pass_hash)) throw new PortalError(401, 'Пароль не совпадает с паролем аккаунта лицензий для этого e-mail');
+      } else {
+        // Почта ещё не подтверждена: без кода из письма — выдаём код, с кодом — проверяем.
+        if (!c) {
+          const id = Number(db.prepare('INSERT INTO customers (name, email) VALUES (?, ?)').run(email, email).lastInsertRowid);
+          c = db.prepare('SELECT * FROM customers WHERE id = ?').get(id);
+          log(`account:${email}`, 'register', `сервер ${serverId}`);
+        }
+        if (!emailCode) return issueCode(c, password);
+        confirmCode(c, emailCode, password);
+        created = !c.pass_hash;
+        db.prepare('UPDATE customers SET pass_hash = verify_pass, email_verified = 1, verify_hash = NULL, verify_pass = NULL, verify_expires = NULL, verify_sent = NULL, verify_tries = 0 WHERE id = ?').run(c.id);
+        log(`account:${email}`, 'verify', 'почта подтверждена кодом');
+      }
       const fresh = db.prepare("UPDATE codes SET status = 'active', server_id = ?, activated_at = datetime('now') WHERE customer_id = ? AND status = 'new'").run(serverId, c.id);
       if (fresh.changes) log(`account:${email}`, 'activate', `${fresh.changes} ключ(ей) на сервер ${serverId}`);
       if (fromServer) {
@@ -218,12 +276,23 @@ export function openStore(file, signingKey) {
         log(`account:${email}`, 'transfer', `${moved.changes} ключ(ей) с сервера ${from} на ${serverId}`);
       }
       touch(serverId, ip);
+      db.prepare('UPDATE servers SET customer_id = ? WHERE server_id = ?').run(c.id, serverId);
       const servers = db
         .prepare(`SELECT c.server_id AS serverId, sum(c.displays) AS displays, sum(c.users) AS users, s.last_seen AS lastSeen
                   FROM codes c LEFT JOIN servers s ON s.server_id = c.server_id
                   WHERE c.customer_id = ? AND c.status = 'active' AND c.server_id != ? GROUP BY c.server_id ORDER BY s.last_seen DESC`)
         .all(c.id, serverId);
-      return { ...licenseFor(serverId), servers, account: email };
+      return { ...licenseFor(serverId), servers, account: email, created };
+    },
+
+    /** Смена пароля аккаунта вместе с паролем админки сервера. Только для подтверждённой почты. */
+    changePassword(emailInput, oldPassword, newPassword) {
+      const email = normalizeEmail(emailInput);
+      const c = email ? db.prepare('SELECT * FROM customers WHERE email = ?').get(email) : null;
+      if (!c || !c.email_verified || !c.pass_hash || !verifyPassword(oldPassword, c.pass_hash)) throw new PortalError(401, 'Неверный e-mail или пароль аккаунта лицензий');
+      if (String(newPassword ?? '').length < 4) throw new PortalError(400, 'Пароль должен быть не короче 4 символов');
+      db.prepare('UPDATE customers SET pass_hash = ? WHERE id = ?').run(hashPassword(newPassword), c.id);
+      log(`account:${email}`, 'password', 'смена пароля с сервера');
     },
 
     /** Текущая лицензия сервера для ежедневного обновления: перенос и отзыв ключей доходят до серверов. */

@@ -27,10 +27,22 @@ const nameTaken = (rows, name, exceptId = null) => rows.some((r) => r.id !== exc
 export default async function adminRoutes(app, { ctx }) {
   const { db, auth, license, mediaDir } = ctx;
   const pairedCount = () => db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n;
+  const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s ?? '').trim());
+
+  // Логин админки — e-mail аккаунта лицензий: после входа сервер сам входит в аккаунт на портале,
+  // получает ключи аккаунта и список других его серверов. В фоне — вход в админку не ждёт портал.
+  const syncAccount = (login, password, log) => {
+    if (!isEmail(login) || !license.portalUrl) return null;
+    return license
+      .login(login, password)
+      .then((r) => log.info(`Аккаунт лицензий ${login}${r.created ? ' создан' : ''}: экранов ${license.maxDisplays}`))
+      .catch((e) => log.warn(`Аккаунт лицензий ${login}: ${e.message}`));
+  };
 
   app.post('/login', async (req, reply) => {
     const r = auth.tryLogin(req.body?.login ?? '', req.body?.password ?? '', req.ip);
     if (r.error) return reply.code(r.status).send({ error: r.error });
+    syncAccount(auth.login, req.body?.password ?? '', req.log);
     return { token: r.token, login: auth.login };
   });
 
@@ -55,8 +67,17 @@ export default async function adminRoutes(app, { ctx }) {
       const pErr = passwordError(newPassword);
       if (pErr) throw bad(pErr);
     }
+    // Пароль аккаунта лицензий меняется вместе с паролем админки (если e-mail тот же).
+    if (newPassword && isEmail(login) && login.toLowerCase() === auth.login.toLowerCase() && license.portalUrl) {
+      try {
+        await license.changePassword(login, body.currentPassword, newPassword);
+      } catch (e) {
+        req.log.warn(`Пароль аккаунта лицензий не изменён: ${e.message}`);
+      }
+    }
     const token = auth.setAccount(login, newPassword);
     req.log.info(`Учётная запись администратора изменена (логин «${login}»${newPassword ? ', новый пароль' : ''})`);
+    await syncAccount(login, newPassword || body.currentPassword, req.log);
     return { token, login };
   });
 
@@ -72,6 +93,9 @@ export default async function adminRoutes(app, { ctx }) {
       license: l && { licenseId: l.licenseId, customer: l.customer, account: l.account, codes: l.codes, issuedAt: l.issuedAt },
       problem: license.problem,
       portalUrl: license.portalUrl || null,
+      login: auth.login,
+      loginIsEmail: isEmail(auth.login),
+      account: license.account,
     };
   };
   app.get('/license', async () => licenseInfo());
@@ -89,16 +113,32 @@ export default async function adminRoutes(app, { ctx }) {
     return licenseInfo();
   });
 
-  // { email, password, fromServer? } — вход по аккаунту клиента на портале лицензий.
+  // { password, fromServer? } — повторный вход в аккаунт лицензий (e-mail = логин админки) и перенос
+  // сюда лицензий другого сервера аккаунта. Пароль — пароль админки, проверяется здесь же.
   app.post('/license/account', async (req) => {
+    if (!isEmail(auth.login)) throw bad('Логин админки должен быть e-mail: смените его в «Учётной записи»');
+    const password = String(req.body?.password ?? '');
+    if (!auth.checkPassword(password)) throw bad('Неверный пароль');
     let r;
     try {
-      r = await license.login(req.body?.email, req.body?.password, { fromServer: req.body?.fromServer });
+      r = await license.login(auth.login, password, { fromServer: req.body?.fromServer });
     } catch (e) {
+      if (e.needCode) return { ...licenseInfo(), servers: [] };
       throw bad(e.message);
     }
-    req.log.info(`Вход в аккаунт лицензий${req.body?.fromServer ? `, перенос с сервера ${req.body.fromServer}` : ''}: экранов ${license.maxDisplays}`);
+    req.log.info(`Аккаунт лицензий${req.body?.fromServer ? `, перенос с сервера ${req.body.fromServer}` : ''}: экранов ${license.maxDisplays}`);
     return { ...licenseInfo(), servers: r.servers };
+  });
+
+  // { code } — подтверждение почты аккаунта кодом из письма; { resend: true } — отправить код ещё раз.
+  app.post('/license/confirm', async (req) => {
+    try {
+      if (req.body?.resend) await license.resendCode();
+      else await license.confirmEmail(req.body?.code);
+    } catch (e) {
+      if (!e.needCode) throw bad(e.message);
+    }
+    return licenseInfo();
   });
 
   // { code } — ссылка для активации с телефона или другого компьютера, если у сервера нет интернета.

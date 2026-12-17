@@ -170,7 +170,7 @@ async function viewCustomers(view, id) {
     <section class="card">
       ${rows.length ? `<table><thead><tr><th>Клиент</th><th>E-mail</th><th>Экраны</th><th>Аккаунты</th><th>Ключей</th><th>Заметка</th></tr></thead><tbody>
         ${rows.map((c) => `<tr><td><a href="#customers/${c.id}">${esc(c.name)}</a></td>
-          <td>${esc(c.email ?? '')}${c.email ? `<div class="muted small">${c.hasPassword ? 'аккаунт активен' : 'пароль не задан'}</div>` : ''}</td>
+          <td>${esc(c.email ?? '')}${c.email ? `<div class="muted small">${c.emailVerified ? 'почта подтверждена' : 'ещё не входил'}</div>` : ''}</td>
           <td>${c.displays}</td><td>${c.users}</td><td>${c.codes}</td><td class="small">${esc(c.note ?? '')}</td></tr>`).join('')}
       </tbody></table>` : '<p class="muted">Клиентов пока нет. Клиент создаётся и при выпуске ключа.</p>'}
     </section>`;
@@ -198,10 +198,11 @@ async function viewCustomer(view, id) {
       </form>
       <div class="created" style="margin-top:14px">
         <b>Аккаунт клиента:</b> ${!c.email ? 'укажите e-mail, чтобы клиент мог входить на своих серверах.'
-          : c.hasPassword ? `активен, вход по <code>${esc(c.email)}</code>.` : 'пароль ещё не задан.'}
-        ${c.email ? `<div class="toolbar" style="margin:8px 0 0"><button class="secondary" id="invite">${c.hasPassword ? 'Ссылка для сброса пароля' : 'Ссылка для входа клиента'}</button></div>
-          <p class="muted small" id="invite-url" style="margin:8px 0 0">По ссылке клиент задаёт пароль (ссылка действует 7 дней). Затем он входит на своём сервере
-          в «Настройки → Лицензия» по e-mail и паролю: все его новые ключи привязываются к этому серверу, лицензии с другого сервера переносятся без кодов.</p>` : ''}
+          : c.emailVerified ? `активен, почта <code>${esc(c.email)}</code> подтверждена.` : 'клиент ещё не входил: аккаунт привяжется, когда он установит сервер с этим e-mail в качестве логина и подтвердит почту кодом из письма.'}
+        ${c.email ? `<div class="toolbar" style="margin:8px 0 0"><button class="secondary" id="invite">Ссылка для смены пароля</button></div>
+          <p class="muted small" id="invite-url" style="margin:8px 0 0">Клиент указывает этот e-mail и пароль при установке сервера — это вход в админку и аккаунт лицензий.
+          Все его новые ключи привязываются к серверу сами, лицензии со старого сервера переносятся кнопкой. Ссылка нужна, только если пароль
+          на портале и в админке разошёлся (например, после сброса забытого пароля): по ней клиент задаёт пароль заново, ссылка действует 7 дней.</p>` : ''}
       </div>
       <h2 style="margin-top:16px">Серверы</h2>
       ${c.servers.length ? `<table><thead><tr><th>Номер сервера</th><th>Куплено экранов</th><th>Аккаунтов</th><th>Итого в лицензии</th><th>Последняя активация</th><th></th></tr></thead><tbody>
@@ -237,7 +238,7 @@ async function viewCustomer(view, id) {
 }
 
 // ---------- Журнал и настройки ----------
-const ACTIONS = { login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для входа клиента', password: 'Клиент задал пароль', email: 'Смена e-mail', customer: 'Новый клиент', download: 'Скачан файл лицензии' };
+const ACTIONS = { login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', download: 'Скачан файл лицензии' };
 async function viewLog(view) {
   const rows = await api('/log');
   view.innerHTML = `<section class="card"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>

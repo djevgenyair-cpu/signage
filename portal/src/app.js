@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import formbody from '@fastify/formbody';
 import fastifyStatic from '@fastify/static';
+import { createMailer } from './mail.js';
 import { loadSigningKey, newCode, normalizeCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -31,12 +32,13 @@ function rateLimiter(limit, windowMs) {
   };
 }
 
-export async function buildPortal({ dataDir, adminLogin, adminPassword, logger = false }) {
+export async function buildPortal({ dataDir, adminLogin, adminPassword, logger = false, sendCode = null, publicUrl = '' }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const app = Fastify({ logger, trustProxy: true });
   const signingKey = loadSigningKey(dataDir, logger ? app.log : {});
   const store = openStore(path.join(dataDir, 'portal.db'), signingKey);
   const { db, log, PortalError } = store;
+  const mail = sendCode || createMailer({ log: app.log });
 
   const secretFile = path.join(dataDir, 'secret');
   if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
@@ -104,22 +106,38 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   });
 
   // Вход клиента с его сервера: e-mail и пароль аккаунта.
-  const accountLimit = rateLimiter(10, 60_000);
+  const accountLimit = rateLimiter(30, 60_000);
   app.post('/api/account/attach', async (req, reply) => {
     if (!accountLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много попыток. Повторите через минуту' });
     const b = req.body || {};
-    const r = store.attach(b.email, b.password, b.serverId, req.ip, { fromServer: b.fromServer });
-    return { licenseFile: r.file, maxDisplays: r.license.maxDisplays, maxUsers: r.license.maxUsers, account: r.account, servers: r.servers };
+    const r = store.attach(b.email, b.password, b.serverId, req.ip, { fromServer: b.fromServer, emailCode: b.emailCode });
+    if (r.needCode) {
+      if (r.sendCode) {
+        try {
+          await mail(r.email, r.sendCode);
+        } catch (e) {
+          req.log.error(e, 'письмо с кодом не отправлено');
+          return reply.code(502).send({ error: 'Не удалось отправить письмо с кодом. Проверьте e-mail или повторите позже' });
+        }
+      }
+      return reply.code(403).send({ error: `Подтвердите почту: на ${r.email} отправлен код`, needCode: true, email: r.email });
+    }
+    return { licenseFile: r.file, maxDisplays: r.license.maxDisplays, maxUsers: r.license.maxUsers, account: r.account, servers: r.servers, created: r.created };
+  });
+  app.post('/api/account/password', async (req, reply) => {
+    if (!accountLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много попыток. Повторите через минуту' });
+    store.changePassword(req.body?.email, req.body?.oldPassword, req.body?.newPassword);
+    return { ok: true };
   });
 
   // Приглашение: клиент задаёт пароль аккаунта.
   const inviteForm = (token, c, error) => page('Пароль для входа', `
     <h1>Пароль для входа</h1>
-    <p class="muted">Аккаунт <b>${esc(c.email)}</b>${c.name ? ` (${esc(c.name)})` : ''}. С этим e-mail и паролем вы входите
-      на своём сервере Signage в разделе «Настройки → Лицензия»: лицензии привязываются к серверу и переносятся на новый.</p>
+    <p class="muted">Аккаунт лицензий <b>${esc(c.email)}</b>${c.name && c.name !== c.email ? ` (${esc(c.name)})` : ''}. Задайте тот же пароль,
+      что и для входа в админку вашего сервера Signage: сервер входит в аккаунт с логином и паролем админки.</p>
     <form method="post" action="/invite/${esc(token)}" class="grid">
-      <label>Пароль (не короче 8 символов)<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
-      <label>Ещё раз<input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>
+      <label>Пароль<input type="password" name="password" autocomplete="new-password" minlength="4" required></label>
+      <label>Ещё раз<input type="password" name="password2" autocomplete="new-password" minlength="4" required></label>
       ${error ? `<p class="error">${esc(error)}</p>` : ''}
       <button>Сохранить пароль</button>
     </form>`);
@@ -139,7 +157,8 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       return reply.code(e.statusCode).type('text/html').send(inviteForm(req.params.token, c, e.message));
     }
     return reply.type('text/html').send(page('Пароль сохранён', `<h1>Пароль сохранён</h1>
-      <p class="muted">Теперь войдите на своём сервере Signage: «Настройки → Лицензия» → «Войти по e-mail», e-mail <b>${esc(c.email)}</b>.</p>`));
+      <p class="muted">Войдите в админку своего сервера Signage с логином <b>${esc(c.email)}</b> и этим паролем —
+      сервер подключится к аккаунту лицензий сам.</p>`));
   });
 
   // ---------- Кабинет продавца ----------
@@ -187,7 +206,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   });
 
   app.get('/api/admin/customers', async () =>
-    db.prepare(`SELECT cu.id, cu.name, cu.email, cu.note, cu.created_at, cu.pass_hash IS NOT NULL AS hasPassword, (SELECT coalesce(sum(displays),0) FROM codes c WHERE c.customer_id = cu.id AND c.status != 'revoked') AS displays,
+    db.prepare(`SELECT cu.id, cu.name, cu.email, cu.note, cu.created_at, cu.pass_hash IS NOT NULL AS hasPassword, cu.email_verified AS emailVerified, (SELECT coalesce(sum(displays),0) FROM codes c WHERE c.customer_id = cu.id AND c.status != 'revoked') AS displays,
                        (SELECT coalesce(sum(users),0) FROM codes c WHERE c.customer_id = cu.id AND c.status != 'revoked') AS users,
                        (SELECT count(*) FROM codes c WHERE c.customer_id = cu.id) AS codes
                 FROM customers cu ORDER BY cu.name COLLATE NOCASE`).all());
@@ -219,12 +238,12 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   // Ссылка, по которой клиент задаёт пароль (или сбрасывает забытый). Отправьте её клиенту.
   app.post('/api/admin/customers/:id/invite', async (req) => {
     const token = store.invite(Number(req.params.id));
-    return { url: `${req.protocol}://${req.host}/invite/${token}` };
+    return { url: `${publicUrl ? publicUrl.replace(/\/+$/, '') : `${req.protocol}://${req.host}`}/invite/${token}` };
   });
 
   // Карточка клиента: ключи и итог по каждому серверу.
   app.get('/api/admin/customers/:id', async (req) => {
-    const c = db.prepare('SELECT id, name, email, note, created_at, pass_hash IS NOT NULL AS hasPassword, invite_expires AS inviteExpires FROM customers WHERE id = ?').get(Number(req.params.id));
+    const c = db.prepare('SELECT id, name, email, note, created_at, pass_hash IS NOT NULL AS hasPassword, email_verified AS emailVerified, invite_expires AS inviteExpires FROM customers WHERE id = ?').get(Number(req.params.id));
     if (!c) throw new PortalError(404, 'Клиент не найден');
     const servers = db
       .prepare(`SELECT c.server_id AS serverId, sum(c.displays) AS displays, sum(c.users) AS users, s.last_seen AS lastSeen

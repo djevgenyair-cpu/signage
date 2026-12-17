@@ -114,7 +114,7 @@ function askDialog({ title, text = '', details = '', ok = 'OK', danger = false, 
       <h3>${esc(title)}</h3>
       ${text ? `<p class="ask-text">${esc(text)}</p>` : ''}
       ${details ? `<div class="ask-details">${esc(details)}</div>` : ''}
-      ${input ? `<input name="v" autocomplete="off" required>` : ''}
+      ${input ? `<input name="v" type="${input.type === 'password' ? 'password' : 'text'}" autocomplete="off" required>` : ''}
     </div>
     <div class="ask-actions">
       <button type="button" class="secondary" data-cancel>Отмена</button>
@@ -128,7 +128,7 @@ function askDialog({ title, text = '', details = '', ok = 'OK', danger = false, 
     dlg.onclose = () => {
       dlg.onclose = null;
       if (dlg.returnValue !== 'ok') return resolve(input ? null : false);
-      resolve(input ? field.value.trim() : true);
+      resolve(input ? (input.type === 'password' ? field.value : field.value.trim()) : true);
     };
     dlg.returnValue = '';
     dlg.showModal();
@@ -2183,13 +2183,14 @@ async function viewSettings(view) {
     <section class="card">
       <h2>Учётная запись</h2>
       <form id="account-form" class="account-form" autocomplete="off">
-        <label>Логин<input name="login" value="${esc(account?.login ?? '')}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
+        <label>E-mail (логин)<input name="login" value="${esc(account?.login ?? '')}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
         <label>Новый пароль<input type="password" name="newPassword" autocomplete="new-password" placeholder="не менять" maxlength="128"></label>
         <label>Новый пароль ещё раз<input type="password" name="newPassword2" autocomplete="new-password" maxlength="128"></label>
         <label>Текущий пароль<input type="password" name="currentPassword" autocomplete="current-password" required></label>
         <div class="row"><button>Сохранить</button><p class="error" id="account-error" style="margin:0"></p></div>
       </form>
-      <p class="muted small" style="margin:12px 0 0">После смены логина или пароля другие браузеры выйдут из админ-панели.
+      <p class="muted small" style="margin:12px 0 0">E-mail и пароль админки — это и аккаунт на портале лицензий: пароль там меняется вместе с этим.
+      После смены логина или пароля другие браузеры выйдут из админ-панели.
       Забытый пароль сбрасывается на сервере: новый пароль в установщике или в файле настроек.</p>
     </section>
     <section class="card">
@@ -2271,14 +2272,8 @@ function licenseCard(lic) {
         : `<p class="muted small">Бесплатный режим: ${lic.maxDisplays} экран без лицензии. Чтобы подключить больше экранов,
           введите код активации.</p>`}
       ${lic.problem ? `<p class="error">Файл лицензии не принят: ${esc(lic.problem)}</p>` : ''}
-      <form id="account-login" class="row" autocomplete="off">
-        <input name="email" type="email" placeholder="e-mail аккаунта" value="${esc(l?.account ?? '')}" style="flex:1;min-width:200px" required>
-        <input name="password" type="password" placeholder="пароль" autocomplete="off" style="flex:1;min-width:160px" required>
-        <button>${l?.account ? 'Обновить по аккаунту' : 'Войти по e-mail'}</button>
-      </form>
-      <p class="muted small" style="margin:6px 0 10px">Вход привязывает к этому серверу все новые ключи аккаунта и позволяет перенести лицензии
-        с другого сервера. Пароль на сервере не сохраняется. Или введите код активации:</p>
-      <div id="account-servers"></div>
+      ${accountBlock(lic)}
+      <p class="muted small" style="margin:6px 0 10px">Код активации:</p>
       <form id="license-form" class="row" autocomplete="off">
         <input name="code" placeholder="SSG-XXXX-XXXX-XXXX-XXXX" maxlength="32" spellcheck="false" autocapitalize="characters"
           style="flex:1;min-width:240px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace" required>
@@ -2301,8 +2296,39 @@ function licenseCard(lic) {
     </section>`;
 }
 
-// Вход по аккаунту: e-mail и пароль держим в памяти страницы, пока клиент выбирает, с какого сервера перенести.
-let accountSession = null;
+// Аккаунт лицензий: e-mail — логин админки, пароль — пароль админки. Сервер входит в аккаунт сам при входе в админку.
+function accountBlock(lic) {
+  if (!lic.portalUrl) return '';
+  if (!lic.loginIsEmail) {
+    return `<p class="muted small">Чтобы лицензии привязывались к аккаунту и переносились на новый сервер без кодов, сделайте
+      логином админки свой e-mail в разделе «Учётная запись» ниже.</p>`;
+  }
+  const a = lic.account;
+  if (a?.needCode) {
+    return `<div class="pending"><div class="pending-title">Подтвердите почту ${esc(a.email)}</div>
+      <p class="muted small">Мы отправили на неё код из 6 цифр. Пока почта не подтверждена, лицензии аккаунта не привязываются
+        к этому серверу. Нет письма — проверьте «Спам» или верный ли e-mail в «Учётной записи».</p>
+      <form id="account-confirm" class="row" autocomplete="off">
+        <input name="code" inputmode="numeric" maxlength="6" placeholder="123456" style="width:140px;letter-spacing:.2em" required>
+        <button>Подтвердить</button>
+        <button type="button" class="secondary" id="account-resend">Отправить код ещё раз</button>
+      </form></div>`;
+  }
+  const status = !a
+    ? 'вход в аккаунт ещё не выполнялся'
+    : a.ok ? `подключён${a.servers.length ? `, других серверов с лицензиями: ${a.servers.length}` : ''}`
+    : `<span class="error">${esc(a.error)}</span>`;
+  const servers = a?.ok && a.servers.length
+    ? `<div class="pending"><div class="pending-title">Другие серверы этого аккаунта</div>
+      ${a.servers.map((s) => `<div class="pending-row"><code>${esc(s.serverId)}</code>
+        <span class="muted small" style="flex:1">экранов: ${s.displays}, аккаунтов: ${s.users}${s.lastSeen ? `, был на связи ${esc(s.lastSeen.slice(0, 10))}` : ''}</span>
+        <button class="secondary" data-move="${esc(s.serverId)}">Перенести сюда</button></div>`).join('')}</div>`
+    : '';
+  return `<ul class="addr-list"><li><span class="muted small">Аккаунт лицензий</span><code>${esc(lic.login)}</code>
+      <span class="muted small" style="flex:1">${status}</span>
+      <button class="secondary" id="account-sync">Обновить</button></li></ul>
+    ${servers}`;
+}
 
 function bindLicenseCard(view) {
   const err = $('#license-error', view);
@@ -2339,53 +2365,42 @@ function bindLicenseCard(view) {
       btn.disabled = false;
     }
   };
-  const acc = $('#account-login', view);
-  const showServers = (servers) => {
-    const box = $('#account-servers', view);
-    if (!servers.length) {
-      box.innerHTML = '';
-      return;
+  // Пароль админки нужен заново: сервер его не хранит.
+  const withPassword = async (title, text, ok, body) => {
+    const password = await askDialog({ title, text, ok, input: { type: 'password', placeholder: 'пароль админки' } });
+    if (!password) return;
+    try {
+      const r = await api('/license/account', { method: 'POST', body: { password, ...body } });
+      if (r.account?.needCode) route();
+      else done(r);
+    } catch (ex) {
+      err.textContent = ex.message;
     }
-    box.innerHTML = `<div class="pending"><div class="pending-title">Другие серверы этого аккаунта</div>
-      ${servers.map((s) => `<div class="pending-row"><code>${esc(s.serverId)}</code>
-        <span class="muted small" style="flex:1">экранов: ${s.displays}, аккаунтов: ${s.users}${s.lastSeen ? `, был на связи ${esc(s.lastSeen.slice(0, 10))}` : ''}</span>
-        <button class="secondary" data-move="${esc(s.serverId)}">Перенести сюда</button></div>`).join('')}</div>`;
-    box.querySelectorAll('[data-move]').forEach((b) => (b.onclick = async () => {
-      const ok = await askDialog({
-        title: 'Перенести лицензии на этот сервер?',
-        text: `Все лицензии сервера ${b.dataset.move} перейдут сюда. Старый сервер потеряет их при ближайшем обновлении лицензии.`,
-        ok: 'Перенести',
-      });
-      if (!ok) return;
+  };
+  const confirm = $('#account-confirm', view);
+  if (confirm) {
+    confirm.onsubmit = async (e) => {
+      e.preventDefault();
+      err.textContent = '';
       try {
-        const r = await api('/license/account', { method: 'POST', body: { email: accountSession.email, password: accountSession.password, fromServer: b.dataset.move } });
-        accountSession = null;
-        done(r);
+        const r = await api('/license/confirm', { method: 'POST', body: { code: confirm.code.value } });
+        toast(r.account?.ok ? `Почта подтверждена: экранов ${r.maxDisplays}` : 'Код не принят');
+        route();
       } catch (ex) {
         err.textContent = ex.message;
       }
-    }));
-  };
-  if (accountSession) {
-    acc.email.value = accountSession.email;
-    showServers(accountSession.servers);
+    };
+    $('#account-resend', view).onclick = safe(async () => {
+      await api('/license/confirm', { method: 'POST', body: { resend: true } });
+      toast('Код отправлен ещё раз');
+    });
   }
-  acc.onsubmit = async (e) => {
-    e.preventDefault();
-    err.textContent = '';
-    const btn = acc.querySelector('button');
-    btn.disabled = true;
-    try {
-      const r = await api('/license/account', { method: 'POST', body: { email: acc.email.value, password: acc.password.value } });
-      accountSession = r.servers.length ? { email: acc.email.value, password: acc.password.value, servers: r.servers } : null;
-      toast(`Вход выполнен: экранов ${r.maxDisplays}`);
-      route();
-    } catch (ex) {
-      err.textContent = ex.message;
-    } finally {
-      btn.disabled = false;
-    }
-  };
+  const sync = $('#account-sync', view);
+  if (sync) sync.onclick = () => withPassword('Обновить лицензии по аккаунту', 'Введите пароль админки: он же пароль аккаунта лицензий.', 'Обновить', {});
+  view.querySelectorAll('[data-move]').forEach((b) => (b.onclick = () => withPassword(
+    'Перенести лицензии на этот сервер?',
+    `Все лицензии сервера ${b.dataset.move} перейдут сюда. Старый сервер потеряет их при ближайшем обновлении лицензии. Введите пароль админки.`,
+    'Перенести', { fromServer: b.dataset.move })));
   $('#license-offline-link', view).onclick = safe(async () => {
     const code = $('#license-form', view).code.value;
     const { url } = await api('/license/offline', { method: 'POST', body: { code } });

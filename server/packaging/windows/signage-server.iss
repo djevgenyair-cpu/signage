@@ -85,18 +85,21 @@ end;
 procedure InitializeWizard();
 begin
   SettingsPage := CreateInputQueryPage(wpSelectDir,
-    'Настройки сервера', 'Порт, логин и пароль админ-панели',
+    'Настройки сервера', 'Порт, e-mail и пароль админ-панели',
     'Плееры и браузер будут подключаться к этому компьютеру по указанному порту. ' +
+    'E-mail и пароль — это вход в админ-панель и аккаунт на портале лицензий: по ним сервер получает ' +
+    'купленные лицензии экранов, при первом входе на почту придёт код подтверждения. ' +
     'Логин и пароль потом можно сменить в админ-панели (Настройки). ' +
     'При обновлении оставьте пароль пустым — сохранятся прежние логин и пароль; ' +
     'новый пароль здесь заменит и тот, что задан в админ-панели (сброс забытого).');
   SettingsPage.Add('Порт:', False);
-  SettingsPage.Add('Логин администратора:', False);
+  SettingsPage.Add('E-mail администратора (логин):', False);
   SettingsPage.Add('Пароль администратора:', True);
   SettingsPage.Add('Пароль ещё раз:', True);
   SettingsPage.Values[0] := ExpandConstant('{param:PORT|' + GetPreviousData('Port', '8080') + '}');
-  { Тихая установка: setup.exe /VERYSILENT /PORT=8080 /ADMINLOGIN=admin /ADMINPASSWORD=секрет }
-  SettingsPage.Values[1] := ExpandConstant('{param:ADMINLOGIN|' + GetPreviousData('Login', 'admin') + '}');
+  { Тихая установка: setup.exe /VERYSILENT /PORT=8080 /ADMINLOGIN=you@example.com /ADMINPASSWORD=секрет }
+  SettingsPage.Values[1] := ExpandConstant('{param:ADMINLOGIN|' + GetPreviousData('Login', '') + '}');
+  if WizardSilent() and (Trim(SettingsPage.Values[1]) = '') then SettingsPage.Values[1] := 'admin';
   SettingsPage.Values[2] := ExpandConstant('{param:ADMINPASSWORD|}');
   SettingsPage.Values[3] := SettingsPage.Values[2];
 end;
@@ -152,7 +155,7 @@ begin
   begin
     C := S[I];
     if not (((C >= 'a') and (C <= 'z')) or ((C >= 'A') and (C <= 'Z')) or ((C >= '0') and (C <= '9')) or
-            (C = '.') or (C = '_') or (C = '-') or (C = '@')) then
+            (C = '.') or (C = '_') or (C = '-') or (C = '@') or (C = '+')) then
       Result := False;
   end;
 end;
@@ -183,7 +186,13 @@ begin
     end
     else if not IsValidLogin(Trim(SettingsPage.Values[1])) then
     begin
-      MsgBox('Логин: от 1 до 64 символов — латинские буквы, цифры и знаки . _ - @', mbError, MB_OK);
+      MsgBox('Укажите e-mail: до 64 символов — латинские буквы, цифры и знаки . _ - + @', mbError, MB_OK);
+      Result := False;
+    end
+    else if (Pos('@', SettingsPage.Values[1]) = 0) and not WizardSilent() and
+            (MsgBox('Логин без e-mail: лицензии экранов не привяжутся к аккаунту, будет работать 1 бесплатный экран. Продолжить?',
+                    mbConfirmation, MB_YESNO) <> IDYES) then
+    begin
       Result := False;
     end
     else if SettingsPage.Values[2] <> SettingsPage.Values[3] then

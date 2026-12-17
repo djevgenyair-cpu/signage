@@ -148,11 +148,17 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
     if (!res.ok) {
       const err = new Error(data?.error || `Портал лицензий ответил ошибкой ${res.status}`);
       if (data?.transfer) err.transfer = data.transfer;
+      if (data?.needCode) err.needCode = true;
       throw err;
     }
-    if (!data?.licenseFile) throw new Error('Портал лицензий вернул пустой ответ');
+    if (!data?.licenseFile && !data?.ok) throw new Error('Портал лицензий вернул пустой ответ');
     return data;
   }
+
+  // Состояние аккаунта лицензий в памяти: { email, ok, needCode, error, servers, at }. Пароль на диск не пишется:
+  // только пока почта ждёт подтверждения, он держится в памяти (30 минут), чтобы для подтверждения хватило кода.
+  let account = null;
+  let pending = null; // { email, password, until }
 
   return {
     get maxDisplays() {
@@ -190,12 +196,58 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
      * аккаунта, а с fromServer переносит сюда лицензии того сервера. Пароль нигде не сохраняется.
      * Возвращает { servers } — другие серверы аккаунта, с которых можно перенести лицензии.
      */
-    async login(email, password, { fromServer } = {}) {
+    async login(email, password, { fromServer, emailCode } = {}) {
       if (!portalUrl()) throw new Error('Адрес портала лицензий не задан (LICENSE_PORTAL_URL)');
       if (!String(email ?? '').trim() || !password) throw new Error('Введите e-mail и пароль');
-      const data = await post('/api/account/attach', { email: String(email).trim(), password: String(password), serverId, ...(fromServer ? { fromServer } : {}) });
-      install(data.licenseFile);
-      return { servers: Array.isArray(data.servers) ? data.servers : [] };
+      const e = String(email).trim().toLowerCase();
+      const at = new Date().toISOString();
+      try {
+        const data = await post('/api/account/attach', {
+          email: e, password: String(password), serverId, ...(fromServer ? { fromServer } : {}), ...(emailCode ? { emailCode: String(emailCode).trim() } : {}),
+        });
+        install(data.licenseFile);
+        pending = null;
+        const servers = Array.isArray(data.servers) ? data.servers : [];
+        account = { email: e, ok: true, needCode: false, error: null, servers, at };
+        return { servers, created: !!data.created };
+      } catch (err) {
+        if (err.needCode) {
+          pending = { email: e, password: String(password), until: Date.now() + 30 * 60_000 };
+          account = { email: e, ok: false, needCode: true, error: err.message, servers: [], at };
+        } else if (!fromServer && !emailCode) {
+          account = { email: e, ok: false, needCode: false, error: err.message, servers: [], at };
+        }
+        throw err;
+      }
+    },
+
+    /** Подтверждение почты кодом из письма (пароль — тот, с которым код запрошен). */
+    async confirmEmail(code) {
+      if (!pending || pending.until < Date.now()) {
+        pending = null;
+        throw new Error('Код устарел. Нажмите «Отправить код ещё раз»');
+      }
+      return this.login(pending.email, pending.password, { emailCode: code });
+    },
+
+    /** Повторная отправка кода (тем же паролем). */
+    async resendCode() {
+      if (!pending) throw new Error('Войдите в админку заново, чтобы получить код');
+      return this.login(pending.email, pending.password).catch((e) => {
+        if (!e.needCode) throw e;
+      });
+    },
+
+    /** Смена пароля аккаунта на портале вместе с паролем админки. */
+    async changePassword(email, oldPassword, newPassword) {
+      if (!portalUrl()) return false;
+      await post('/api/account/password', { email: String(email).trim().toLowerCase(), oldPassword: String(oldPassword), newPassword: String(newPassword) });
+      return true;
+    },
+
+    /** Последний результат входа в аккаунт лицензий (без пароля) или null. */
+    get account() {
+      return account;
     },
 
     /**

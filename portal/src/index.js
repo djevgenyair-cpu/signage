@@ -15,6 +15,7 @@ const { app, signingKey } = await buildPortal({
   adminLogin: String(process.env.PORTAL_ADMIN_LOGIN || 'admin').trim(),
   adminPassword,
   logger: { level: process.env.LOG_LEVEL || 'info' },
+  publicUrl: process.env.PORTAL_URL || '',
 });
 app.log.info(`Открытый ключ проверки лицензий (для server/src/license-keys.js): ${signingKey.publicKey}`);
 await app.listen({ port: Number(process.env.PORT || 8090), host: process.env.HOST || '0.0.0.0' });

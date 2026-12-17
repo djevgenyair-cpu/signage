@@ -133,7 +133,7 @@ docker run -d -p 8080:8080 -v signage-data:/data -e ADMIN_LOGIN=admin -e ADMIN_P
 **Server packages** в GitHub Actions и выполните:
 
 ```bash
-sudo apt install ./signage-server_0.3.0_amd64.deb
+sudo apt install ./signage-server_0.4.0_amd64.deb
 ```
 
 Установщик спросит логин и пароль администратора (пустой пароль — будет создан случайный).
@@ -204,7 +204,7 @@ APK не встанет поверх версии из выпуска. Хран�
 
 ### Android-приставки
 
-Установка: `adb install signage-player-0.3.0.apk` или с флешки через файловый менеджер.
+Установка: `adb install signage-player-0.4.0.apk` или с флешки через файловый менеджер.
 Релизный APK подписан отладочным ключом — для распространения заведите свой (`android/key.properties`).
 
 **Режим киоска (рекомендуется для вывесок).** Плеер назначается владельцем устройства
@@ -218,7 +218,7 @@ APK не встанет поверх версии из выпуска. Хран�
 аккаунтов Google** (иначе Android откажет):
 
 ```bash
-adb install signage-player-0.3.0.apk
+adb install signage-player-0.4.0.apk
 adb shell dpm set-device-owner com.simplesignage.signage_player/.SignageAdminReceiver
 adb shell am start -n com.simplesignage.signage_player/.MainActivity
 ```

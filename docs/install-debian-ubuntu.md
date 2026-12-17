@@ -75,18 +75,33 @@ sudo apt install ./signage-server_0.3.0_amd64.deb
 
 `./` в начале обязательно, иначе apt будет искать пакет в интернете.
 
-В конце установки появится сообщение:
+Установщик спросит **логин** и **пароль администратора** для входа в админ-панель:
+
+- логин — латинские буквы, цифры и знаки `. _ - @` (по умолчанию `admin`);
+- пароль — не короче 4 символов, латинские буквы, цифры и знаки, без пробелов и кавычек.
+
+Если оставить пароль пустым, установщик создаст случайный и покажет его в конце:
 
 ```
   Signage server установлен.
   Админка:  http://192.168.1.10:8080
+  Логин:    admin
   Пароль:   Xk3mP9qL2vRt
 ```
 
-**Запишите пароль.** Если сообщение потерялось, посмотреть пароль можно так:
+**Запишите пароль.** Если сообщение потерялось, посмотреть логин и пароль, заданные при
+установке, можно так:
 
 ```bash
-sudo grep ADMIN_PASSWORD /etc/signage-server/signage-server.env
+sudo grep ADMIN_ /etc/signage-server/signage-server.env
+```
+
+Установка без вопросов (например, скриптом) — заранее задайте ответы:
+
+```bash
+echo "signage-server signage-server/admin-login string admin
+signage-server signage-server/admin-password password мой-пароль" | sudo debconf-set-selections
+sudo DEBIAN_FRONTEND=noninteractive apt install -y ./signage-server_0.3.0_amd64.deb
 ```
 
 ### 2.3. Проверка
@@ -98,7 +113,7 @@ systemctl status signage-server
 Должно быть `enabled` (запуск при загрузке) и `active (running)`. Выход — клавиша `q`.
 
 Откройте в браузере на любом компьютере в той же сети адрес из сообщения, например
-`http://192.168.1.10:8080`, и войдите с паролем.
+`http://192.168.1.10:8080`, и войдите с логином и паролем.
 
 ### 2.4. Брандмауэр
 
@@ -110,14 +125,37 @@ sudo ufw allow 8080/tcp
 
 Проверить, включён ли он: `sudo ufw status`. На Debian брандмауэр по умолчанию не включён.
 
-### 2.5. Настройки: пароль, порт, размер файлов
+### 2.5. Логин и пароль
+
+Сменить логин и пароль проще всего в самой админ-панели: **Настройки → Учётная запись**
+(нужно ввести текущий пароль). После смены другие браузеры выйдут из админ-панели.
+
+**Забыли пароль?** Задайте новый в файле настроек — при перезапуске он заменит пароль,
+заданный в админ-панели:
 
 ```bash
 sudo nano /etc/signage-server/signage-server.env
 ```
 
 ```ini
+ADMIN_LOGIN=admin
 ADMIN_PASSWORD=новый-пароль
+```
+
+```bash
+sudo systemctl restart signage-server
+```
+
+Пока строки `ADMIN_LOGIN` и `ADMIN_PASSWORD` в файле не меняются, действуют логин и
+пароль из админ-панели — в том числе после перезагрузки и обновления.
+
+### 2.6. Настройки: порт, размер файлов
+
+```bash
+sudo nano /etc/signage-server/signage-server.env
+```
+
+```ini
 PORT=8080
 MAX_UPLOAD_MB=2048
 ```
@@ -130,7 +168,7 @@ sudo systemctl restart signage-server
 
 Если поменяли порт, откройте новый порт в брандмауэре и смените адрес в плеерах.
 
-### 2.6. Где что лежит
+### 2.7. Где что лежит
 
 | | |
 |---|---|
@@ -258,7 +296,7 @@ systemd запустит его снова через 3 секунды.
 Скачайте новые `.deb` из выпуска и установите их поверх — так же, как при первой установке:
 
 ```bash
-sudo apt install ./signage-server_0.4.0_amd64.deb   # сервер: данные и пароль сохранятся
+sudo apt install ./signage-server_0.4.0_amd64.deb   # сервер: данные, логин и пароль сохранятся
 sudo apt install ./signage-player_0.4.0_amd64.deb   # плеер: сервер и кэш сохранятся
 ```
 
@@ -284,4 +322,4 @@ rm -rf ~/.local/share/com.simplesignage.signage_player   # кэш роликов
 | `apt` пишет «Unable to locate package» | перед именем файла нет `./` или вы не в той папке (`ls *.deb`) |
 | `apt` не находит `libmpv2` | система старее Debian 12 / Ubuntu 24.04 — обновите систему |
 | Видео тормозит | на слабых платах используйте ролики 1080p, H.264 |
-| Забыли пароль админки | `sudo grep ADMIN_PASSWORD /etc/signage-server/signage-server.env` |
+| Забыли пароль админки | задать новый в `/etc/signage-server/signage-server.env` (`ADMIN_PASSWORD=…`) и `sudo systemctl restart signage-server` — см. п. 2.5 |

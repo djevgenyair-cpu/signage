@@ -19,7 +19,8 @@
     <form id="login-form" class="login-card">
       <div class="brand brand-lg"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5v11l9-5.5z"/></svg></span>Signage</div>
       <p class="muted">Панель управления экранами</p>
-      <input type="password" name="password" placeholder="Пароль" autofocus required>
+      <input name="login" placeholder="Логин" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required>
+      <input type="password" name="password" placeholder="Пароль" autocomplete="current-password" required>
       <button>Войти</button>
       <p class="error" id="login-error"></p>
     </form>

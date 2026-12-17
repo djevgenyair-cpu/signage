@@ -1,7 +1,27 @@
 #!/bin/sh
 set -e
+. /usr/share/debconf/confmodule
 ENV=/etc/signage-server/signage-server.env
 DATA=/var/lib/signage-server
+
+# Заменяет (или добавляет перед ADMIN_PASSWORD) строку NAME=значение в файле настроек.
+# Значение передаётся через окружение, а не в тексте программы awk: без экранирования.
+set_var() {
+  VAR_NAME="$1" VAR_VALUE="$2" awk '
+    BEGIN { n = ENVIRON["VAR_NAME"]; v = ENVIRON["VAR_VALUE"]; done = 0 }
+    index($0, n "=") == 1 { if (!done) print n "=" v; done = 1; next }
+    !done && n == "ADMIN_LOGIN" && (index($0, "# Пароль админ-панели") == 1 || index($0, "ADMIN_PASSWORD=") == 1) {
+      print "# Логин админ-панели. Сменить можно и в самой админ-панели (Настройки)."
+      print n "=" v
+      print ""
+      done = 1
+    }
+    { print }
+    END { if (!done) print n "=" v }
+  ' "$ENV" > "$ENV.new"
+  cat "$ENV.new" > "$ENV"
+  rm -f "$ENV.new"
+}
 
 if [ "$1" = "configure" ]; then
   if ! getent passwd signage >/dev/null; then
@@ -13,11 +33,34 @@ if [ "$1" = "configure" ]; then
   chown root:signage "$ENV"
   chmod 0640 "$ENV"
 
-  NEW_PASSWORD=""
-  if grep -q '^ADMIN_PASSWORD=$' "$ENV"; then
-    NEW_PASSWORD="$(openssl rand -base64 12 | tr -d '/+=' | cut -c1-12)"
-    sed -i "s/^ADMIN_PASSWORD=\$/ADMIN_PASSWORD=$NEW_PASSWORD/" "$ENV"
+  SHOW_PASSWORD=""
+  LOGIN="$(sed -n 's/^ADMIN_LOGIN=//p' "$ENV" | tail -1)"
+  if grep -q '^ADMIN_PASSWORD=$' "$ENV" || ! grep -q '^ADMIN_PASSWORD=' "$ENV"; then
+    # Первая установка: берём ответы на вопросы debconf.
+    db_get signage-server/admin-login && LOGIN="$RET" || LOGIN=""
+    db_get signage-server/admin-password && PASSWORD="$RET" || PASSWORD=""
+    db_set signage-server/admin-password "" || true   # пароль не храним в базе debconf
+    if ! printf '%s' "$LOGIN" | grep -Eq '^[A-Za-z0-9._@-]{1,64}$'; then
+      [ -n "$LOGIN" ] && echo "Логин «$LOGIN» недопустим, используется admin" >&2
+      LOGIN=admin
+    fi
+    # Пароль: 4–128 печатных символов ASCII без пробелов, кавычек и обратной косой черты.
+    if [ -n "$PASSWORD" ] && ! printf '%s' "$PASSWORD" | LC_ALL=C grep -Eq "^[]-~!#-&(-[]{4,128}\$"; then
+      echo "Пароль не подходит (короче 4 символов или недопустимые символы) — будет создан случайный" >&2
+      PASSWORD=""
+    fi
+    if [ -z "$PASSWORD" ]; then
+      PASSWORD="$(openssl rand -base64 12 | tr -d '/+=' | cut -c1-12)"
+      SHOW_PASSWORD="$PASSWORD"
+    fi
+    set_var ADMIN_LOGIN "$LOGIN"
+    set_var ADMIN_PASSWORD "$PASSWORD"
+  elif [ -z "$LOGIN" ]; then
+    # Обновление с версии без логина: прежний вход — admin и тот же пароль.
+    LOGIN=admin
+    set_var ADMIN_LOGIN admin
   fi
+  db_stop
 
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
@@ -30,10 +73,12 @@ if [ "$1" = "configure" ]; then
   echo ""
   echo "  Signage server установлен."
   echo "  Админка:  http://${IP:-localhost}:${PORT:-8080}"
-  if [ -n "$NEW_PASSWORD" ]; then
-    echo "  Пароль:   $NEW_PASSWORD"
+  echo "  Логин:    $LOGIN"
+  if [ -n "$SHOW_PASSWORD" ]; then
+    echo "  Пароль:   $SHOW_PASSWORD"
   fi
-  echo "  Настройки: $ENV  (пароль, порт)"
+  echo "  Сменить логин и пароль: админ-панель → Настройки"
+  echo "  Настройки: $ENV  (порт; новый пароль здесь сбрасывает забытый)"
   echo "  Данные:    $DATA"
   echo "  Служба:    sudo systemctl status signage-server"
   echo ""

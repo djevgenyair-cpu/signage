@@ -8,7 +8,47 @@ const eq = (a, b) => {
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 };
 
-export function createAuth(dataDir) {
+/** Логин сравнивается без учёта регистра и пробелов по краям. */
+const normLogin = (s) => String(s ?? '').trim().toLocaleLowerCase('ru');
+
+const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32 };
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(String(password), salt, SCRYPT.keylen, SCRYPT);
+  return `scrypt$${SCRYPT.N}$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+function verifyPassword(password, stored) {
+  const [kind, n, salt, hash] = String(stored).split('$');
+  if (kind !== 'scrypt' || !salt || !hash) return false;
+  const got = crypto.scryptSync(String(password), Buffer.from(salt, 'hex'), hash.length / 2, { ...SCRYPT, N: Number(n) });
+  return crypto.timingSafeEqual(got, Buffer.from(hash, 'hex'));
+}
+
+/** Проверка логина: 1–64 символа без управляющих. Возвращает текст ошибки или null. */
+export function loginError(login) {
+  const s = String(login ?? '').trim();
+  if (!s) return 'Введите логин';
+  if (s.length > 64) return 'Логин длиннее 64 символов';
+  if (/[\u0000-\u001f\u007f]/.test(s)) return 'Недопустимые символы в логине';
+  return null;
+}
+export function passwordError(password) {
+  const s = String(password ?? '');
+  if (s.length < 4) return 'Пароль должен быть не короче 4 символов';
+  if (s.length > 128) return 'Пароль длиннее 128 символов';
+  return null;
+}
+
+/**
+ * Учётная запись администратора.
+ *
+ * Логин и хеш пароля хранятся в базе (таблица admin_account) и меняются в админ-панели.
+ * Установщик передаёт логин и пароль через ADMIN_LOGIN / ADMIN_PASSWORD: при запуске
+ * они записываются в базу, если отличаются от тех, что были применены в прошлый раз
+ * (первая установка, новый пароль в установщике или в файле настроек — сброс забытого).
+ * Если переменные не менялись, действует логин и пароль, заданные в админ-панели.
+ */
+export function createAuth(dataDir, db, log = console) {
   const secretFile = path.join(dataDir, 'secret');
   let secret = process.env.SECRET;
   if (!secret) {
@@ -20,16 +60,89 @@ export function createAuth(dataDir) {
     }
   }
 
-  const password = process.env.ADMIN_PASSWORD || 'admin';
-  if (!process.env.ADMIN_PASSWORD) {
-    console.warn('ВНИМАНИЕ: ADMIN_PASSWORD не задан, используется пароль "admin"');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS admin_account (
+      id         INTEGER PRIMARY KEY CHECK (id = 1),
+      login      TEXT NOT NULL,
+      pass_hash  TEXT NOT NULL,
+      env_fp     TEXT,            -- отпечаток ADMIN_LOGIN/ADMIN_PASSWORD, применённых последними
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`);
+  const load = () => db.prepare('SELECT login, pass_hash AS passHash, env_fp AS envFp FROM admin_account WHERE id = 1').get();
+  const save = (login, passHash, envFp) =>
+    db.prepare(`INSERT INTO admin_account(id, login, pass_hash, env_fp, updated_at) VALUES (1, ?, ?, ?, datetime('now'))
+                ON CONFLICT(id) DO UPDATE SET login = excluded.login, pass_hash = excluded.pass_hash,
+                  env_fp = excluded.env_fp, updated_at = excluded.updated_at`).run(login, passHash, envFp);
+
+  let account = load();
+  const envPassword = process.env.ADMIN_PASSWORD;
+  const envLogin = String(process.env.ADMIN_LOGIN ?? '').trim() || 'admin';
+  if (envPassword) {
+    const fp = crypto.createHmac('sha256', secret).update(`env:${envLogin}\u0000${envPassword}`).digest('hex');
+    if (!account || account.envFp !== fp) {
+      save(envLogin, hashPassword(envPassword), fp);
+      log.info?.(`Вход в админ-панель: логин «${envLogin}» и пароль заданы при установке (ADMIN_LOGIN/ADMIN_PASSWORD)`);
+    }
+  } else if (!account) {
+    save(envLogin, hashPassword('admin'), null);
+    log.warn?.(`ВНИМАНИЕ: ADMIN_PASSWORD не задан, вход: логин «${envLogin}», пароль «admin». Смените его в Настройках`);
   }
-  // Токен зависит от пароля: смена пароля разлогинивает всех.
-  const adminToken = crypto.createHmac('sha256', secret).update(`admin:${password}`).digest('hex');
+  account = load();
+
+  // Токен зависит от логина и пароля: их смена разлогинивает все остальные сеансы.
+  const tokenFor = (a) => crypto.createHmac('sha256', secret).update(`admin:${a.login}:${a.passHash}`).digest('hex');
+  let adminToken = tokenFor(account);
+
+  // Защита от перебора: после 5 неудачных попыток с одного адреса — пауза 1 минута.
+  const failures = new Map();
+  const LIMIT = 5;
+  const WINDOW_MS = 60_000;
+  const blockedFor = (ip) => {
+    const f = failures.get(ip);
+    if (!f || f.count < LIMIT) return 0;
+    const left = f.at + WINDOW_MS - Date.now();
+    if (left <= 0) {
+      failures.delete(ip);
+      return 0;
+    }
+    return Math.ceil(left / 1000);
+  };
+  const fail = (ip) => {
+    const f = failures.get(ip);
+    if (f && Date.now() - f.at < WINDOW_MS) {
+      f.count += 1;
+      f.at = Date.now();
+    } else {
+      failures.set(ip, { count: 1, at: Date.now() });
+    }
+    if (failures.size > 10_000) failures.clear();
+  };
 
   return {
-    checkPassword: (p) => eq(p, password),
-    adminToken,
+    get login() {
+      return account.login;
+    },
+    /** { token } при успехе, { error, status } при ошибке. */
+    tryLogin(login, password, ip) {
+      const wait = blockedFor(ip);
+      if (wait) return { status: 429, error: `Слишком много попыток. Повторите через ${wait} с` };
+      const passOk = verifyPassword(password ?? '', account.passHash); // проверяем всегда — одинаковое время ответа
+      if (passOk && normLogin(login) === normLogin(account.login)) {
+        failures.delete(ip);
+        return { token: adminToken };
+      }
+      fail(ip);
+      return { status: 401, error: 'Неверный логин или пароль' };
+    },
+    checkPassword: (password) => verifyPassword(password ?? '', account.passHash),
+    /** Меняет логин и (если задан) пароль. Возвращает новый токен. */
+    setAccount(login, newPassword) {
+      const l = String(login).trim();
+      save(l, newPassword ? hashPassword(newPassword) : account.passHash, account.envFp);
+      account = load();
+      adminToken = tokenFor(account);
+      return adminToken;
+    },
     isAdmin: (t) => !!t && eq(t, adminToken),
     newDeviceToken: () => crypto.randomBytes(24).toString('hex'),
   };

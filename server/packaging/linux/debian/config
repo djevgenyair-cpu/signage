@@ -1,0 +1,14 @@
+#!/bin/sh
+# Вопросы при установке: логин и пароль администратора.
+# Задаются только при первой установке (в файле настроек ещё нет пароля);
+# при обновлении действуют прежние, а сменить их можно в админ-панели.
+set -e
+. /usr/share/debconf/confmodule
+ENV=/etc/signage-server/signage-server.env
+if [ -f "$ENV" ] && grep -q '^ADMIN_PASSWORD=.' "$ENV"; then
+  exit 0
+fi
+db_input high signage-server/admin-login || true
+db_input high signage-server/admin-password || true
+db_go || true
+exit 0

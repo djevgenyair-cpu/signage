@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { bearer } from '../auth.js';
+import { bearer, loginError, passwordError } from '../auth.js';
 import { tx } from '../db.js';
 import { nowIso, removeExpired } from '../expiry.js';
 
@@ -28,13 +28,35 @@ export default async function adminRoutes(app, { ctx }) {
   const { db, auth, mediaDir } = ctx;
 
   app.post('/login', async (req, reply) => {
-    if (!auth.checkPassword(req.body?.password ?? '')) return reply.code(401).send({ error: 'Неверный пароль' });
-    return { token: auth.adminToken };
+    const r = auth.tryLogin(req.body?.login ?? '', req.body?.password ?? '', req.ip);
+    if (r.error) return reply.code(r.status).send({ error: r.error });
+    return { token: r.token, login: auth.login };
   });
 
   app.addHook('onRequest', async (req, reply) => {
     if (req.routeOptions.url === '/api/admin/login') return;
     if (!auth.isAdmin(bearer(req))) return reply.code(401).send({ error: 'Требуется вход' });
+  });
+
+  // ---------- Учётная запись администратора ----------
+  app.get('/account', async () => ({ login: auth.login }));
+
+  // { currentPassword, login, newPassword? } — смена логина и/или пароля. Возвращает новый токен:
+  // остальные сеансы (другие браузеры) после смены выходят.
+  app.put('/account', async (req) => {
+    const body = req.body || {};
+    if (!auth.checkPassword(body.currentPassword ?? '')) throw bad('Неверный текущий пароль');
+    const login = String(body.login ?? '').trim();
+    const lErr = loginError(login);
+    if (lErr) throw bad(lErr);
+    const newPassword = body.newPassword ? String(body.newPassword) : '';
+    if (newPassword) {
+      const pErr = passwordError(newPassword);
+      if (pErr) throw bad(pErr);
+    }
+    const token = auth.setAccount(login, newPassword);
+    req.log.info(`Учётная запись администратора изменена (логин «${login}»${newPassword ? ', новый пароль' : ''})`);
+    return { token, login };
   });
 
   // ---------- О сервере: адреса для плееров ----------

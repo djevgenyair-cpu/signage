@@ -684,3 +684,6 @@ dialog#rule-dlg { width: min(92vw, 480px); padding: 20px 22px; }
 .license-offline summary { cursor: pointer; color: var(--muted); }
 .license-offline ol { display: grid; gap: 10px; margin: 10px 0 0; padding-left: 20px; }
 .file-btn { display: inline-block; cursor: pointer; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); margin-left: 4px; }
+.license-codes { margin: 0 0 12px; }
+.license-codes summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.license-codes ul { margin: 8px 0 0; padding-left: 20px; }

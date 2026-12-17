@@ -76,11 +76,13 @@ export default async function adminRoutes(app, { ctx }) {
   };
   app.get('/license', async () => licenseInfo());
 
-  // { code } — активация кода через портал лицензий.
-  app.post('/license/activate', async (req) => {
+  // { code, transfer? } — активация кода через портал лицензий. Код с другого сервера → 409 с transfer:
+  // админка спрашивает, перенести ли сюда все лицензии того сервера, и повторяет запрос с transfer: true.
+  app.post('/license/activate', async (req, reply) => {
     try {
-      await license.activate(req.body?.code);
+      await license.activate(req.body?.code, { transfer: req.body?.transfer === true });
     } catch (e) {
+      if (e.transfer) return reply.code(409).send({ error: e.message, transfer: e.transfer });
       throw bad(e.message);
     }
     req.log.info(`Лицензия активирована: экранов ${license.maxDisplays}, аккаунтов ${license.maxUsers}`);

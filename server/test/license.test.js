@@ -47,12 +47,13 @@ test('createLicense: бесплатный режим, файл, активаци
   const dir = tmp();
   process.env.LICENSE_PORTAL_URL = 'https://portal.example/';
   let sent;
+  let portalDisplays = 11;
   const fetchImpl = async (url, init) => {
     sent = { url, body: JSON.parse(init.body) };
-    if (sent.body.code === 'SSG-AAAA-AAAA-AAAA-AAAA') {
-      return new Response(JSON.stringify({ error: 'Код уже активирован на другом сервере' }), { status: 409 });
+    if (sent.body.code === 'SSG-AAAA-AAAA-AAAA-AAAA' && !sent.body.transfer) {
+      return new Response(JSON.stringify({ error: 'Код уже активирован на другом сервере', transfer: { fromServer: 'old', codes: 2, displays: 7 } }), { status: 409 });
     }
-    return new Response(JSON.stringify({ licenseFile: issue({ serverId: 'srv1', maxDisplays: 11, maxUsers: 3 }) }));
+    return new Response(JSON.stringify({ licenseFile: issue({ serverId: 'srv1', maxDisplays: portalDisplays, maxUsers: 3 }) }));
   };
   const lic = createLicense({ dataDir: dir, serverId: 'srv1', fetchImpl, keys: [publicKey], log: {} });
   assert.equal(lic.maxDisplays, 1);
@@ -65,9 +66,22 @@ test('createLicense: бесплатный режим, файл, активаци
   assert.equal(lic.maxDisplays, 11);
   assert.equal(lic.maxUsers, 3);
 
-  await assert.rejects(lic.activate('SSG-AAAA-AAAA-AAAA-AAAA'), /другом сервере/);
+  await assert.rejects(lic.activate('SSG-AAAA-AAAA-AAAA-AAAA'), (e) => /другом сервере/.test(e.message) && e.transfer.fromServer === 'old');
   await assert.rejects(lic.activate('123'), /SSG-XXXX/);
   assert.equal(lic.maxDisplays, 11, 'ошибка активации не сбрасывает лицензию');
+
+  // Перенос с другого сервера: повтор с transfer.
+  portalDisplays = 18;
+  await lic.activate('SSG-AAAA-AAAA-AAAA-AAAA', { transfer: true });
+  assert.equal(sent.body.transfer, true);
+  assert.equal(lic.maxDisplays, 18);
+
+  // Ежедневное обновление: ключи ушли на другой сервер — лимит уменьшается.
+  portalDisplays = 11;
+  assert.equal(await lic.refresh(), true);
+  assert.equal(sent.url, 'https://portal.example/api/license');
+  assert.deepEqual(sent.body, { serverId: 'srv1' });
+  assert.equal(lic.maxDisplays, 11);
 
   // После перезапуска лицензия читается из файла.
   const again = createLicense({ dataDir: dir, serverId: 'srv1', fetchImpl, keys: [publicKey], log: {} });

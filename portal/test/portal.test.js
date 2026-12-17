@@ -64,6 +64,18 @@ test('портал: ключи, активация, повтор, чужой с�
   r = await call('/api/activate', { method: 'POST', body: { code: a.code, serverId: 'ffffffffffffffff' } });
   assert.equal(r.status, 409);
   assert.match(r.data.error, /другом сервере/);
+  assert.deepEqual(r.data.transfer, { fromServer: srv, codes: 2, displays: 10 });
+
+  // Перенос клиентом: все ключи старого сервера переходят на новый, и обратно — без ограничений.
+  const srv2 = 'ffffffffffffffff';
+  for (let i = 0; i < 3; i++) {
+    r = await call('/api/activate', { method: 'POST', body: { code: b.code, serverId: srv2, transfer: true } });
+    assert.equal(r.data.maxDisplays, 11);
+    assert.equal((await call('/api/license', { method: 'POST', body: { serverId: srv } })).data.maxDisplays, 1, 'старый сервер остался без ключей');
+    r = await call('/api/activate', { method: 'POST', body: { code: a.code, serverId: srv, transfer: true } });
+    assert.equal(r.data.maxDisplays, 11);
+    assert.equal((await call('/api/license', { method: 'POST', body: { serverId: srv2 } })).data.maxDisplays, 1);
+  }
   assert.equal((await call('/api/activate', { method: 'POST', body: { code: 'SSG-AAAA-AAAA-AAAA-AAAA', serverId: srv } })).status, 404);
   assert.equal((await call('/api/activate', { method: 'POST', body: { code: a.code, serverId: 'xyz' } })).status, 400);
 

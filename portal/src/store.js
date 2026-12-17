@@ -102,6 +102,10 @@ export function openStore(file, signingKey) {
     };
   }
 
+  const touch = (serverId, ip) =>
+    db.prepare(`INSERT INTO servers (server_id, last_seen, ip) VALUES (?, datetime('now'), ?)
+                ON CONFLICT(server_id) DO UPDATE SET last_seen = excluded.last_seen, ip = excluded.ip`).run(serverId, ip ?? null);
+
   class PortalError extends Error {
     constructor(statusCode, message) {
       super(message);
@@ -115,8 +119,13 @@ export function openStore(file, signingKey) {
     licenseFor,
     PortalError,
 
-    /** Активация кода сервером. Повтор на том же сервере — не ошибка. Возвращает { license, file }. */
-    activate(codeInput, serverInput, ip) {
+    /**
+     * Активация кода сервером. Повтор на том же сервере — не ошибка. Возвращает { license, file }.
+     * Если код уже активирован на другом сервере: без transfer — ошибка 409 с fromServer (сервер клиента
+     * спросит, переносить ли); с transfer — все ключи старого сервера переходят на новый. Ограничений
+     * на число переносов нет: старый сервер теряет экраны при ближайшем обновлении лицензии.
+     */
+    activate(codeInput, serverInput, ip, { transfer = false } = {}) {
       const code = normalizeCode(codeInput);
       const serverId = normalizeServerId(serverInput);
       if (!code) throw new PortalError(400, 'Код должен быть вида SSG-XXXX-XXXX-XXXX-XXXX');
@@ -125,14 +134,29 @@ export function openStore(file, signingKey) {
       if (!row) throw new PortalError(404, 'Код не найден. Проверьте, что он введён без ошибок');
       if (row.status === 'revoked') throw new PortalError(409, 'Код отозван. Обратитесь к продавцу');
       if (row.status === 'active' && row.server_id !== serverId) {
-        throw new PortalError(409, 'Код уже активирован на другом сервере. Чтобы перенести его, обратитесь к продавцу');
+        const from = row.server_id;
+        if (!transfer) {
+          const n = db.prepare("SELECT count(*) AS n, sum(displays) AS d FROM codes WHERE server_id = ? AND status = 'active'").get(from);
+          const e = new PortalError(409, `Код уже активирован на другом сервере (${from}). Можно перенести на этот сервер все его лицензии: ключей ${n.n}, экранов ${n.d}`);
+          e.transfer = { fromServer: from, codes: n.n, displays: n.d };
+          throw e;
+        }
+        const moved = db.prepare("UPDATE codes SET server_id = ?, activated_at = datetime('now') WHERE server_id = ? AND status = 'active'").run(serverId, from);
+        log(`server:${serverId}`, 'transfer', `${moved.changes} ключ(ей) с сервера ${from} по коду ${code}`);
       }
       if (row.status === 'new') {
         db.prepare("UPDATE codes SET status = 'active', server_id = ?, activated_at = datetime('now') WHERE id = ?").run(serverId, row.id);
         log(`server:${serverId}`, 'activate', `${code} (+${row.displays} экр., +${row.users} акк.)`);
       }
-      db.prepare(`INSERT INTO servers (server_id, last_seen, ip) VALUES (?, datetime('now'), ?)
-                  ON CONFLICT(server_id) DO UPDATE SET last_seen = excluded.last_seen, ip = excluded.ip`).run(serverId, ip ?? null);
+      touch(serverId, ip);
+      return licenseFor(serverId);
+    },
+
+    /** Текущая лицензия сервера для ежедневного обновления: перенос и отзыв ключей доходят до серверов. */
+    refresh(serverInput, ip) {
+      const serverId = normalizeServerId(serverInput);
+      if (!serverId) throw new PortalError(400, 'Неверный номер сервера');
+      touch(serverId, ip);
       return licenseFor(serverId);
     },
   };

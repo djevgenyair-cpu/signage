@@ -135,13 +135,13 @@ async function viewKeys(view) {
       : '<p class="muted">Ключей нет.</p>';
     view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copy(b.dataset.copy, 'Ключ скопирован')));
     view.querySelectorAll('[data-unbind]').forEach((b) => (b.onclick = safe(async () => {
-      if (!confirm('Отвязать ключ от сервера? Его можно будет активировать на другом сервере. На старом сервере экраны останутся до следующей активации кода.')) return;
+      if (!confirm('Отвязать ключ от сервера? Его можно будет активировать на другом сервере. Старый сервер потеряет эти экраны при ближайшем обновлении лицензии (раз в сутки, если у него есть интернет).')) return;
       await api(`/codes/${b.dataset.unbind}/unbind`, { method: 'POST' });
       toast('Ключ отвязан');
       loadCodes();
     })));
     view.querySelectorAll('[data-revoke]').forEach((b) => (b.onclick = safe(async () => {
-      if (!confirm('Отозвать ключ? Его больше нельзя будет активировать. Сервер, где он уже активирован, потеряет эти экраны при следующей активации любого кода.')) return;
+      if (!confirm('Отозвать ключ? Его больше нельзя будет активировать. Сервер, где он уже активирован, потеряет эти экраны при ближайшем обновлении лицензии (раз в сутки, если у сервера есть интернет).')) return;
       await api(`/codes/${b.dataset.revoke}/revoke`, { method: 'POST' });
       toast('Ключ отозван');
       loadCodes();
@@ -210,7 +210,7 @@ async function viewCustomer(view, id) {
 }
 
 // ---------- Журнал и настройки ----------
-const ACTIONS = { login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', customer: 'Новый клиент', download: 'Скачан файл лицензии' };
+const ACTIONS = { login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', customer: 'Новый клиент', download: 'Скачан файл лицензии' };
 async function viewLog(view) {
   const rows = await api('/log');
   view.innerHTML = `<section class="card"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>

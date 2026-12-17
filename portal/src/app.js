@@ -55,7 +55,19 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   const activateLimit = rateLimiter(30, 60_000);
   app.post('/api/activate', async (req, reply) => {
     if (!activateLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много попыток, повторите через минуту' });
-    const { file, license } = store.activate(req.body?.code, req.body?.serverId, req.ip);
+    try {
+      const { file, license } = store.activate(req.body?.code, req.body?.serverId, req.ip, { transfer: req.body?.transfer === true });
+      return { licenseFile: file, maxDisplays: license.maxDisplays, maxUsers: license.maxUsers };
+    } catch (e) {
+      if (e.transfer) return reply.code(409).send({ error: e.message, transfer: e.transfer });
+      throw e;
+    }
+  });
+
+  // Ежедневное обновление лицензии сервером: так до него доходят перенос и отзыв ключей.
+  app.post('/api/license', async (req, reply) => {
+    if (!activateLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много запросов' });
+    const { file, license } = store.refresh(req.body?.serverId, req.ip);
     return { licenseFile: file, maxDisplays: license.maxDisplays, maxUsers: license.maxUsers };
   });
 
@@ -63,7 +75,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   const page = (title, body) => `<!doctype html><html lang="ru"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
     <link rel="stylesheet" href="/style.css"></head><body class="public"><main class="card narrow">${body}</main></body></html>`;
-  const activateForm = (code, server, error) => page('Активация лицензии', `
+  const activateForm = (code, server, error, transfer) => page('Активация лицензии', `
     <h1>Активация лицензии</h1>
     <p class="muted">Для сервера без интернета. Введите код и номер сервера (он показан в админке сервера:
       Настройки → Лицензия), скачайте файл лицензии и загрузите его в админку сервера.</p>
@@ -71,14 +83,15 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       <label>Код активации<input name="code" value="${esc(code)}" placeholder="SSG-XXXX-XXXX-XXXX-XXXX" required></label>
       <label>Номер сервера<input name="server" value="${esc(server)}" placeholder="16 символов" required></label>
       ${error ? `<p class="error">${esc(error)}</p>` : ''}
-      <button>Скачать файл лицензии</button>
+      ${transfer ? `<input type="hidden" name="transfer" value="1">
+        <button>Перенести лицензии на этот сервер и скачать файл</button>` : '<button>Скачать файл лицензии</button>'}
     </form>`);
   app.get('/activate', async (req, reply) =>
     reply.type('text/html').send(activateForm(req.query?.code ?? '', req.query?.server ?? '')));
   app.post('/activate', async (req, reply) => {
     if (!activateLimit(req.ip)) return reply.code(429).type('text/html').send(activateForm(req.body?.code, req.body?.server, 'Слишком много попыток, повторите через минуту'));
     try {
-      const { file } = store.activate(req.body?.code, req.body?.server, req.ip);
+      const { file } = store.activate(req.body?.code, req.body?.server, req.ip, { transfer: req.body?.transfer === '1' });
       const serverId = normalizeServerId(req.body?.server);
       return reply
         .header('Content-Disposition', `attachment; filename="license-${serverId}.lic"`)
@@ -86,7 +99,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
         .send(file);
     } catch (e) {
       if (!(e instanceof PortalError)) throw e;
-      return reply.code(e.statusCode).type('text/html').send(activateForm(req.body?.code, req.body?.server, e.message));
+      return reply.code(e.statusCode).type('text/html').send(activateForm(req.body?.code, req.body?.server, e.message, !!e.transfer));
     }
   });
 

@@ -52,6 +52,18 @@ const sweepExpired = () => {
 sweepExpired();
 setInterval(sweepExpired, 60_000).unref();
 
+// Раз в сутки (и вскоре после запуска) лицензия обновляется с портала: перенос ключей на другой сервер
+// и их отзыв доходят до этого сервера. Без интернета остаётся последний файл лицензии.
+const refreshLicense = async () => {
+  try {
+    await ctx.license.refresh();
+  } catch (e) {
+    app.log.warn(`Лицензия не обновлена с портала: ${e.message}`);
+  }
+};
+setTimeout(refreshLicense, 60_000).unref();
+setInterval(refreshLicense, 24 * 3600_000).unref();
+
 const PORT = Number(process.env.PORT || 8080);
 await app.listen({ port: PORT, host: process.env.HOST || '0.0.0.0' });
 startDiscovery({

@@ -125,6 +125,33 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
     return current;
   }
 
+  async function post(p, body) {
+    let res;
+    try {
+      res = await fetchImpl(`${portalUrl()}${p}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (e) {
+      throw new Error(`Нет связи с порталом лицензий (${e.cause?.code || e.message}). Активируйте код без интернета`);
+    }
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      /* ответ не JSON */
+    }
+    if (!res.ok) {
+      const err = new Error(data?.error || `Портал лицензий ответил ошибкой ${res.status}`);
+      if (data?.transfer) err.transfer = data.transfer;
+      throw err;
+    }
+    if (!data?.licenseFile) throw new Error('Портал лицензий вернул пустой ответ');
+    return data;
+  }
+
   return {
     get maxDisplays() {
       return Math.max(FREE_DISPLAYS, current?.maxDisplays ?? 0);
@@ -143,32 +170,30 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
     },
     install,
 
-    /** Активация кода через портал. Возвращает новую лицензию или бросает Error. */
-    async activate(input) {
+    /**
+     * Активация кода через портал. Возвращает новую лицензию или бросает Error.
+     * Если код активирован на другом сервере, у ошибки есть .transfer ({ fromServer, codes, displays }):
+     * повтор с transfer: true переносит на этот сервер все лицензии старого.
+     */
+    async activate(input, { transfer = false } = {}) {
       const code = normalizeCode(input);
       if (!code) throw new Error('Код должен быть вида SSG-XXXX-XXXX-XXXX-XXXX');
-      const base = portalUrl();
-      if (!base) throw new Error('Адрес портала лицензий не задан (LICENSE_PORTAL_URL). Активируйте код без интернета');
-      let res;
-      try {
-        res = await fetchImpl(`${base}/api/activate`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code, serverId }),
-          signal: AbortSignal.timeout(15_000),
-        });
-      } catch (e) {
-        throw new Error(`Нет связи с порталом лицензий (${e.cause?.code || e.message}). Активируйте код без интернета`);
-      }
-      let data = null;
-      try {
-        data = await res.json();
-      } catch {
-        /* ответ не JSON */
-      }
-      if (!res.ok) throw new Error(data?.error || `Портал лицензий ответил ошибкой ${res.status}`);
-      if (!data?.licenseFile) throw new Error('Портал лицензий вернул пустой ответ');
+      if (!portalUrl()) throw new Error('Адрес портала лицензий не задан (LICENSE_PORTAL_URL). Активируйте код без интернета');
+      const data = await post('/api/activate', { code, serverId, ...(transfer ? { transfer: true } : {}) });
       return install(data.licenseFile);
+    },
+
+    /**
+     * Обновление лицензии с портала (раз в сутки): так до сервера доходят перенос ключей на другой
+     * сервер и отзыв. Без лицензии или без адреса портала ничего не делает. Ошибки связи не меняют файл.
+     */
+    async refresh() {
+      if (!current || !portalUrl()) return false;
+      const before = current.maxDisplays;
+      const data = await post('/api/license', { serverId });
+      install(data.licenseFile);
+      if (current.maxDisplays !== before) log.info?.(`Лицензия обновлена с портала: экранов ${before} → ${current.maxDisplays}`);
+      return true;
     },
 
     /** Ссылка для активации с другого устройства, когда у сервера нет интернета. */

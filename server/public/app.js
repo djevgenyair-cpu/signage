@@ -18,7 +18,7 @@ async function api(path, { method = 'GET', body } = {}) {
     logout();
     throw new Error('Требуется вход');
   }
-  if (!r.ok) throw new Error(data?.error || r.statusText);
+  if (!r.ok) throw Object.assign(new Error(data?.error || r.statusText), { data });
   return data;
 }
 
@@ -2263,8 +2263,10 @@ function licenseCard(lic) {
       </div>
       ${over ? `<p class="warn-text">Экранов подключено больше, чем лицензий. Они продолжают работать, но новый экран
         добавить нельзя, пока не добавите лицензии или не удалите лишние экраны.</p>` : ''}
-      ${l ? `<p class="muted small">Лицензия ${esc(l.licenseId)}${l.customer ? ` · ${esc(l.customer)}` : ''} · выдана ${esc(l.issuedAt.slice(0, 10))}
-        · активировано кодов: ${l.codes.length}</p>`
+      ${l ? `<p class="muted small">Лицензия ${esc(l.licenseId)}${l.customer ? ` · ${esc(l.customer)}` : ''} · обновлена ${esc(l.issuedAt.slice(0, 10))}</p>
+        ${l.codes.length ? `<details class="license-codes"><summary>Активированные коды: ${l.codes.length}</summary>
+          <ul>${l.codes.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ul>
+          <p class="muted small">Сохраните коды: по любому из них лицензии переносятся на новый сервер.</p></details>` : ''}`
         : `<p class="muted small">Бесплатный режим: ${lic.maxDisplays} экран без лицензии. Чтобы подключить больше экранов,
           введите код активации.</p>`}
       ${lic.problem ? `<p class="error">Файл лицензии не принят: ${esc(lic.problem)}</p>` : ''}
@@ -2301,10 +2303,26 @@ function bindLicenseCard(view) {
     err.textContent = '';
     const btn = e.target.querySelector('button');
     btn.disabled = true;
+    const code = e.target.code.value;
     try {
-      done(await api('/license/activate', { method: 'POST', body: { code: e.target.code.value } }));
+      done(await api('/license/activate', { method: 'POST', body: { code } }));
     } catch (ex) {
-      err.textContent = ex.message;
+      const t = ex.data?.transfer;
+      if (!t) {
+        err.textContent = ex.message;
+        return;
+      }
+      const ok = await askDialog({
+        title: 'Перенести лицензии на этот сервер?',
+        text: `Код уже активирован на сервере ${t.fromServer}. На этот сервер перейдут все его лицензии: ключей ${t.codes}, экранов ${t.displays}. Старый сервер потеряет их при ближайшем обновлении лицензии.`,
+        ok: 'Перенести',
+      });
+      if (!ok) return;
+      try {
+        done(await api('/license/activate', { method: 'POST', body: { code, transfer: true } }));
+      } catch (ex2) {
+        err.textContent = ex2.message;
+      }
     } finally {
       btn.disabled = false;
     }

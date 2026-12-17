@@ -4,13 +4,25 @@ LABEL=com.simplesignage.signage-player
 STOP=/private/tmp/signage-player-watchdog.stopped
 DOMAIN="gui/$(id -u)"
 
+# launchd замечает файл-флаг (KeepAlive/PathState) не мгновенно. Если плеер закроется
+# сразу после touch, launchd может успеть запустить его снова, поэтому даём ему время.
+settle() { sleep 2; }
+player_pid() { pgrep -u "$(id -u)" -x signage_player | head -1; }
+
 case "$1" in
   stop-watchdog)
     touch "$STOP"
+    settle
     echo "Сторож остановлен, плеер продолжает работать без перезапусков." ;;
   stop)
     touch "$STOP"
-    pkill -u "$(id -u)" -x signage_player
+    settle
+    # Если launchd всё же перезапустил плеер в момент закрытия — закрываем ещё раз.
+    for _ in 1 2 3; do
+      pkill -u "$(id -u)" -x signage_player || break
+      sleep 2
+      [ -n "$(player_pid)" ] || break
+    done
     echo "Плеер закрыт, сторож остановлен." ;;
   start)
     rm -f "$STOP"
@@ -20,7 +32,7 @@ case "$1" in
     launchctl kickstart -k "$DOMAIN/$LABEL" && echo "Плеер перезапущен." ;;
   status)
     if [ -e "$STOP" ]; then echo "Сторож: выключен"; else echo "Сторож: включён"; fi
-    PID=$(pgrep -u "$(id -u)" -x signage_player | head -1)
+    PID=$(player_pid)
     if [ -n "$PID" ]; then echo "Плеер: работает (pid $PID)"; else echo "Плеер: не запущен"; fi ;;
   *)
     echo "Использование: signage-watchdog start|stop|stop-watchdog|restart|status"

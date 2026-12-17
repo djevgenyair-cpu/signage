@@ -24,17 +24,17 @@
 dpkg --print-architecture      # amd64 или arm64
 ```
 
-Нужные файлы (вместо `0.3.0` — номер версии из выпуска):
+Нужные файлы (вместо `0.4.0` — номер версии из выпуска):
 
 | Что | amd64 | arm64 |
 |---|---|---|
-| Сервер | `signage-server_0.3.0_amd64.deb` | `signage-server_0.3.0_arm64.deb` |
-| Плеер | `signage-player_0.3.0_amd64.deb` | `signage-player_0.3.0_arm64.deb` |
+| Сервер | `signage-server_0.4.0_amd64.deb` | `signage-server_0.4.0_arm64.deb` |
+| Плеер | `signage-player_0.4.0_amd64.deb` | `signage-player_0.4.0_arm64.deb` |
 
 Скачать прямо на компьютер, где будете ставить (подставляет архитектуру сама):
 
 ```bash
-V=0.3.0
+V=0.4.0
 ARCH=$(dpkg --print-architecture)
 BASE=https://github.com/djevgenyair-cpu/signage/releases/download/v$V
 
@@ -43,7 +43,7 @@ wget "$BASE/signage-player_${V}_${ARCH}.deb"   # для плеера
 ```
 
 Если на компьютере нет интернета — скачайте файл в браузере на другом компьютере и перенесите
-на флешке или по сети: `scp signage-server_0.3.0_amd64.deb user@192.168.1.10:~`.
+на флешке или по сети: `scp signage-server_0.4.0_amd64.deb user@192.168.1.10:~`.
 
 ---
 
@@ -71,7 +71,7 @@ hostname -I
 В папке со скачанным файлом (после `wget` — текущая папка; из браузера — `~/Загрузки`) выполните:
 
 ```bash
-sudo apt install ./signage-server_0.3.0_amd64.deb
+sudo apt install ./signage-server_0.4.0_amd64.deb
 ```
 
 `./` в начале обязательно, иначе apt будет искать пакет в интернете.
@@ -102,7 +102,7 @@ sudo grep ADMIN_ /etc/signage-server/signage-server.env
 ```bash
 echo "signage-server signage-server/admin-login string admin
 signage-server signage-server/admin-password password мой-пароль" | sudo debconf-set-selections
-sudo DEBIAN_FRONTEND=noninteractive apt install -y ./signage-server_0.3.0_amd64.deb
+sudo DEBIAN_FRONTEND=noninteractive apt install -y ./signage-server_0.4.0_amd64.deb
 ```
 
 ### 2.3. Проверка
@@ -204,7 +204,7 @@ sudo systemctl start signage-server
 ### 3.2. Установка
 
 ```bash
-sudo apt install ./signage-player_0.3.0_amd64.deb
+sudo apt install ./signage-player_0.4.0_amd64.deb
 ```
 
 apt сам доставит нужные библиотеки (видео libmpv и GTK). Запустите плеер сразу, без выхода из системы:

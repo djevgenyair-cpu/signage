@@ -6,6 +6,7 @@ import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { openDb } from './db.js';
 import { createAuth } from './auth.js';
+import { createLicense } from './license.js';
 import { removeExpired } from './expiry.js';
 import { startDiscovery } from './discovery.js';
 import adminRoutes from './routes/admin.js';
@@ -18,9 +19,11 @@ const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 2048);
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
 const db = openDb(path.join(DATA_DIR, 'signage.db'));
+const auth = createAuth(DATA_DIR, db);
 const ctx = {
   db,
-  auth: createAuth(DATA_DIR, db),
+  auth,
+  license: createLicense({ dataDir: DATA_DIR, serverId: auth.serverId }),
   mediaDir: MEDIA_DIR,
 };
 

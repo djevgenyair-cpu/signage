@@ -25,7 +25,8 @@ const norm = (s) => String(s ?? '').trim().toLocaleLowerCase('ru');
 const nameTaken = (rows, name, exceptId = null) => rows.some((r) => r.id !== exceptId && norm(r.name) === norm(name));
 
 export default async function adminRoutes(app, { ctx }) {
-  const { db, auth, mediaDir } = ctx;
+  const { db, auth, license, mediaDir } = ctx;
+  const pairedCount = () => db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n;
 
   app.post('/login', async (req, reply) => {
     const r = auth.tryLogin(req.body?.login ?? '', req.body?.password ?? '', req.ip);
@@ -59,6 +60,47 @@ export default async function adminRoutes(app, { ctx }) {
     return { token, login };
   });
 
+  // ---------- Лицензия ----------
+  const licenseInfo = () => {
+    const l = license.license;
+    return {
+      serverId: auth.serverId,
+      maxDisplays: license.maxDisplays,
+      maxUsers: license.maxUsers,
+      usedDisplays: pairedCount(),
+      usedUsers: 1,
+      license: l && { licenseId: l.licenseId, customer: l.customer, codes: l.codes, issuedAt: l.issuedAt },
+      problem: license.problem,
+      portalUrl: license.portalUrl || null,
+    };
+  };
+  app.get('/license', async () => licenseInfo());
+
+  // { code } — активация кода через портал лицензий.
+  app.post('/license/activate', async (req) => {
+    try {
+      await license.activate(req.body?.code);
+    } catch (e) {
+      throw bad(e.message);
+    }
+    req.log.info(`Лицензия активирована: экранов ${license.maxDisplays}, аккаунтов ${license.maxUsers}`);
+    return licenseInfo();
+  });
+
+  // { code } — ссылка для активации с телефона или другого компьютера, если у сервера нет интернета.
+  app.post('/license/offline', async (req) => ({ url: license.offlineUrl(req.body?.code) }));
+
+  // { file } — содержимое файла лицензии, полученного на портале.
+  app.post('/license/file', async (req) => {
+    try {
+      license.install(String(req.body?.file ?? ''));
+    } catch (e) {
+      throw bad(e.message);
+    }
+    req.log.info(`Файл лицензии установлен: экранов ${license.maxDisplays}, аккаунтов ${license.maxUsers}`);
+    return licenseInfo();
+  });
+
   // ---------- О сервере: адреса для плееров ----------
   app.get('/info', async (req) => {
     const port = Number(req.socket.localPort);
@@ -72,7 +114,7 @@ export default async function adminRoutes(app, { ctx }) {
       version: JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version,
       port,
       addresses,
-      displays: db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n,
+      displays: pairedCount(),
       media: count('media'),
       playlists: count('playlists'),
     };
@@ -443,6 +485,13 @@ export default async function adminRoutes(app, { ctx }) {
     const playlistId = checkPlaylist(req.body?.playlistId);
     const d = db.prepare('SELECT id FROM displays WHERE paired = 0 AND pair_code = ?').get(code);
     if (!d) throw bad('Код не найден. Проверьте код на экране устройства.');
+    const used = pairedCount();
+    if (used >= license.maxDisplays) {
+      throw new HttpError(
+        402,
+        `Лицензий на экраны: ${license.maxDisplays}, все заняты. Удалите ненужный экран или добавьте лицензии в Настройках → Лицензия.`,
+      );
+    }
     db.prepare('UPDATE displays SET paired = 1, pair_code = NULL, name = ?, group_id = ?, playlist_id = ? WHERE id = ?').run(
       name,
       groupId,

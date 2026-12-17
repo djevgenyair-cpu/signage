@@ -1,0 +1,182 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { TRUSTED_LICENSE_KEYS } from './license-keys.js';
+
+/**
+ * Лицензия экранов.
+ *
+ * Без лицензии сервер работает в бесплатном режиме: FREE_DISPLAYS экран и FREE_USERS аккаунт.
+ * Лицензия — файл DATA_DIR/license.lic, который выдаёт портал лицензий:
+ *
+ *   { "license": "<base64url JSON>", "sig": "<base64url подпись Ed25519>" }
+ *
+ * JSON внутри: { licenseId, customer, serverId, maxDisplays, maxUsers, codes, issuedAt }.
+ * Подпись проверяется открытыми ключами из license-keys.js (и LICENSE_PUBLIC_KEY, если задан).
+ * Файл действует только на сервере с тем же serverId. Лицензия бессрочная: срока у неё нет.
+ *
+ * Код активации (SSG-XXXX-XXXX-XXXX-XXXX) сервер отправляет на портал (LICENSE_PORTAL_URL)
+ * вместе со своим serverId, портал возвращает новый файл лицензии с суммой всех кодов этого сервера.
+ */
+
+export const FREE_DISPLAYS = 1;
+export const FREE_USERS = 1;
+const CODE_RE = /^SSG(-[0-9A-Z]{4}){4}$/;
+
+const b64u = (s) => Buffer.from(s, 'base64url');
+
+/** Приводит введённый код к виду SSG-XXXX-XXXX-XXXX-XXXX или возвращает null. */
+export function normalizeCode(input) {
+  const raw = String(input ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const body = raw.startsWith('SSG') ? raw.slice(3) : raw;
+  if (body.length !== 16) return null;
+  const code = `SSG-${body.match(/.{4}/g).join('-')}`;
+  return CODE_RE.test(code) ? code : null;
+}
+
+function publicKeys() {
+  const list = [...TRUSTED_LICENSE_KEYS];
+  if (process.env.LICENSE_PUBLIC_KEY) list.push(process.env.LICENSE_PUBLIC_KEY);
+  return list.map((k) => crypto.createPublicKey({ key: b64u(k.trim()), format: 'der', type: 'spki' }));
+}
+
+/**
+ * Разбирает и проверяет файл лицензии. Возвращает { ok: true, license } или { ok: false, error }.
+ * keys — открытые ключи (KeyObject); по умолчанию встроенные.
+ */
+export function verifyLicense(text, serverId, keys = publicKeys()) {
+  let file;
+  try {
+    file = typeof text === 'string' ? JSON.parse(text) : text;
+  } catch {
+    return { ok: false, error: 'Файл лицензии повреждён' };
+  }
+  if (!file || typeof file.license !== 'string' || typeof file.sig !== 'string') {
+    return { ok: false, error: 'Это не файл лицензии' };
+  }
+  if (!keys.length) return { ok: false, error: 'В этой сборке сервера не задан ключ проверки лицензий' };
+  const data = b64u(file.license);
+  const sig = b64u(file.sig);
+  if (!keys.some((k) => crypto.verify(null, data, k, sig))) {
+    return { ok: false, error: 'Подпись лицензии не сходится' };
+  }
+  let lic;
+  try {
+    lic = JSON.parse(data.toString('utf8'));
+  } catch {
+    return { ok: false, error: 'Файл лицензии повреждён' };
+  }
+  if (lic.serverId !== serverId) {
+    return { ok: false, error: `Лицензия выдана для другого сервера (${lic.serverId}), у этого сервера номер ${serverId}` };
+  }
+  const n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+  return {
+    ok: true,
+    license: {
+      licenseId: String(lic.licenseId ?? ''),
+      customer: String(lic.customer ?? ''),
+      serverId: lic.serverId,
+      maxDisplays: n(lic.maxDisplays),
+      maxUsers: n(lic.maxUsers),
+      codes: Array.isArray(lic.codes) ? lic.codes.map(String) : [],
+      issuedAt: String(lic.issuedAt ?? ''),
+    },
+  };
+}
+
+/**
+ * Лицензия этого сервера: чтение файла, лимиты, активация кодом.
+ * fetchImpl подменяется в тестах.
+ */
+export function createLicense({ dataDir, serverId, log = console, fetchImpl = globalThis.fetch, keys }) {
+  const file = path.join(dataDir, 'license.lic');
+  const portalUrl = () => String(process.env.LICENSE_PORTAL_URL ?? '').replace(/\/+$/, '');
+  let current = null; // проверенная лицензия или null
+  let problem = null; // почему файл лицензии не принят
+
+  const check = (text) => (keys ? verifyLicense(text, serverId, keys) : verifyLicense(text, serverId));
+
+  function load() {
+    current = null;
+    problem = null;
+    if (!fs.existsSync(file)) return;
+    const r = check(fs.readFileSync(file, 'utf8'));
+    if (r.ok) current = r.license;
+    else {
+      problem = r.error;
+      log.warn?.(`Файл лицензии ${file} не принят: ${r.error}. Сервер работает в бесплатном режиме`);
+    }
+  }
+  load();
+
+  /** Проверяет и сохраняет файл лицензии. Бросает Error с понятным текстом. */
+  function install(text) {
+    const r = check(text);
+    if (!r.ok) throw new Error(r.error);
+    if (current && r.license.maxDisplays < current.maxDisplays) {
+      // Портал всегда отдаёт сумму всех кодов, поэтому уменьшение означает перенос кодов на другой сервер.
+      log.info?.(`Лицензия уменьшена: экранов ${current.maxDisplays} → ${r.license.maxDisplays}`);
+    }
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, typeof text === 'string' ? text : JSON.stringify(text));
+    fs.renameSync(tmp, file);
+    current = r.license;
+    problem = null;
+    return current;
+  }
+
+  return {
+    get maxDisplays() {
+      return Math.max(FREE_DISPLAYS, current?.maxDisplays ?? 0);
+    },
+    get maxUsers() {
+      return Math.max(FREE_USERS, current?.maxUsers ?? 0);
+    },
+    get license() {
+      return current;
+    },
+    get problem() {
+      return problem;
+    },
+    get portalUrl() {
+      return portalUrl();
+    },
+    install,
+
+    /** Активация кода через портал. Возвращает новую лицензию или бросает Error. */
+    async activate(input) {
+      const code = normalizeCode(input);
+      if (!code) throw new Error('Код должен быть вида SSG-XXXX-XXXX-XXXX-XXXX');
+      const base = portalUrl();
+      if (!base) throw new Error('Адрес портала лицензий не задан (LICENSE_PORTAL_URL). Активируйте код без интернета');
+      let res;
+      try {
+        res = await fetchImpl(`${base}/api/activate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code, serverId }),
+          signal: AbortSignal.timeout(15_000),
+        });
+      } catch (e) {
+        throw new Error(`Нет связи с порталом лицензий (${e.cause?.code || e.message}). Активируйте код без интернета`);
+      }
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        /* ответ не JSON */
+      }
+      if (!res.ok) throw new Error(data?.error || `Портал лицензий ответил ошибкой ${res.status}`);
+      if (!data?.licenseFile) throw new Error('Портал лицензий вернул пустой ответ');
+      return install(data.licenseFile);
+    },
+
+    /** Ссылка для активации с другого устройства, когда у сервера нет интернета. */
+    offlineUrl(input) {
+      const code = normalizeCode(input);
+      const base = portalUrl();
+      if (!code || !base) return null;
+      return `${base}/activate?code=${encodeURIComponent(code)}&server=${encodeURIComponent(serverId)}`;
+    },
+  };
+}

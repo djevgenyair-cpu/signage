@@ -674,3 +674,13 @@ dialog#rule-dlg { width: min(92vw, 480px); padding: 20px 22px; }
 .pending-code { font-size: 18px; font-weight: 700; letter-spacing: 3px; }
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s infinite; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 var(--accent-soft); } 70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+/* Лицензия */
+.license-stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.license-stats > div { display: grid; gap: 2px; min-width: 160px; padding: 10px 14px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--surface-2); }
+.license-stats b { font-size: 20px; }
+.license-offline { margin-top: 12px; }
+.license-offline summary { cursor: pointer; color: var(--muted); }
+.license-offline ol { display: grid; gap: 10px; margin: 10px 0 0; padding-left: 20px; }
+.file-btn { display: inline-block; cursor: pointer; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); margin-left: 4px; }

@@ -2154,7 +2154,11 @@ $('#theme-toggle').onclick = () => {
 };
 
 async function viewSettings(view) {
-  const [info, account] = await Promise.all([api('/info').catch(() => null), api('/account').catch(() => null)]);
+  const [info, account, lic] = await Promise.all([
+    api('/info').catch(() => null),
+    api('/account').catch(() => null),
+    api('/license').catch(() => null),
+  ]);
   const cur = themeSetting();
   const preview = (k) => k === 'system'
     ? `<div class="theme-preview tp-system"><div class="tp-light"><div class="tp-side"><i class="a"></i><i></i></div><div class="tp-main"><div class="tp-card"></div></div></div>
@@ -2162,6 +2166,7 @@ async function viewSettings(view) {
     : `<div class="theme-preview tp-${k}"><div class="tp-side"><i class="a"></i><i></i><i></i></div>
        <div class="tp-main"><i style="width:60%"></i><div class="tp-card"></div><div class="tp-card"></div></div></div>`;
   view.innerHTML = `
+    ${lic ? licenseCard(lic) : ''}
     <section class="card">
       <h2>Оформление</h2>
       <div class="theme-options">
@@ -2233,14 +2238,98 @@ async function viewSettings(view) {
       err.textContent = ex.message;
     }
   };
+  if (lic) bindLicenseCard(view);
   view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = async () => {
     try {
       await navigator.clipboard.writeText(b.dataset.copy);
-      toast('Адрес скопирован');
+      toast(b.dataset.copyToast || 'Адрес скопирован');
     } catch {
       await askDialog({ title: 'Скопируйте адрес', input: { value: b.dataset.copy }, ok: 'Готово' });
     }
   }));
+}
+
+// ---------------- Лицензия ----------------
+function licenseCard(lic) {
+  const over = lic.usedDisplays > lic.maxDisplays;
+  const l = lic.license;
+  return `
+    <section class="card" id="license-card">
+      <h2>Лицензия</h2>
+      <div class="license-stats">
+        <div><span class="muted small">Экраны</span><b>${lic.usedDisplays} из ${lic.maxDisplays}</b>
+          <span class="muted small">свободно: ${Math.max(0, lic.maxDisplays - lic.usedDisplays)}</span></div>
+        <div><span class="muted small">Аккаунты</span><b>${lic.usedUsers} из ${lic.maxUsers}</b></div>
+      </div>
+      ${over ? `<p class="warn-text">Экранов подключено больше, чем лицензий. Они продолжают работать, но новый экран
+        добавить нельзя, пока не добавите лицензии или не удалите лишние экраны.</p>` : ''}
+      ${l ? `<p class="muted small">Лицензия ${esc(l.licenseId)}${l.customer ? ` · ${esc(l.customer)}` : ''} · выдана ${esc(l.issuedAt.slice(0, 10))}
+        · активировано кодов: ${l.codes.length}</p>`
+        : `<p class="muted small">Бесплатный режим: ${lic.maxDisplays} экран без лицензии. Чтобы подключить больше экранов,
+          введите код активации.</p>`}
+      ${lic.problem ? `<p class="error">Файл лицензии не принят: ${esc(lic.problem)}</p>` : ''}
+      <form id="license-form" class="row" autocomplete="off">
+        <input name="code" placeholder="SSG-XXXX-XXXX-XXXX-XXXX" maxlength="32" spellcheck="false" autocapitalize="characters"
+          style="flex:1;min-width:240px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace" required>
+        <button>Активировать</button>
+      </form>
+      <p class="error" id="license-error"></p>
+      <ul class="addr-list"><li><span class="muted small">Номер сервера</span><code>${esc(lic.serverId)}</code>
+        <button class="secondary" data-copy="${esc(lic.serverId)}" data-copy-toast="Номер сервера скопирован">Копировать</button></li></ul>
+      <details class="license-offline">
+        <summary>У сервера нет интернета</summary>
+        <ol class="small">
+          <li>Введите код в поле выше и нажмите <button type="button" class="secondary" id="license-offline-link">Получить ссылку</button>
+            — откройте её на телефоне или компьютере с интернетом.${lic.portalUrl ? '' : ` Или зайдите на портал лицензий и
+            укажите код и номер сервера.`}</li>
+          <li>Портал выдаст файл лицензии <code>.lic</code>. Загрузите его сюда:
+            <label class="secondary file-btn"><input type="file" id="license-file" accept=".lic,.json,text/plain" hidden>Загрузить файл лицензии</label></li>
+        </ol>
+        <p class="muted small" id="license-offline-url"></p>
+      </details>
+    </section>`;
+}
+
+function bindLicenseCard(view) {
+  const err = $('#license-error', view);
+  const done = (r) => {
+    toast(`Лицензия активирована: экранов ${r.maxDisplays}`);
+    route();
+  };
+  $('#license-form', view).onsubmit = async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    try {
+      done(await api('/license/activate', { method: 'POST', body: { code: e.target.code.value } }));
+    } catch (ex) {
+      err.textContent = ex.message;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  $('#license-offline-link', view).onclick = safe(async () => {
+    const code = $('#license-form', view).code.value;
+    const { url } = await api('/license/offline', { method: 'POST', body: { code } });
+    const out = $('#license-offline-url', view);
+    if (!url) {
+      out.textContent = code ? 'Проверьте код: он должен быть вида SSG-XXXX-XXXX-XXXX-XXXX. Если адрес портала не задан, активируйте код на портале вручную.' : 'Сначала введите код активации.';
+      return;
+    }
+    out.innerHTML = `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>`;
+  });
+  $('#license-file', view).onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    err.textContent = '';
+    try {
+      done(await api('/license/file', { method: 'POST', body: { file: await f.text() } }));
+    } catch (ex) {
+      err.textContent = ex.message;
+    }
+  };
 }
 
 // ---------------- Каркас ----------------
@@ -2250,7 +2339,7 @@ const TITLES = {
   media: ['Медиа', 'Картинки и видео для показа'],
   playlists: ['Плейлисты', 'Порядок и длительность показа файлов'],
   schedule: ['Расписание', 'Какой плейлист играет в группе экранов по дням и часам'],
-  settings: ['Настройки', 'Учётная запись, оформление и подключение плееров'],
+  settings: ['Настройки', 'Лицензия, учётная запись, оформление и подключение плееров'],
 };
 const markNav = (hash) =>
   document.querySelectorAll('.sidebar nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === hash));

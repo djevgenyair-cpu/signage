@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { TRUSTED_LICENSE_KEYS } from './license-keys.js';
+import { DEFAULT_LICENSE_PORTAL_URL, TRUSTED_LICENSE_KEYS } from './license-keys.js';
 
 /**
  * Лицензия экранов.
@@ -92,7 +92,7 @@ export function verifyLicense(text, serverId, keys = publicKeys()) {
  */
 export function createLicense({ dataDir, serverId, log = console, fetchImpl = globalThis.fetch, keys }) {
   const file = path.join(dataDir, 'license.lic');
-  const portalUrl = () => String(process.env.LICENSE_PORTAL_URL ?? '').replace(/\/+$/, '');
+  const portalUrl = () => String(process.env.LICENSE_PORTAL_URL ?? DEFAULT_LICENSE_PORTAL_URL).replace(/\/+$/, '');
   let current = null; // проверенная лицензия или null
   let problem = null; // почему файл лицензии не принят
 

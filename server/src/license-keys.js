@@ -7,4 +7,9 @@
  *
  * Для проверки без пересборки ключ можно задать переменной окружения LICENSE_PUBLIC_KEY.
  */
-export const TRUSTED_LICENSE_KEYS = [];
+export const TRUSTED_LICENSE_KEYS = [
+  'MCowBQYDK2VwAyEAZgchnJ9sXs00OHeOdpwTZnS2-GVUknzunLqmBTFP7x0', // портал https://gethelps.ru, с декабря 2026
+];
+
+/** Адрес портала лицензий по умолчанию. Переменная LICENSE_PORTAL_URL его заменяет (пустая — отключает). */
+export const DEFAULT_LICENSE_PORTAL_URL = 'https://gethelps.ru';

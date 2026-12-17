@@ -6,6 +6,7 @@ import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { openDb } from './db.js';
 import { createAuth } from './auth.js';
+import { createLicense } from './license.js';
 import { removeExpired } from './expiry.js';
 import { startDiscovery } from './discovery.js';
 import adminRoutes from './routes/admin.js';
@@ -18,9 +19,11 @@ const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 2048);
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
 const db = openDb(path.join(DATA_DIR, 'signage.db'));
+const auth = createAuth(DATA_DIR, db);
 const ctx = {
   db,
-  auth: createAuth(DATA_DIR, db),
+  auth,
+  license: createLicense({ dataDir: DATA_DIR, serverId: auth.serverId }),
   mediaDir: MEDIA_DIR,
 };
 
@@ -48,6 +51,18 @@ const sweepExpired = () => {
 };
 sweepExpired();
 setInterval(sweepExpired, 60_000).unref();
+
+// Раз в сутки (и вскоре после запуска) лицензия обновляется с портала: перенос ключей на другой сервер
+// и их отзыв доходят до этого сервера. Без интернета остаётся последний файл лицензии.
+const refreshLicense = async () => {
+  try {
+    await ctx.license.refresh();
+  } catch (e) {
+    app.log.warn(`Лицензия не обновлена с портала: ${e.message}`);
+  }
+};
+setTimeout(refreshLicense, 60_000).unref();
+setInterval(refreshLicense, 24 * 3600_000).unref();
 
 const PORT = Number(process.env.PORT || 8080);
 await app.listen({ port: PORT, host: process.env.HOST || '0.0.0.0' });

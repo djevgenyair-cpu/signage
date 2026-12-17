@@ -18,7 +18,7 @@ async function api(path, { method = 'GET', body } = {}) {
     logout();
     throw new Error('Требуется вход');
   }
-  if (!r.ok) throw new Error(data?.error || r.statusText);
+  if (!r.ok) throw Object.assign(new Error(data?.error || r.statusText), { data });
   return data;
 }
 
@@ -114,7 +114,7 @@ function askDialog({ title, text = '', details = '', ok = 'OK', danger = false, 
       <h3>${esc(title)}</h3>
       ${text ? `<p class="ask-text">${esc(text)}</p>` : ''}
       ${details ? `<div class="ask-details">${esc(details)}</div>` : ''}
-      ${input ? `<input name="v" autocomplete="off" required>` : ''}
+      ${input ? `<input name="v" type="${input.type === 'password' ? 'password' : 'text'}" autocomplete="off" required>` : ''}
     </div>
     <div class="ask-actions">
       <button type="button" class="secondary" data-cancel>Отмена</button>
@@ -128,7 +128,7 @@ function askDialog({ title, text = '', details = '', ok = 'OK', danger = false, 
     dlg.onclose = () => {
       dlg.onclose = null;
       if (dlg.returnValue !== 'ok') return resolve(input ? null : false);
-      resolve(input ? field.value.trim() : true);
+      resolve(input ? (input.type === 'password' ? field.value : field.value.trim()) : true);
     };
     dlg.returnValue = '';
     dlg.showModal();
@@ -2154,7 +2154,11 @@ $('#theme-toggle').onclick = () => {
 };
 
 async function viewSettings(view) {
-  const [info, account] = await Promise.all([api('/info').catch(() => null), api('/account').catch(() => null)]);
+  const [info, account, lic] = await Promise.all([
+    api('/info').catch(() => null),
+    api('/account').catch(() => null),
+    api('/license').catch(() => null),
+  ]);
   const cur = themeSetting();
   const preview = (k) => k === 'system'
     ? `<div class="theme-preview tp-system"><div class="tp-light"><div class="tp-side"><i class="a"></i><i></i></div><div class="tp-main"><div class="tp-card"></div></div></div>
@@ -2162,6 +2166,7 @@ async function viewSettings(view) {
     : `<div class="theme-preview tp-${k}"><div class="tp-side"><i class="a"></i><i></i><i></i></div>
        <div class="tp-main"><i style="width:60%"></i><div class="tp-card"></div><div class="tp-card"></div></div></div>`;
   view.innerHTML = `
+    ${lic ? licenseCard(lic) : ''}
     <section class="card">
       <h2>Оформление</h2>
       <div class="theme-options">
@@ -2178,13 +2183,14 @@ async function viewSettings(view) {
     <section class="card">
       <h2>Учётная запись</h2>
       <form id="account-form" class="account-form" autocomplete="off">
-        <label>Логин<input name="login" value="${esc(account?.login ?? '')}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
+        <label>E-mail (логин)<input name="login" value="${esc(account?.login ?? '')}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
         <label>Новый пароль<input type="password" name="newPassword" autocomplete="new-password" placeholder="не менять" maxlength="128"></label>
         <label>Новый пароль ещё раз<input type="password" name="newPassword2" autocomplete="new-password" maxlength="128"></label>
         <label>Текущий пароль<input type="password" name="currentPassword" autocomplete="current-password" required></label>
         <div class="row"><button>Сохранить</button><p class="error" id="account-error" style="margin:0"></p></div>
       </form>
-      <p class="muted small" style="margin:12px 0 0">После смены логина или пароля другие браузеры выйдут из админ-панели.
+      <p class="muted small" style="margin:12px 0 0">E-mail и пароль админки — это и аккаунт на портале лицензий: пароль там меняется вместе с этим.
+      После смены логина или пароля другие браузеры выйдут из админ-панели.
       Забытый пароль сбрасывается на сервере: новый пароль в установщике или в файле настроек.</p>
     </section>
     <section class="card">
@@ -2233,14 +2239,189 @@ async function viewSettings(view) {
       err.textContent = ex.message;
     }
   };
+  if (lic) bindLicenseCard(view);
   view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = async () => {
     try {
       await navigator.clipboard.writeText(b.dataset.copy);
-      toast('Адрес скопирован');
+      toast(b.dataset.copyToast || 'Адрес скопирован');
     } catch {
       await askDialog({ title: 'Скопируйте адрес', input: { value: b.dataset.copy }, ok: 'Готово' });
     }
   }));
+}
+
+// ---------------- Лицензия ----------------
+function licenseCard(lic) {
+  const over = lic.usedDisplays > lic.maxDisplays;
+  const l = lic.license;
+  return `
+    <section class="card" id="license-card">
+      <h2>Лицензия</h2>
+      <div class="license-stats">
+        <div><span class="muted small">Экраны</span><b>${lic.usedDisplays} из ${lic.maxDisplays}</b>
+          <span class="muted small">свободно: ${Math.max(0, lic.maxDisplays - lic.usedDisplays)}</span></div>
+        <div><span class="muted small">Аккаунты</span><b>${lic.usedUsers} из ${lic.maxUsers}</b></div>
+      </div>
+      ${over ? `<p class="warn-text">Экранов подключено больше, чем лицензий. Они продолжают работать, но новый экран
+        добавить нельзя, пока не добавите лицензии или не удалите лишние экраны.</p>` : ''}
+      ${l ? `<p class="muted small">Лицензия ${esc(l.licenseId)}${l.customer ? ` · ${esc(l.customer)}` : ''}${l.account ? ` · аккаунт <b>${esc(l.account)}</b>` : ''}
+        · обновлена ${esc(l.issuedAt.slice(0, 10))}</p>
+        ${l.codes.length ? `<details class="license-codes"><summary>Активированные коды: ${l.codes.length}</summary>
+          <ul>${l.codes.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ul>
+          <p class="muted small">Сохраните коды: по любому из них лицензии переносятся на новый сервер.</p></details>` : ''}`
+        : `<p class="muted small">Бесплатный режим: ${lic.maxDisplays} экран без лицензии. Чтобы подключить больше экранов,
+          введите код активации.</p>`}
+      ${lic.problem ? `<p class="error">Файл лицензии не принят: ${esc(lic.problem)}</p>` : ''}
+      ${accountBlock(lic)}
+      <p class="muted small" style="margin:6px 0 10px">Код активации:</p>
+      <form id="license-form" class="row" autocomplete="off">
+        <input name="code" placeholder="SSG-XXXX-XXXX-XXXX-XXXX" maxlength="32" spellcheck="false" autocapitalize="characters"
+          style="flex:1;min-width:240px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace" required>
+        <button>Активировать</button>
+      </form>
+      <p class="error" id="license-error"></p>
+      <ul class="addr-list"><li><span class="muted small">Номер сервера</span><code>${esc(lic.serverId)}</code>
+        <button class="secondary" data-copy="${esc(lic.serverId)}" data-copy-toast="Номер сервера скопирован">Копировать</button></li></ul>
+      <details class="license-offline">
+        <summary>У сервера нет интернета</summary>
+        <ol class="small">
+          <li>Введите код в поле выше и нажмите <button type="button" class="secondary" id="license-offline-link">Получить ссылку</button>
+            — откройте её на телефоне или компьютере с интернетом.${lic.portalUrl ? '' : ` Или зайдите на портал лицензий и
+            укажите код и номер сервера.`}</li>
+          <li>Портал выдаст файл лицензии <code>.lic</code>. Загрузите его сюда:
+            <label class="secondary file-btn"><input type="file" id="license-file" accept=".lic,.json,text/plain" hidden>Загрузить файл лицензии</label></li>
+        </ol>
+        <p class="muted small" id="license-offline-url"></p>
+      </details>
+    </section>`;
+}
+
+// Аккаунт лицензий: e-mail — логин админки, пароль — пароль админки. Сервер входит в аккаунт сам при входе в админку.
+function accountBlock(lic) {
+  if (!lic.portalUrl) return '';
+  if (!lic.loginIsEmail) {
+    return `<p class="muted small">Чтобы лицензии привязывались к аккаунту и переносились на новый сервер без кодов, сделайте
+      логином админки свой e-mail в разделе «Учётная запись» ниже.</p>`;
+  }
+  const a = lic.account;
+  if (a?.needCode) {
+    return `<div class="pending"><div class="pending-title">Подтвердите почту ${esc(a.email)}</div>
+      <p class="muted small">Мы отправили на неё код из 6 цифр. Пока почта не подтверждена, лицензии аккаунта не привязываются
+        к этому серверу. Нет письма — проверьте «Спам» или верный ли e-mail в «Учётной записи».</p>
+      <form id="account-confirm" class="row" autocomplete="off">
+        <input name="code" inputmode="numeric" maxlength="6" placeholder="123456" style="width:140px;letter-spacing:.2em" required>
+        <button>Подтвердить</button>
+        <button type="button" class="secondary" id="account-resend">Отправить код ещё раз</button>
+      </form></div>`;
+  }
+  const status = !a
+    ? 'вход в аккаунт ещё не выполнялся'
+    : a.ok ? `подключён${a.servers.length ? `, других серверов с лицензиями: ${a.servers.length}` : ''}`
+    : `<span class="error">${esc(a.error)}</span>`;
+  const servers = a?.ok && a.servers.length
+    ? `<div class="pending"><div class="pending-title">Другие серверы этого аккаунта</div>
+      ${a.servers.map((s) => `<div class="pending-row"><code>${esc(s.serverId)}</code>
+        <span class="muted small" style="flex:1">экранов: ${s.displays}, аккаунтов: ${s.users}${s.lastSeen ? `, был на связи ${esc(s.lastSeen.slice(0, 10))}` : ''}</span>
+        <button class="secondary" data-move="${esc(s.serverId)}">Перенести сюда</button></div>`).join('')}</div>`
+    : '';
+  return `<ul class="addr-list"><li><span class="muted small">Аккаунт лицензий</span><code>${esc(lic.login)}</code>
+      <span class="muted small" style="flex:1">${status}</span>
+      <button class="secondary" id="account-sync">Обновить</button></li></ul>
+    ${servers}`;
+}
+
+function bindLicenseCard(view) {
+  const err = $('#license-error', view);
+  const done = (r) => {
+    toast(`Лицензия активирована: экранов ${r.maxDisplays}`);
+    route();
+  };
+  $('#license-form', view).onsubmit = async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    const code = e.target.code.value;
+    try {
+      done(await api('/license/activate', { method: 'POST', body: { code } }));
+    } catch (ex) {
+      const t = ex.data?.transfer;
+      if (!t) {
+        err.textContent = ex.message;
+        return;
+      }
+      const ok = await askDialog({
+        title: 'Перенести лицензии на этот сервер?',
+        text: `Код уже активирован на сервере ${t.fromServer}. На этот сервер перейдут все его лицензии: ключей ${t.codes}, экранов ${t.displays}. Старый сервер потеряет их при ближайшем обновлении лицензии.`,
+        ok: 'Перенести',
+      });
+      if (!ok) return;
+      try {
+        done(await api('/license/activate', { method: 'POST', body: { code, transfer: true } }));
+      } catch (ex2) {
+        err.textContent = ex2.message;
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  // Пароль админки нужен заново: сервер его не хранит.
+  const withPassword = async (title, text, ok, body) => {
+    const password = await askDialog({ title, text, ok, input: { type: 'password', placeholder: 'пароль админки' } });
+    if (!password) return;
+    try {
+      const r = await api('/license/account', { method: 'POST', body: { password, ...body } });
+      if (r.account?.needCode) route();
+      else done(r);
+    } catch (ex) {
+      err.textContent = ex.message;
+    }
+  };
+  const confirm = $('#account-confirm', view);
+  if (confirm) {
+    confirm.onsubmit = async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      try {
+        const r = await api('/license/confirm', { method: 'POST', body: { code: confirm.code.value } });
+        toast(r.account?.ok ? `Почта подтверждена: экранов ${r.maxDisplays}` : 'Код не принят');
+        route();
+      } catch (ex) {
+        err.textContent = ex.message;
+      }
+    };
+    $('#account-resend', view).onclick = safe(async () => {
+      await api('/license/confirm', { method: 'POST', body: { resend: true } });
+      toast('Код отправлен ещё раз');
+    });
+  }
+  const sync = $('#account-sync', view);
+  if (sync) sync.onclick = () => withPassword('Обновить лицензии по аккаунту', 'Введите пароль админки: он же пароль аккаунта лицензий.', 'Обновить', {});
+  view.querySelectorAll('[data-move]').forEach((b) => (b.onclick = () => withPassword(
+    'Перенести лицензии на этот сервер?',
+    `Все лицензии сервера ${b.dataset.move} перейдут сюда. Старый сервер потеряет их при ближайшем обновлении лицензии. Введите пароль админки.`,
+    'Перенести', { fromServer: b.dataset.move })));
+  $('#license-offline-link', view).onclick = safe(async () => {
+    const code = $('#license-form', view).code.value;
+    const { url } = await api('/license/offline', { method: 'POST', body: { code } });
+    const out = $('#license-offline-url', view);
+    if (!url) {
+      out.textContent = code ? 'Проверьте код: он должен быть вида SSG-XXXX-XXXX-XXXX-XXXX. Если адрес портала не задан, активируйте код на портале вручную.' : 'Сначала введите код активации.';
+      return;
+    }
+    out.innerHTML = `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>`;
+  });
+  $('#license-file', view).onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    err.textContent = '';
+    try {
+      done(await api('/license/file', { method: 'POST', body: { file: await f.text() } }));
+    } catch (ex) {
+      err.textContent = ex.message;
+    }
+  };
 }
 
 // ---------------- Каркас ----------------
@@ -2250,7 +2431,7 @@ const TITLES = {
   media: ['Медиа', 'Картинки и видео для показа'],
   playlists: ['Плейлисты', 'Порядок и длительность показа файлов'],
   schedule: ['Расписание', 'Какой плейлист играет в группе экранов по дням и часам'],
-  settings: ['Настройки', 'Учётная запись, оформление и подключение плееров'],
+  settings: ['Настройки', 'Лицензия, учётная запись, оформление и подключение плееров'],
 };
 const markNav = (hash) =>
   document.querySelectorAll('.sidebar nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === hash));

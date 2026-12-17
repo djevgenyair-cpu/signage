@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Портал лицензий — Signage</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="login" class="card narrow" hidden>
+    <h1>Портал лицензий</h1>
+    <form id="login-form" class="grid">
+      <label>Логин<input name="login" autocomplete="username" required></label>
+      <label>Пароль<input name="password" type="password" autocomplete="current-password" required></label>
+      <p class="error" id="login-error"></p>
+      <button>Войти</button>
+    </form>
+  </main>
+  <div id="app" hidden>
+    <header class="top">
+      <b>Портал лицензий</b>
+      <nav>
+        <a href="#keys">Ключи</a>
+        <a href="#customers">Клиенты</a>
+        <a href="#log">Журнал</a>
+        <a href="#settings">Настройки</a>
+      </nav>
+      <button class="secondary" id="logout">Выйти</button>
+    </header>
+    <div id="view"></div>
+  </div>
+  <div id="toast" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>

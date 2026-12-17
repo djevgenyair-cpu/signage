@@ -40,7 +40,7 @@ if [ "$1" = "configure" ]; then
     db_get signage-server/admin-login && LOGIN="$RET" || LOGIN=""
     db_get signage-server/admin-password && PASSWORD="$RET" || PASSWORD=""
     db_set signage-server/admin-password "" || true   # пароль не храним в базе debconf
-    if ! printf '%s' "$LOGIN" | grep -Eq '^[A-Za-z0-9._@-]{1,64}$'; then
+    if ! printf '%s' "$LOGIN" | grep -Eq '^[A-Za-z0-9._@+-]{1,64}$'; then
       [ -n "$LOGIN" ] && echo "Логин «$LOGIN» недопустим, используется admin" >&2
       LOGIN=admin
     fi
@@ -74,6 +74,7 @@ if [ "$1" = "configure" ]; then
   echo "  Signage server установлен."
   echo "  Админка:  http://${IP:-localhost}:${PORT:-8080}"
   echo "  Логин:    $LOGIN"
+  case "$LOGIN" in *@*) echo "  Лицензии: при первом входе в админку на $LOGIN придёт код подтверждения" ;; esac
   if [ -n "$SHOW_PASSWORD" ]; then
     echo "  Пароль:   $SHOW_PASSWORD"
   fi

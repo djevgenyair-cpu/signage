@@ -6,7 +6,8 @@
   "description": "Простой сервер цифровых вывесок: API, админка, раздача медиа",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "node --watch src/index.js"
+    "dev": "node --watch src/index.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=22.13"

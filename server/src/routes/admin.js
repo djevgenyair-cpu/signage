@@ -25,11 +25,24 @@ const norm = (s) => String(s ?? '').trim().toLocaleLowerCase('ru');
 const nameTaken = (rows, name, exceptId = null) => rows.some((r) => r.id !== exceptId && norm(r.name) === norm(name));
 
 export default async function adminRoutes(app, { ctx }) {
-  const { db, auth, mediaDir } = ctx;
+  const { db, auth, license, mediaDir } = ctx;
+  const pairedCount = () => db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n;
+  const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s ?? '').trim());
+
+  // Логин админки — e-mail аккаунта лицензий: после входа сервер сам входит в аккаунт на портале,
+  // получает ключи аккаунта и список других его серверов. В фоне — вход в админку не ждёт портал.
+  const syncAccount = (login, password, log) => {
+    if (!isEmail(login) || !license.portalUrl) return null;
+    return license
+      .login(login, password)
+      .then((r) => log.info(`Аккаунт лицензий ${login}${r.created ? ' создан' : ''}: экранов ${license.maxDisplays}`))
+      .catch((e) => log.warn(`Аккаунт лицензий ${login}: ${e.message}`));
+  };
 
   app.post('/login', async (req, reply) => {
     const r = auth.tryLogin(req.body?.login ?? '', req.body?.password ?? '', req.ip);
     if (r.error) return reply.code(r.status).send({ error: r.error });
+    syncAccount(auth.login, req.body?.password ?? '', req.log);
     return { token: r.token, login: auth.login };
   });
 
@@ -54,9 +67,92 @@ export default async function adminRoutes(app, { ctx }) {
       const pErr = passwordError(newPassword);
       if (pErr) throw bad(pErr);
     }
+    // Пароль аккаунта лицензий меняется вместе с паролем админки (если e-mail тот же).
+    if (newPassword && isEmail(login) && login.toLowerCase() === auth.login.toLowerCase() && license.portalUrl) {
+      try {
+        await license.changePassword(login, body.currentPassword, newPassword);
+      } catch (e) {
+        req.log.warn(`Пароль аккаунта лицензий не изменён: ${e.message}`);
+      }
+    }
     const token = auth.setAccount(login, newPassword);
     req.log.info(`Учётная запись администратора изменена (логин «${login}»${newPassword ? ', новый пароль' : ''})`);
+    await syncAccount(login, newPassword || body.currentPassword, req.log);
     return { token, login };
+  });
+
+  // ---------- Лицензия ----------
+  const licenseInfo = () => {
+    const l = license.license;
+    return {
+      serverId: auth.serverId,
+      maxDisplays: license.maxDisplays,
+      maxUsers: license.maxUsers,
+      usedDisplays: pairedCount(),
+      usedUsers: 1,
+      license: l && { licenseId: l.licenseId, customer: l.customer, account: l.account, codes: l.codes, issuedAt: l.issuedAt },
+      problem: license.problem,
+      portalUrl: license.portalUrl || null,
+      login: auth.login,
+      loginIsEmail: isEmail(auth.login),
+      account: license.account,
+    };
+  };
+  app.get('/license', async () => licenseInfo());
+
+  // { code, transfer? } — активация кода через портал лицензий. Код с другого сервера → 409 с transfer:
+  // админка спрашивает, перенести ли сюда все лицензии того сервера, и повторяет запрос с transfer: true.
+  app.post('/license/activate', async (req, reply) => {
+    try {
+      await license.activate(req.body?.code, { transfer: req.body?.transfer === true });
+    } catch (e) {
+      if (e.transfer) return reply.code(409).send({ error: e.message, transfer: e.transfer });
+      throw bad(e.message);
+    }
+    req.log.info(`Лицензия активирована: экранов ${license.maxDisplays}, аккаунтов ${license.maxUsers}`);
+    return licenseInfo();
+  });
+
+  // { password, fromServer? } — повторный вход в аккаунт лицензий (e-mail = логин админки) и перенос
+  // сюда лицензий другого сервера аккаунта. Пароль — пароль админки, проверяется здесь же.
+  app.post('/license/account', async (req) => {
+    if (!isEmail(auth.login)) throw bad('Логин админки должен быть e-mail: смените его в «Учётной записи»');
+    const password = String(req.body?.password ?? '');
+    if (!auth.checkPassword(password)) throw bad('Неверный пароль');
+    let r;
+    try {
+      r = await license.login(auth.login, password, { fromServer: req.body?.fromServer });
+    } catch (e) {
+      if (e.needCode) return { ...licenseInfo(), servers: [] };
+      throw bad(e.message);
+    }
+    req.log.info(`Аккаунт лицензий${req.body?.fromServer ? `, перенос с сервера ${req.body.fromServer}` : ''}: экранов ${license.maxDisplays}`);
+    return { ...licenseInfo(), servers: r.servers };
+  });
+
+  // { code } — подтверждение почты аккаунта кодом из письма; { resend: true } — отправить код ещё раз.
+  app.post('/license/confirm', async (req) => {
+    try {
+      if (req.body?.resend) await license.resendCode();
+      else await license.confirmEmail(req.body?.code);
+    } catch (e) {
+      if (!e.needCode) throw bad(e.message);
+    }
+    return licenseInfo();
+  });
+
+  // { code } — ссылка для активации с телефона или другого компьютера, если у сервера нет интернета.
+  app.post('/license/offline', async (req) => ({ url: license.offlineUrl(req.body?.code) }));
+
+  // { file } — содержимое файла лицензии, полученного на портале.
+  app.post('/license/file', async (req) => {
+    try {
+      license.install(String(req.body?.file ?? ''));
+    } catch (e) {
+      throw bad(e.message);
+    }
+    req.log.info(`Файл лицензии установлен: экранов ${license.maxDisplays}, аккаунтов ${license.maxUsers}`);
+    return licenseInfo();
   });
 
   // ---------- О сервере: адреса для плееров ----------
@@ -72,7 +168,7 @@ export default async function adminRoutes(app, { ctx }) {
       version: JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version,
       port,
       addresses,
-      displays: db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n,
+      displays: pairedCount(),
       media: count('media'),
       playlists: count('playlists'),
     };
@@ -443,6 +539,13 @@ export default async function adminRoutes(app, { ctx }) {
     const playlistId = checkPlaylist(req.body?.playlistId);
     const d = db.prepare('SELECT id FROM displays WHERE paired = 0 AND pair_code = ?').get(code);
     if (!d) throw bad('Код не найден. Проверьте код на экране устройства.');
+    const used = pairedCount();
+    if (used >= license.maxDisplays) {
+      throw new HttpError(
+        402,
+        `Лицензий на экраны: ${license.maxDisplays}, все заняты. Удалите ненужный экран или добавьте лицензии в Настройках → Лицензия.`,
+      );
+    }
     db.prepare('UPDATE displays SET paired = 1, pair_code = NULL, name = ?, group_id = ?, playlist_id = ? WHERE id = ?').run(
       name,
       groupId,

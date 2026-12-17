@@ -5,6 +5,7 @@
 ```
 server/   Node.js + Fastify + SQLite: API, веб-админка, раздача медиа
 player/   Flutter-плеер для Android TV, Windows и Linux
+portal/   портал лицензий продавца: ключи активации экранов и аккаунтов (см. portal/README.md)
 ```
 
 ## Как это работает
@@ -145,7 +146,7 @@ docker run -d -p 8080:8080 -v signage-data:/data -e ADMIN_LOGIN=admin -e ADMIN_P
 | `LICENSE_PORTAL_URL` | адрес портала лицензий для активации кодом |
 | `LICENSE_PUBLIC_KEY` | дополнительный открытый ключ проверки лицензий (основные — в `server/src/license-keys.js`) |
 
-Выпуск лицензии вручную: `node scripts/license-tool.mjs keygen <папка>` (один раз, закрытый ключ хранить
+Ключи активации создаются на [портале лицензий](portal/README.md). Выпуск лицензии вручную, без портала: `node scripts/license-tool.mjs keygen <папка>` (один раз, закрытый ключ хранить
 в секрете) и `node scripts/license-tool.mjs issue --key license-private.pem --server <номер> --displays 10`.
 
 ### Установка сервера на Ubuntu

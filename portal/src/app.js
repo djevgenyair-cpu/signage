@@ -1,0 +1,250 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Fastify from 'fastify';
+import formbody from '@fastify/formbody';
+import fastifyStatic from '@fastify/static';
+import { loadSigningKey, newCode, normalizeCode, normalizeServerId, openStore } from './store.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const eq = (a, b) => {
+  const ba = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+};
+
+/** Ограничение частоты запросов с одного адреса: limit за windowMs. */
+function rateLimiter(limit, windowMs) {
+  const hits = new Map();
+  return (ip) => {
+    const now = Date.now();
+    const h = hits.get(ip);
+    if (!h || now - h.at > windowMs) {
+      hits.set(ip, { at: now, n: 1 });
+      if (hits.size > 10_000) hits.clear();
+      return true;
+    }
+    h.n += 1;
+    return h.n <= limit;
+  };
+}
+
+export async function buildPortal({ dataDir, adminLogin, adminPassword, logger = false }) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const app = Fastify({ logger, trustProxy: true });
+  const signingKey = loadSigningKey(dataDir, logger ? app.log : {});
+  const store = openStore(path.join(dataDir, 'portal.db'), signingKey);
+  const { db, log, PortalError } = store;
+
+  const secretFile = path.join(dataDir, 'secret');
+  if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
+  const secret = fs.readFileSync(secretFile, 'utf8').trim();
+  const adminToken = crypto.createHmac('sha256', secret).update(`admin:${adminLogin}:${adminPassword}`).digest('hex');
+
+  app.setErrorHandler((err, req, reply) => {
+    const status = err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
+    if (status === 500) req.log.error(err);
+    reply.code(status).send({ error: status === 500 ? 'Внутренняя ошибка' : err.message });
+  });
+  await app.register(formbody);
+  await app.register(fastifyStatic, { root: path.join(here, '..', 'public') });
+
+  // ---------- Для серверов клиентов ----------
+  const activateLimit = rateLimiter(30, 60_000);
+  app.post('/api/activate', async (req, reply) => {
+    if (!activateLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много попыток, повторите через минуту' });
+    const { file, license } = store.activate(req.body?.code, req.body?.serverId, req.ip);
+    return { licenseFile: file, maxDisplays: license.maxDisplays, maxUsers: license.maxUsers };
+  });
+
+  // Офлайн-активация: сервер без интернета показывает ссылку, её открывают на телефоне или другом компьютере.
+  const page = (title, body) => `<!doctype html><html lang="ru"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+    <link rel="stylesheet" href="/style.css"></head><body class="public"><main class="card narrow">${body}</main></body></html>`;
+  const activateForm = (code, server, error) => page('Активация лицензии', `
+    <h1>Активация лицензии</h1>
+    <p class="muted">Для сервера без интернета. Введите код и номер сервера (он показан в админке сервера:
+      Настройки → Лицензия), скачайте файл лицензии и загрузите его в админку сервера.</p>
+    <form method="post" action="/activate" class="grid">
+      <label>Код активации<input name="code" value="${esc(code)}" placeholder="SSG-XXXX-XXXX-XXXX-XXXX" required></label>
+      <label>Номер сервера<input name="server" value="${esc(server)}" placeholder="16 символов" required></label>
+      ${error ? `<p class="error">${esc(error)}</p>` : ''}
+      <button>Скачать файл лицензии</button>
+    </form>`);
+  app.get('/activate', async (req, reply) =>
+    reply.type('text/html').send(activateForm(req.query?.code ?? '', req.query?.server ?? '')));
+  app.post('/activate', async (req, reply) => {
+    if (!activateLimit(req.ip)) return reply.code(429).type('text/html').send(activateForm(req.body?.code, req.body?.server, 'Слишком много попыток, повторите через минуту'));
+    try {
+      const { file } = store.activate(req.body?.code, req.body?.server, req.ip);
+      const serverId = normalizeServerId(req.body?.server);
+      return reply
+        .header('Content-Disposition', `attachment; filename="license-${serverId}.lic"`)
+        .type('application/octet-stream')
+        .send(file);
+    } catch (e) {
+      if (!(e instanceof PortalError)) throw e;
+      return reply.code(e.statusCode).type('text/html').send(activateForm(req.body?.code, req.body?.server, e.message));
+    }
+  });
+
+  // ---------- Кабинет продавца ----------
+  const loginLimit = rateLimiter(5, 60_000);
+  app.post('/api/admin/login', async (req, reply) => {
+    if (!loginLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много попыток. Повторите через минуту' });
+    const ok = eq(String(req.body?.login ?? '').trim().toLowerCase(), adminLogin.toLowerCase()) & eq(req.body?.password ?? '', adminPassword);
+    if (!ok) return reply.code(401).send({ error: 'Неверный логин или пароль' });
+    log('admin', 'login', req.ip);
+    return { token: adminToken };
+  });
+  app.addHook('onRequest', async (req, reply) => {
+    const url = req.routeOptions.url || '';
+    if (!url.startsWith('/api/admin') || url === '/api/admin/login') return;
+    const h = req.headers.authorization || '';
+    const t = h.startsWith('Bearer ') ? h.slice(7) : req.query?.t;
+    if (!t || !eq(t, adminToken)) return reply.code(401).send({ error: 'Требуется вход' });
+  });
+
+  const bad = (m) => new PortalError(400, m);
+  const int = (v, name, min, max) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < min || n > max) throw bad(`${name}: целое число от ${min} до ${max}`);
+    return n;
+  };
+
+  app.get('/api/admin/summary', async () => {
+    const one = (sql) => db.prepare(sql).get();
+    return {
+      sold: one(`SELECT coalesce(sum(displays),0) AS displays, coalesce(sum(users),0) AS users, count(*) AS codes FROM codes WHERE status != 'revoked'`),
+      month: one(`SELECT coalesce(sum(displays),0) AS displays, coalesce(sum(users),0) AS users, count(*) AS codes FROM codes
+                  WHERE status != 'revoked' AND created_at >= datetime('now', 'start of month')`),
+      notActivated: one(`SELECT count(*) AS n FROM codes WHERE status = 'new'`).n,
+      servers: one(`SELECT count(DISTINCT server_id) AS n FROM codes WHERE status = 'active'`).n,
+      customers: one('SELECT count(*) AS n FROM customers').n,
+    };
+  });
+
+  app.get('/api/admin/customers', async () =>
+    db.prepare(`SELECT cu.*, (SELECT coalesce(sum(displays),0) FROM codes c WHERE c.customer_id = cu.id AND c.status != 'revoked') AS displays,
+                       (SELECT coalesce(sum(users),0) FROM codes c WHERE c.customer_id = cu.id AND c.status != 'revoked') AS users,
+                       (SELECT count(*) FROM codes c WHERE c.customer_id = cu.id) AS codes
+                FROM customers cu ORDER BY cu.name COLLATE NOCASE`).all());
+
+  app.post('/api/admin/customers', async (req) => {
+    const name = String(req.body?.name ?? '').trim();
+    if (!name) throw bad('Укажите название клиента');
+    const exists = db.prepare('SELECT id FROM customers WHERE lower(name) = lower(?)').get(name);
+    if (exists) throw new PortalError(409, `Клиент «${name}» уже есть`);
+    const r = db.prepare('INSERT INTO customers (name, email, note) VALUES (?, ?, ?)').run(name, String(req.body?.email ?? '').trim() || null, String(req.body?.note ?? '').trim() || null);
+    log('admin', 'customer', name);
+    return { id: Number(r.lastInsertRowid) };
+  });
+
+  // Карточка клиента: ключи и итог по каждому серверу.
+  app.get('/api/admin/customers/:id', async (req) => {
+    const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(Number(req.params.id));
+    if (!c) throw new PortalError(404, 'Клиент не найден');
+    const servers = db
+      .prepare(`SELECT c.server_id AS serverId, sum(c.displays) AS displays, sum(c.users) AS users, s.last_seen AS lastSeen
+                FROM codes c LEFT JOIN servers s ON s.server_id = c.server_id
+                WHERE c.customer_id = ? AND c.status = 'active' GROUP BY c.server_id`)
+      .all(c.id)
+      .map((s) => ({ ...s, ...(({ maxDisplays, maxUsers }) => ({ maxDisplays, maxUsers }))(store.licenseFor(s.serverId).license) }));
+    return { ...c, servers };
+  });
+
+  const codeRows = (where = '', args = []) =>
+    db.prepare(`SELECT c.id, c.code, c.displays, c.users, c.basis, c.status, c.server_id AS serverId, c.activated_at AS activatedAt,
+                       c.created_at AS createdAt, c.customer_id AS customerId, cu.name AS customer
+                FROM codes c LEFT JOIN customers cu ON cu.id = c.customer_id ${where} ORDER BY c.id DESC LIMIT 1000`).all(...args);
+
+  app.get('/api/admin/codes', async (req) => {
+    const q = String(req.query?.q ?? '').trim();
+    const status = String(req.query?.status ?? '');
+    const where = [];
+    const args = [];
+    if (['new', 'active', 'revoked'].includes(status)) where.push('c.status = ?'), args.push(status);
+    if (q) {
+      where.push('(c.code LIKE ? OR c.server_id LIKE ? OR cu.name LIKE ? OR c.basis LIKE ?)');
+      const like = `%${q}%`;
+      args.push(like, like.toLowerCase(), like, like);
+    }
+    return codeRows(where.length ? `WHERE ${where.join(' AND ')}` : '', args);
+  });
+
+  // { customerId | customerName, displays, users, count, basis } — новые ключи.
+  app.post('/api/admin/codes', async (req) => {
+    const b = req.body || {};
+    const displays = int(b.displays ?? 0, 'Экраны', 0, 100_000);
+    const users = int(b.users ?? 0, 'Аккаунты', 0, 10_000);
+    if (!displays && !users) throw bad('Ключ должен добавлять хотя бы один экран или аккаунт');
+    const count = int(b.count ?? 1, 'Количество ключей', 1, 500);
+    let customerId = b.customerId ? Number(b.customerId) : null;
+    if (customerId && !db.prepare('SELECT 1 FROM customers WHERE id = ?').get(customerId)) throw bad('Клиент не найден');
+    const newName = String(b.customerName ?? '').trim();
+    if (!customerId && newName) {
+      const ex = db.prepare('SELECT id FROM customers WHERE lower(name) = lower(?)').get(newName);
+      customerId = ex ? ex.id : Number(db.prepare('INSERT INTO customers (name) VALUES (?)').run(newName).lastInsertRowid);
+    }
+    const basis = String(b.basis ?? '').trim() || null;
+    const ins = db.prepare('INSERT INTO codes (code, customer_id, displays, users, basis) VALUES (?, ?, ?, ?, ?)');
+    const ids = [];
+    db.exec('BEGIN');
+    try {
+      for (let i = 0; i < count; i++) {
+        for (;;) {
+          try {
+            ids.push(Number(ins.run(newCode(), customerId, displays, users, basis).lastInsertRowid));
+            break;
+          } catch (e) {
+            if (!/UNIQUE/.test(e.message)) throw e; // совпадение кода — пробуем ещё раз
+          }
+        }
+      }
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+    log('admin', 'create', `${count} × (${displays} экр., ${users} акк.)${basis ? `, ${basis}` : ''}`);
+    return codeRows(`WHERE c.id IN (${ids.map(() => '?').join(',')})`, ids);
+  });
+
+  const codeById = (req) => {
+    const c = db.prepare('SELECT * FROM codes WHERE id = ?').get(Number(req.params.id));
+    if (!c) throw new PortalError(404, 'Ключ не найден');
+    return c;
+  };
+  // Отвязать от сервера (для переноса на другой сервер): ключ снова можно активировать.
+  app.post('/api/admin/codes/:id/unbind', async (req) => {
+    const c = codeById(req);
+    if (c.status !== 'active') throw bad('Ключ не активирован');
+    db.prepare("UPDATE codes SET status = 'new', server_id = NULL, activated_at = NULL WHERE id = ?").run(c.id);
+    log('admin', 'unbind', `${c.code} от ${c.server_id}`);
+    return { ok: true };
+  });
+  app.post('/api/admin/codes/:id/revoke', async (req) => {
+    const c = codeById(req);
+    db.prepare("UPDATE codes SET status = 'revoked' WHERE id = ?").run(c.id);
+    log('admin', 'revoke', c.code + (c.server_id ? ` (сервер ${c.server_id})` : ''));
+    return { ok: true };
+  });
+
+  // Текущий файл лицензии сервера — чтобы отправить клиенту вручную.
+  app.get('/api/admin/servers/:serverId/license', async (req, reply) => {
+    const serverId = normalizeServerId(req.params.serverId);
+    if (!serverId) throw bad('Неверный номер сервера');
+    log('admin', 'download', serverId);
+    return reply
+      .header('Content-Disposition', `attachment; filename="license-${serverId}.lic"`)
+      .type('application/octet-stream')
+      .send(store.licenseFor(serverId).file);
+  });
+
+  app.get('/api/admin/settings', async () => ({ publicKey: signingKey.publicKey }));
+  app.get('/api/admin/log', async () => db.prepare('SELECT * FROM log ORDER BY id DESC LIMIT 300').all());
+
+  return { app, store, signingKey, normalizeCode };
+}

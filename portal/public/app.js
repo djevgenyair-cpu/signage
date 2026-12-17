@@ -1,0 +1,274 @@
+'use strict';
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const date = (s) => (s ? new Date(`${s.replace(' ', 'T')}${s.includes('T') ? '' : 'Z'}`).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+const STATUS = { new: 'Не активирован', active: 'Активирован', revoked: 'Отозван' };
+let token = localStorage.getItem('portalToken');
+
+async function api(path, { method = 'GET', body } = {}) {
+  const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) };
+  const r = await fetch(`/api/admin${path}`, { method, headers, body: body && JSON.stringify(body) });
+  const data = (r.headers.get('content-type') || '').includes('json') ? await r.json() : null;
+  if (r.status === 401 && path !== '/login') {
+    logout();
+    throw new Error('Требуется вход');
+  }
+  if (!r.ok) throw new Error(data?.error || r.statusText);
+  return data;
+}
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (t.hidden = true), 3500);
+}
+const safe = (fn) => async (...a) => {
+  try {
+    await fn(...a);
+  } catch (e) {
+    toast(e.message);
+  }
+};
+async function copy(text, msg = 'Скопировано') {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(msg);
+  } catch {
+    prompt('Скопируйте', text);
+  }
+}
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+const csv = (rows) =>
+  ['Ключ;Клиент;Экраны;Аккаунты;Основание', ...rows.map((r) => [r.code, r.customer ?? '', r.displays, r.users, r.basis ?? ''].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'))].join('\r\n');
+
+// ---------- Ключи ----------
+async function viewKeys(view) {
+  const customers = await api('/customers');
+  const loadStats = safe(async () => {
+    const sum = await api('/summary');
+    $('#stats', view).innerHTML = `
+      <div><span class="muted small">Продано экранов</span><b>${sum.sold.displays}</b><span class="muted small">за месяц: ${sum.month.displays}</span></div>
+      <div><span class="muted small">Продано аккаунтов</span><b>${sum.sold.users}</b><span class="muted small">за месяц: ${sum.month.users}</span></div>
+      <div><span class="muted small">Ключей не активировано</span><b>${sum.notActivated}</b><span class="muted small">всего ключей: ${sum.sold.codes}</span></div>
+      <div><span class="muted small">Серверов с лицензией</span><b>${sum.servers}</b><span class="muted small">клиентов: ${sum.customers}</span></div>`;
+  });
+  view.innerHTML = `
+    <div class="stats" id="stats"></div>
+    <section class="card">
+      <h2>Новый ключ</h2>
+      <form id="new-form" class="form-row">
+        <label style="flex:1;min-width:220px">Клиент
+          <input name="customer" list="customer-list" placeholder="выберите или введите нового">
+          <datalist id="customer-list">${customers.map((c) => `<option value="${esc(c.name)}">`).join('')}</datalist></label>
+        <label>Экраны<input name="displays" type="number" min="0" value="1" style="width:100px"></label>
+        <label>Аккаунты<input name="users" type="number" min="0" value="0" style="width:100px"></label>
+        <label>Ключей<input name="count" type="number" min="1" max="500" value="1" style="width:90px"></label>
+        <label style="flex:1;min-width:200px">Основание<input name="basis" placeholder="счёт № 42, оплата картой, подарок"></label>
+        <button>Создать</button>
+      </form>
+      <p class="muted small" style="margin:10px 0 0">Каждый ключ добавляет к серверу клиента указанное число экранов и аккаунтов.
+        Ключи складываются; 1 экран и 1 аккаунт сервер даёт бесплатно.</p>
+      <div id="created"></div>
+    </section>
+    <section class="card">
+      <div class="toolbar">
+        <input id="q" placeholder="Поиск: ключ, клиент, номер сервера, основание" style="flex:1;min-width:260px">
+        <select id="status"><option value="">Все</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      </div>
+      <div id="codes"></div>
+    </section>`;
+
+  const form = $('#new-form', view);
+  form.onsubmit = safe(async (e) => {
+    e.preventDefault();
+    const name = form.customer.value.trim();
+    const existing = customers.find((c) => c.name.toLowerCase() === name.toLowerCase());
+    const rows = await api('/codes', {
+      method: 'POST',
+      body: {
+        customerId: existing?.id, customerName: existing ? undefined : name,
+        displays: Number(form.displays.value), users: Number(form.users.value), count: Number(form.count.value), basis: form.basis.value,
+      },
+    });
+    const text = rows.map((r) => r.code).join('\n');
+    $('#created', view).innerHTML = `
+      <div class="created">
+        <b>Создано ключей: ${rows.length}</b> (${rows[0].displays} экр., ${rows[0].users} акк. каждый)
+        <textarea readonly>${esc(text)}</textarea>
+        <div class="toolbar" style="margin:8px 0 0">
+          <button class="secondary" id="c-copy">Копировать</button>
+          <button class="secondary" id="c-csv">Скачать CSV</button>
+        </div>
+      </div>`;
+    $('#c-copy', view).onclick = () => copy(text, 'Ключи скопированы');
+    $('#c-csv', view).onclick = () => download(`keys-${new Date().toISOString().slice(0, 10)}.csv`, `\ufeff${csv(rows)}`);
+    loadCodes();
+  });
+
+  const loadCodes = safe(async () => {
+    loadStats();
+    const q = $('#q', view).value.trim();
+    const st = $('#status', view).value;
+    const rows = await api(`/codes?q=${encodeURIComponent(q)}&status=${st}`);
+    $('#codes', view).innerHTML = rows.length
+      ? `<table><thead><tr><th>Ключ</th><th>Клиент</th><th>Экраны</th><th>Аккаунты</th><th>Статус</th><th>Сервер</th><th>Создан</th><th>Основание</th><th></th></tr></thead><tbody>
+        ${rows.map((r) => `<tr>
+          <td style="white-space:nowrap"><code>${esc(r.code)}</code> <button class="secondary small" data-copy="${esc(r.code)}">⧉</button></td>
+          <td>${r.customerId ? `<a href="#customers/${r.customerId}">${esc(r.customer)}</a>` : '<span class="muted">—</span>'}</td>
+          <td>${r.displays}</td><td>${r.users}</td>
+          <td><span class="status ${r.status}">${STATUS[r.status]}</span>${r.activatedAt ? `<div class="muted small">${date(r.activatedAt)}</div>` : ''}</td>
+          <td>${r.serverId ? `<code>${esc(r.serverId)}</code>` : '—'}</td>
+          <td class="small">${date(r.createdAt)}</td>
+          <td class="small">${esc(r.basis ?? '')}</td>
+          <td style="white-space:nowrap">
+            ${r.status === 'active' ? `<button class="secondary small" data-unbind="${r.id}" title="Отвязать от сервера, чтобы активировать на другом">Отвязать</button>` : ''}
+            ${r.status !== 'revoked' ? `<button class="secondary small" data-revoke="${r.id}">Отозвать</button>` : ''}
+          </td></tr>`).join('')}</tbody></table>`
+      : '<p class="muted">Ключей нет.</p>';
+    view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copy(b.dataset.copy, 'Ключ скопирован')));
+    view.querySelectorAll('[data-unbind]').forEach((b) => (b.onclick = safe(async () => {
+      if (!confirm('Отвязать ключ от сервера? Его можно будет активировать на другом сервере. На старом сервере экраны останутся до следующей активации кода.')) return;
+      await api(`/codes/${b.dataset.unbind}/unbind`, { method: 'POST' });
+      toast('Ключ отвязан');
+      loadCodes();
+    })));
+    view.querySelectorAll('[data-revoke]').forEach((b) => (b.onclick = safe(async () => {
+      if (!confirm('Отозвать ключ? Его больше нельзя будет активировать. Сервер, где он уже активирован, потеряет эти экраны при следующей активации любого кода.')) return;
+      await api(`/codes/${b.dataset.revoke}/revoke`, { method: 'POST' });
+      toast('Ключ отозван');
+      loadCodes();
+    })));
+  });
+  let t;
+  $('#q', view).oninput = () => (clearTimeout(t), (t = setTimeout(loadCodes, 250)));
+  $('#status', view).onchange = loadCodes;
+  loadCodes();
+}
+
+// ---------- Клиенты ----------
+async function viewCustomers(view, id) {
+  if (id) return viewCustomer(view, id);
+  const rows = await api('/customers');
+  view.innerHTML = `
+    <section class="card">
+      <h2>Новый клиент</h2>
+      <form id="cust-form" class="form-row">
+        <label style="flex:1">Название<input name="name" required></label>
+        <label style="flex:1">E-mail<input name="email" type="email"></label>
+        <label style="flex:1">Заметка<input name="note"></label>
+        <button>Добавить</button>
+      </form>
+    </section>
+    <section class="card">
+      ${rows.length ? `<table><thead><tr><th>Клиент</th><th>E-mail</th><th>Экраны</th><th>Аккаунты</th><th>Ключей</th><th>Заметка</th></tr></thead><tbody>
+        ${rows.map((c) => `<tr><td><a href="#customers/${c.id}">${esc(c.name)}</a></td><td>${esc(c.email ?? '')}</td>
+          <td>${c.displays}</td><td>${c.users}</td><td>${c.codes}</td><td class="small">${esc(c.note ?? '')}</td></tr>`).join('')}
+      </tbody></table>` : '<p class="muted">Клиентов пока нет. Клиент создаётся и при выпуске ключа.</p>'}
+    </section>`;
+  $('#cust-form', view).onsubmit = safe(async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    await api('/customers', { method: 'POST', body: { name: f.name.value, email: f.email.value, note: f.note.value } });
+    toast('Клиент добавлен');
+    route();
+  });
+}
+
+async function viewCustomer(view, id) {
+  const [c, codes] = await Promise.all([api(`/customers/${id}`), api('/codes')]);
+  const mine = codes.filter((r) => r.customerId === c.id);
+  view.innerHTML = `
+    <p><a href="#customers">← Клиенты</a></p>
+    <section class="card">
+      <h2>${esc(c.name)}</h2>
+      <p class="muted small">${esc(c.email ?? '')} ${esc(c.note ?? '')}</p>
+      <h2 style="margin-top:16px">Серверы</h2>
+      ${c.servers.length ? `<table><thead><tr><th>Номер сервера</th><th>Куплено экранов</th><th>Аккаунтов</th><th>Итого в лицензии</th><th>Последняя активация</th><th></th></tr></thead><tbody>
+        ${c.servers.map((s) => `<tr><td><code>${esc(s.serverId)}</code></td><td>${s.displays}</td><td>${s.users}</td>
+          <td>${s.maxDisplays} экр. · ${s.maxUsers} акк.</td><td class="small">${date(s.lastSeen)}</td>
+          <td><button class="secondary small" data-lic="${esc(s.serverId)}">Скачать файл лицензии</button></td></tr>`).join('')}
+      </tbody></table>` : '<p class="muted">Ключи клиента ещё не активированы.</p>'}
+      <h2 style="margin-top:16px">Ключи</h2>
+      ${mine.length ? `<table><thead><tr><th>Ключ</th><th>Экраны</th><th>Аккаунты</th><th>Статус</th><th>Сервер</th><th>Основание</th></tr></thead><tbody>
+        ${mine.map((r) => `<tr><td><code>${esc(r.code)}</code></td><td>${r.displays}</td><td>${r.users}</td>
+          <td><span class="status ${r.status}">${STATUS[r.status]}</span></td><td>${r.serverId ? `<code>${esc(r.serverId)}</code>` : '—'}</td>
+          <td class="small">${esc(r.basis ?? '')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Ключей нет.</p>'}
+    </section>`;
+  view.querySelectorAll('[data-lic]').forEach((b) => (b.onclick = safe(async () => {
+    const r = await fetch(`/api/admin/servers/${b.dataset.lic}/license`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) throw new Error('Не удалось получить файл');
+    download(`license-${b.dataset.lic}.lic`, await r.text());
+  })));
+}
+
+// ---------- Журнал и настройки ----------
+const ACTIONS = { login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', customer: 'Новый клиент', download: 'Скачан файл лицензии' };
+async function viewLog(view) {
+  const rows = await api('/log');
+  view.innerHTML = `<section class="card"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td class="small">${date(r.at)}</td><td class="small">${esc(r.actor === 'admin' ? 'вы' : r.actor)}</td>
+      <td>${esc(ACTIONS[r.action] ?? r.action)}</td><td class="small">${esc(r.details ?? '')}</td></tr>`).join('')}
+  </tbody></table></section>`;
+}
+async function viewSettings(view) {
+  const s = await api('/settings');
+  view.innerHTML = `
+    <section class="card">
+      <h2>Открытый ключ проверки лицензий</h2>
+      <p class="muted small">Этот ключ нужно вписать в сервер Signage (<code>server/src/license-keys.js</code>), иначе сервер не примет лицензии
+        с этого портала. Закрытый ключ лежит в папке данных портала (<code>signing-key.pem</code>): сделайте его резервную копию
+        и никому не передавайте.</p>
+      <div class="key-box mono">${esc(s.publicKey)}</div>
+      <p><button class="secondary" id="copy-key">Копировать</button></p>
+    </section>
+    <section class="card">
+      <h2>Адрес для серверов</h2>
+      <p class="muted small">Укажите на серверах клиентов переменную <code>LICENSE_PORTAL_URL=${esc(location.origin)}</code>
+        (или впишите адрес в сборку сервера). Страница для активации без интернета: <a href="/activate" target="_blank">${esc(location.origin)}/activate</a>.</p>
+    </section>`;
+  $('#copy-key', view).onclick = () => copy(s.publicKey, 'Ключ скопирован');
+}
+
+// ---------- Каркас ----------
+const views = { keys: viewKeys, customers: viewCustomers, log: viewLog, settings: viewSettings };
+const route = safe(async () => {
+  const [name, arg] = location.hash.slice(1).split('/');
+  const v = views[name] ? name : 'keys';
+  document.querySelectorAll('.top nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === `#${v}`));
+  await views[v]($('#view'), arg);
+});
+window.onhashchange = route;
+function logout() {
+  token = null;
+  localStorage.removeItem('portalToken');
+  $('#app').hidden = true;
+  $('#login').hidden = false;
+}
+$('#login-form').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api('/login', { method: 'POST', body: { login: e.target.login.value, password: e.target.password.value } });
+    token = r.token;
+    localStorage.setItem('portalToken', token);
+    e.target.password.value = '';
+    $('#login-error').textContent = '';
+    $('#login').hidden = true;
+    $('#app').hidden = false;
+    route();
+  } catch (ex) {
+    $('#login-error').textContent = ex.message;
+  }
+};
+$('#logout').onclick = logout;
+if (token) {
+  $('#app').hidden = false;
+  route();
+} else logout();

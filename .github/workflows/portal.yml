@@ -1,0 +1,21 @@
+name: License portal
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['portal/**', 'server/src/**', '.github/workflows/portal.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Тест портала запускает и сервер Signage: активация кода от начала до конца.
+      - run: npm ci
+        working-directory: server
+      - run: npm ci && npm test
+        working-directory: portal

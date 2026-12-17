@@ -84,10 +84,11 @@ export default async function adminRoutes(app, { ctx }) {
       return { token, login };
     }
     if (auth.listUsers().some((u) => u.login.toLowerCase() === login.toLowerCase())) throw bad('Этот логин уже занят другим администратором');
-    // Пароль аккаунта лицензий меняется вместе с паролем админки (если e-mail тот же).
-    if (newPassword && isEmail(login) && login.toLowerCase() === auth.login.toLowerCase() && license.portalUrl) {
+    // Пароль аккаунта лицензий меняется вместе с паролем админки — у прежнего e-mail, до смены почты:
+    // затем вход с новым e-mail переносит этот аккаунт на новую почту (после кода из письма).
+    if (newPassword && isEmail(auth.login) && license.portalUrl) {
       try {
-        await license.changePassword(login, body.currentPassword, newPassword);
+        await license.changePassword(auth.login, body.currentPassword, newPassword);
       } catch (e) {
         req.log.warn(`Пароль аккаунта лицензий не изменён: ${e.message}`);
       }

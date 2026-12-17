@@ -180,9 +180,24 @@ test('сервер Signage активирует код на портале и п
   const put = await fetch(`${sbase}/api/admin/account`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stoken}` },
     body: JSON.stringify({ currentPassword: 'secret', login: 'test@example.ru', newPassword: 'secret2' }) });
   assert.equal(put.status, 200);
+  const stoken2 = (await put.json()).token;
   const attach = (password) => call('/api/account/attach', { method: 'POST', body: { email: 'test@example.ru', password, serverId: '9999999999999999' } });
   assert.equal((await attach('secret')).status, 401);
   assert.equal((await attach('secret2')).status, 200);
+
+  // Смена почты в админке: аккаунт с лицензиями переезжает на новую почту после кода из письма.
+  const put2 = await fetch(`${sbase}/api/admin/account`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stoken2}` },
+    body: JSON.stringify({ currentPassword: 'secret2', login: 'new@example.ru', newPassword: 'secret3' }) });
+  assert.equal(put2.status, 200);
+  const tk = (await put2.json()).token;
+  for (let i = 0; i < 60 && !lastCode('new@example.ru'); i++) await new Promise((r) => setTimeout(r, 50));
+  info = (await scall('/api/admin/license/confirm', { code: lastCode('new@example.ru') }, tk)).data;
+  assert.equal(info.account.ok, true, JSON.stringify(info.account));
+  assert.equal(info.maxDisplays, 8);
+  assert.equal(info.license.account, 'new@example.ru');
+  const all = (await call('/api/admin/customers', { token })).data;
+  assert.equal(all.filter((c) => c.email === 'new@example.ru').length, 1);
+  assert.ok(!all.some((c) => c.email === 'test@example.ru'), 'старая почта заменена, а не продублирована');
 });
 
 test('аккаунт клиента: подтверждение почты, пароль, перенос лицензий', async (t) => {
@@ -234,6 +249,20 @@ test('аккаунт клиента: подтверждение почты, па
   assert.equal((await pw('password1', 'password2')).status, 200);
   assert.equal((await attach({ email: 'ivan@example.ru', password: 'password1', serverId: srvB })).status, 401);
   assert.equal((await attach({ email: 'ivan@example.ru', password: 'password2', serverId: srvB })).status, 200);
+
+  // Смена почты на сервере: тот же аккаунт с ключами получает новую почту, нового клиента нет.
+  const before = (await call('/api/admin/customers', { token })).data.length;
+  r = await attach({ email: 'ivan.new@example.ru', password: 'password2', serverId: srvB });
+  assert.equal(r.status, 403);
+  assert.equal(r.data.email, 'ivan.new@example.ru');
+  assert.equal(mail.at(-1).email, 'ivan.new@example.ru');
+  r = await attach({ email: 'ivan.new@example.ru', password: 'password2', serverId: srvB, emailCode: lastCode('ivan.new@example.ru') });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.maxDisplays, 9);
+  assert.equal(r.data.account, 'ivan.new@example.ru');
+  assert.equal((await call('/api/admin/customers', { token })).data.length, before);
+  assert.equal((await call(`/api/admin/customers/${id}`, { token })).data.email, 'ivan.new@example.ru');
+  assert.equal((await attach({ email: 'ivan.new@example.ru', password: 'password2', serverId: srvA })).status, 200, 'новая почта работает и на других серверах');
 
   // Неизвестный e-mail — новый аккаунт после подтверждения.
   assert.equal((await attach({ email: 'new@example.ru', password: 'pass', serverId: '4444444444444444' })).status, 403);

@@ -167,6 +167,36 @@ test('сервер: лимит экранов при привязке и заг�
   await call(`/api/admin/displays/${list[0].id}`, { method: 'DELETE', token });
   assert.equal((await pair()).status, 200);
 
+  // Администраторы: лицензия на 2 аккаунта — главный и ещё один.
+  let admins = (await call('/api/admin/admins', { token })).data;
+  assert.deepEqual([admins.used, admins.max], [1, 2]);
+  assert.equal((await call('/api/admin/admins', { method: 'POST', token, body: { login: 'Admin', password: 'pass1' } })).status, 409);
+  admins = (await call('/api/admin/admins', { method: 'POST', token, body: { login: 'olga', password: 'pass1' } })).data;
+  assert.equal(admins.used, 2);
+  const over = await call('/api/admin/admins', { method: 'POST', token, body: { login: 'petr', password: 'pass1' } });
+  assert.equal(over.status, 402);
+  assert.match(over.data.error, /все заняты/);
+  assert.equal((await call('/api/admin/license', { token })).data.usedUsers, 2);
+
+  const olga = (await call('/api/admin/login', { method: 'POST', body: { login: 'OLGA', password: 'pass1' } })).data;
+  assert.equal(olga.owner, false);
+  assert.equal((await call('/api/admin/displays', { token: olga.token })).status, 200);
+  assert.equal((await call('/api/admin/admins', { token: olga.token })).status, 403);
+  assert.equal((await call('/api/admin/license/activate', { method: 'POST', token: olga.token, body: { code: 'x' } })).status, 403);
+  assert.deepEqual((await call('/api/admin/account', { token: olga.token })).data, { login: 'olga', owner: false });
+  // Свой пароль администратор меняет сам; главный не трогается.
+  const ch = await call('/api/admin/account', { method: 'PUT', token: olga.token, body: { currentPassword: 'pass1', login: 'olga', newPassword: 'pass2' } });
+  assert.equal(ch.status, 200);
+  assert.equal((await call('/api/admin/displays', { token: olga.token })).status, 401, 'старый сеанс закрыт');
+  assert.equal((await call('/api/admin/displays', { token: ch.data.token })).status, 200);
+  assert.equal((await call('/api/admin/displays', { token })).status, 200);
+  // Главный сбрасывает пароль и удаляет администратора.
+  await call(`/api/admin/admins/${admins.users[0].id}`, { method: 'PUT', token, body: { password: 'pass3' } });
+  assert.equal((await call('/api/admin/login', { method: 'POST', body: { login: 'olga', password: 'pass3' } })).status, 200);
+  await call(`/api/admin/admins/${admins.users[0].id}`, { method: 'DELETE', token });
+  assert.equal((await call('/api/admin/login', { method: 'POST', body: { login: 'olga', password: 'pass3' } })).status, 401);
+  assert.equal((await call('/api/admin/admins', { token })).data.used, 1);
+
   // Без портала активация кодом даёт понятную ошибку.
   const noPortal = await call('/api/admin/license/activate', { method: 'POST', token, body: { code: 'SSG-7KQ2-M9XA-4TPL-H8RD' } });
   assert.equal(noPortal.status, 400);

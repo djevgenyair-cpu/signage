@@ -100,7 +100,7 @@ export function openStore(file, signingKey) {
   // email_verified — почта подтверждена кодом из письма; verify_* — выданный код и пароль, который он подтвердит.
   for (const [col, type] of [['pass_hash', 'TEXT'], ['invite_token', 'TEXT'], ['invite_expires', 'TEXT'],
     ['email_verified', 'INTEGER NOT NULL DEFAULT 0'], ['verify_hash', 'TEXT'], ['verify_pass', 'TEXT'],
-    ['verify_expires', 'TEXT'], ['verify_sent', 'TEXT'], ['verify_tries', 'INTEGER NOT NULL DEFAULT 0']]) {
+    ['verify_expires', 'TEXT'], ['verify_sent', 'TEXT'], ['verify_tries', 'INTEGER NOT NULL DEFAULT 0'], ['pending_email', 'TEXT']]) {
     if (!custCols.includes(col)) db.exec(`ALTER TABLE customers ADD COLUMN ${col} ${type}`);
   }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS customers_email ON customers(email) WHERE email IS NOT NULL');
@@ -153,14 +153,14 @@ export function openStore(file, signingKey) {
    * письмо надо отправить (новый код не чаще раза в минуту). Код действует 30 минут и подтверждает
    * тот пароль, с которым его запросили.
    */
-  function issueCode(c, password) {
-    const recent = c.verify_sent && Date.now() - Date.parse(`${c.verify_sent}Z`) < CODE_RESEND_SEC * 1000 && c.verify_pass && verifyPassword(password, c.verify_pass);
-    if (recent) return { needCode: true, email: c.email };
+  function issueCode(c, password, to = c.email) {
+    const recent = (to === c.email || c.pending_email === to) && c.verify_sent && Date.now() - Date.parse(`${c.verify_sent}Z`) < CODE_RESEND_SEC * 1000 && c.verify_pass && verifyPassword(password, c.verify_pass);
+    if (recent) return { needCode: true, email: to };
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     db.prepare(`UPDATE customers SET verify_hash = ?, verify_pass = ?, verify_tries = 0, verify_sent = datetime('now'),
                 verify_expires = datetime('now', '+${CODE_TTL_MIN} minutes') WHERE id = ?`).run(codeHash(c.id, code), hashPassword(password), c.id);
-    log(`account:${c.email}`, 'code', 'отправлен код подтверждения почты');
-    return { needCode: true, email: c.email, sendCode: code };
+    log(`account:${c.email}`, 'code', to === c.email ? 'отправлен код подтверждения почты' : `отправлен код на новую почту ${to}`);
+    return { needCode: true, email: to, sendCode: code };
   }
 
   function confirmCode(c, code, password) {
@@ -175,6 +175,35 @@ export function openStore(file, signingKey) {
     }
   }
 
+
+  /** Аккаунт, за которым числится сервер: по последнему входу, иначе по его активным ключам. */
+  function serverOwner(serverId) {
+    return (
+      db.prepare('SELECT cu.* FROM servers s JOIN customers cu ON cu.id = s.customer_id WHERE s.server_id = ?').get(serverId) ??
+      db.prepare(`SELECT cu.* FROM codes c JOIN customers cu ON cu.id = c.customer_id
+                  WHERE c.server_id = ? AND c.status = 'active' GROUP BY cu.id ORDER BY count(*) DESC LIMIT 1`).get(serverId)
+    );
+  }
+
+  /**
+   * Смена почты: сервер входит с новым e-mail, которого на портале нет, а сам сервер числится за
+   * подтверждённым аккаунтом с тем же паролем. Тогда новая почта подтверждается кодом и меняется у этого
+   * аккаунта — ключи и серверы остаются его. Возвращает { needCode… }, аккаунт после смены или null.
+   */
+  function emailChange(email, password, serverId, emailCode) {
+    const o = serverOwner(serverId);
+    if (!o || !o.email_verified || !o.pass_hash || o.email === email || !verifyPassword(password, o.pass_hash)) return null;
+    if (!emailCode) {
+      db.prepare('UPDATE customers SET pending_email = ? WHERE id = ?').run(email, o.id);
+      return issueCode({ ...o, pending_email: email }, password, email);
+    }
+    if (o.pending_email !== email) throw new PortalError(400, 'Код устарел. Запросите новый');
+    confirmCode(o, emailCode, password);
+    db.prepare(`UPDATE customers SET email = ?, name = CASE WHEN name = email THEN ? ELSE name END, pending_email = NULL,
+                verify_hash = NULL, verify_pass = NULL, verify_expires = NULL, verify_sent = NULL, verify_tries = 0 WHERE id = ?`).run(email, email, o.id);
+    log(`account:${email}`, 'email', `почта сменена: ${o.email} → ${email}`);
+    return db.prepare('SELECT * FROM customers WHERE id = ?').get(o.id);
+  }
 
   return {
     db,
@@ -254,7 +283,9 @@ export function openStore(file, signingKey) {
       let created = false;
       if (c?.email_verified && c.pass_hash) {
         if (!verifyPassword(password, c.pass_hash)) throw new PortalError(401, 'Пароль не совпадает с паролем аккаунта лицензий для этого e-mail');
-      } else {
+      } else if (!c && (c = emailChange(email, password, serverId, emailCode))?.needCode) {
+        return c;
+      } else if (!c?.email_verified) {
         // Почта ещё не подтверждена: без кода из письма — выдаём код, с кодом — проверяем.
         if (!c) {
           const id = Number(db.prepare('INSERT INTO customers (name, email) VALUES (?, ?)').run(email, email).lastInsertRowid);

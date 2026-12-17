@@ -12,7 +12,8 @@ npm test
 
 Docker: `docker compose up -d` с [docker-compose.yml](docker-compose.yml) (образ `ghcr.io/djevgenyair-cpu/signage-portal`
 собирается в GitHub Actions из ветки main). Портал должен быть доступен из интернета по HTTPS (за обратным прокси).
-Пошагово для Synology: [docs/portal-synology.md](../docs/portal-synology.md).
+Пошагово для Synology: [docs/portal-synology.md](../docs/portal-synology.md). Обычный хостинг с Passenger
+(например, Джино) — через `app.js` и `portal.env`: [docs/portal-jino.md](../docs/portal-jino.md).
 
 ## Ключ подписи
 

@@ -155,7 +155,7 @@ docker run -d -p 8080:8080 -v signage-data:/data -e ADMIN_LOGIN=you@example.com 
 
 | Переменная | |
 |---|---|
-| `LICENSE_PORTAL_URL` | адрес портала лицензий для активации кодом |
+| `LICENSE_PORTAL_URL` | адрес портала лицензий, по умолчанию `https://gethelps.ru`; пустое значение отключает связь с порталом |
 | `LICENSE_PUBLIC_KEY` | дополнительный открытый ключ проверки лицензий (основные — в `server/src/license-keys.js`) |
 
 Ключи активации создаются на [портале лицензий](portal/README.md). Выпуск лицензии вручную, без портала: `node scripts/license-tool.mjs keygen <папка>` (один раз, закрытый ключ хранить

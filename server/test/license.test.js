@@ -114,7 +114,7 @@ test('сервер: лимит экранов при привязке и заг�
   const here = path.dirname(fileURLToPath(import.meta.url));
   const srv = spawn(process.execPath, [path.join(here, '..', 'src', 'index.js')], {
     env: { ...process.env, DATA_DIR: dir, PORT: String(port), HOST: '127.0.0.1', DISCOVERY: 'off',
-      ADMIN_LOGIN: 'admin', ADMIN_PASSWORD: 'secret', LICENSE_PUBLIC_KEY: PUB, LOG_LEVEL: 'warn' },
+      ADMIN_LOGIN: 'admin', ADMIN_PASSWORD: 'secret', LICENSE_PUBLIC_KEY: PUB, LICENSE_PORTAL_URL: '', LOG_LEVEL: 'warn' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   t.after(() => srv.kill());

@@ -2159,6 +2159,8 @@ async function viewSettings(view) {
     api('/account').catch(() => null),
     api('/license').catch(() => null),
   ]);
+  const isOwner = account?.owner !== false;
+  const admins = isOwner ? await api('/admins').catch(() => null) : null;
   const cur = themeSetting();
   const preview = (k) => k === 'system'
     ? `<div class="theme-preview tp-system"><div class="tp-light"><div class="tp-side"><i class="a"></i><i></i></div><div class="tp-main"><div class="tp-card"></div></div></div>
@@ -2166,7 +2168,8 @@ async function viewSettings(view) {
     : `<div class="theme-preview tp-${k}"><div class="tp-side"><i class="a"></i><i></i><i></i></div>
        <div class="tp-main"><i style="width:60%"></i><div class="tp-card"></div><div class="tp-card"></div></div></div>`;
   view.innerHTML = `
-    ${lic ? licenseCard(lic) : ''}
+    ${lic && isOwner ? licenseCard(lic) : ''}
+    ${admins ? adminsCard(admins) : ''}
     <section class="card">
       <h2>Оформление</h2>
       <div class="theme-options">
@@ -2183,15 +2186,16 @@ async function viewSettings(view) {
     <section class="card">
       <h2>Учётная запись</h2>
       <form id="account-form" class="account-form" autocomplete="off">
-        <label>E-mail (логин)<input name="login" value="${esc(account?.login ?? '')}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
+        <label>${isOwner ? 'E-mail (логин)' : 'Логин'}<input name="login" value="${esc(account?.login ?? '')}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
         <label>Новый пароль<input type="password" name="newPassword" autocomplete="new-password" placeholder="не менять" maxlength="128"></label>
         <label>Новый пароль ещё раз<input type="password" name="newPassword2" autocomplete="new-password" maxlength="128"></label>
         <label>Текущий пароль<input type="password" name="currentPassword" autocomplete="current-password" required></label>
         <div class="row"><button>Сохранить</button><p class="error" id="account-error" style="margin:0"></p></div>
       </form>
-      <p class="muted small" style="margin:12px 0 0">E-mail и пароль админки — это и аккаунт на портале лицензий: пароль там меняется вместе с этим.
+      <p class="muted small" style="margin:12px 0 0">${isOwner ? `Вы — главный администратор. E-mail и пароль админки — это и аккаунт на портале лицензий:
+      пароль там меняется вместе с этим.` : 'Лицензией и администраторами управляет главный администратор.'}
       После смены логина или пароля другие браузеры выйдут из админ-панели.
-      Забытый пароль сбрасывается на сервере: новый пароль в установщике или в файле настроек.</p>
+      ${isOwner ? 'Забытый пароль сбрасывается на сервере: новый пароль в установщике или в файле настроек.' : 'Забыли пароль — попросите главного администратора задать новый.'}</p>
     </section>
     <section class="card">
       <h2>Адрес сервера для плееров</h2>
@@ -2239,13 +2243,76 @@ async function viewSettings(view) {
       err.textContent = ex.message;
     }
   };
-  if (lic) bindLicenseCard(view);
+  if (lic && isOwner) bindLicenseCard(view);
+  if (admins) bindAdminsCard(view);
   view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = async () => {
     try {
       await navigator.clipboard.writeText(b.dataset.copy);
       toast(b.dataset.copyToast || 'Адрес скопирован');
     } catch {
       await askDialog({ title: 'Скопируйте адрес', input: { value: b.dataset.copy }, ok: 'Готово' });
+    }
+  }));
+}
+
+// ---------------- Администраторы ----------------
+function adminsCard(a) {
+  const full = a.used >= a.max;
+  return `
+    <section class="card" id="admins-card">
+      <h2>Администраторы</h2>
+      <p class="muted small">Занято ${a.used} из ${a.max} по лицензии. Администраторы работают с экранами, медиа,
+        плейлистами и расписанием; лицензией и списком администраторов управляете только вы.</p>
+      <ul class="addr-list">
+        <li><code>${esc(a.owner)}</code><span class="muted small" style="flex:1">главный администратор (вы)</span></li>
+        ${a.users.map((u) => `<li><code>${esc(u.login)}</code><span class="muted small" style="flex:1">добавлен ${esc(u.createdAt.slice(0, 10))}</span>
+          <button class="secondary" data-admin-pass="${u.id}" data-login="${esc(u.login)}">Новый пароль</button>
+          <button class="secondary" data-admin-del="${u.id}" data-login="${esc(u.login)}">Удалить</button></li>`).join('')}
+      </ul>
+      ${full ? `<p class="muted small">Чтобы добавить администратора, нужна лицензия на аккаунты: ключ с аккаунтами
+        вводится в карточке «Лицензия» выше.</p>` : `
+      <form id="admin-add" class="row" autocomplete="off">
+        <input name="login" placeholder="логин или e-mail" maxlength="64" autocapitalize="none" spellcheck="false" style="flex:1;min-width:180px" required>
+        <input name="password" type="password" placeholder="пароль" autocomplete="new-password" maxlength="128" style="flex:1;min-width:140px" required>
+        <button>Добавить</button>
+      </form>`}
+      <p class="error" id="admins-error"></p>
+    </section>`;
+}
+
+function bindAdminsCard(view) {
+  const err = $('#admins-error', view);
+  const add = $('#admin-add', view);
+  if (add) add.onsubmit = async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    try {
+      await api('/admins', { method: 'POST', body: { login: add.login.value, password: add.password.value } });
+      toast(`Администратор ${add.login.value} добавлен`);
+      route();
+    } catch (ex) {
+      err.textContent = ex.message;
+    }
+  };
+  view.querySelectorAll('[data-admin-pass]').forEach((b) => (b.onclick = async () => {
+    const password = await askDialog({ title: `Новый пароль для ${b.dataset.login}`, text: 'Его сеансы в других браузерах закроются.', ok: 'Сохранить',
+      input: { type: 'password', placeholder: 'новый пароль' } });
+    if (!password) return;
+    try {
+      await api(`/admins/${b.dataset.adminPass}`, { method: 'PUT', body: { password } });
+      toast('Пароль изменён');
+    } catch (ex) {
+      err.textContent = ex.message;
+    }
+  }));
+  view.querySelectorAll('[data-admin-del]').forEach((b) => (b.onclick = async () => {
+    const ok = await askDialog({ title: `Удалить администратора ${b.dataset.login}?`, text: 'Он сразу потеряет доступ к админ-панели.', ok: 'Удалить', danger: true });
+    if (!ok) return;
+    try {
+      await api(`/admins/${b.dataset.adminDel}`, { method: 'DELETE' });
+      route();
+    } catch (ex) {
+      err.textContent = ex.message;
     }
   }));
 }
@@ -2260,7 +2327,7 @@ function licenseCard(lic) {
       <div class="license-stats">
         <div><span class="muted small">Экраны</span><b>${lic.usedDisplays} из ${lic.maxDisplays}</b>
           <span class="muted small">свободно: ${Math.max(0, lic.maxDisplays - lic.usedDisplays)}</span></div>
-        <div><span class="muted small">Аккаунты</span><b>${lic.usedUsers} из ${lic.maxUsers}</b></div>
+        <div><span class="muted small">Администраторы</span><b>${lic.usedUsers} из ${lic.maxUsers}</b></div>
       </div>
       ${over ? `<p class="warn-text">Экранов подключено больше, чем лицензий. Они продолжают работать, но новый экран
         добавить нельзя, пока не добавите лицензии или не удалите лишние экраны.</p>` : ''}

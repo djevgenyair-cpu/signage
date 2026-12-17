@@ -42,23 +42,29 @@ export default async function adminRoutes(app, { ctx }) {
   app.post('/login', async (req, reply) => {
     const r = auth.tryLogin(req.body?.login ?? '', req.body?.password ?? '', req.ip);
     if (r.error) return reply.code(r.status).send({ error: r.error });
-    syncAccount(auth.login, req.body?.password ?? '', req.log);
-    return { token: r.token, login: auth.login };
+    if (r.admin.owner) syncAccount(auth.login, req.body?.password ?? '', req.log);
+    return { token: r.token, login: r.admin.login, owner: r.admin.owner };
   });
 
   app.addHook('onRequest', async (req, reply) => {
     if (req.routeOptions.url === '/api/admin/login') return;
-    if (!auth.isAdmin(bearer(req))) return reply.code(401).send({ error: 'Требуется вход' });
+    req.admin = auth.adminFor(bearer(req));
+    if (!req.admin) return reply.code(401).send({ error: 'Требуется вход' });
+    // Лицензия и администраторы — только у главного администратора.
+    const url = req.routeOptions.url || '';
+    if (!req.admin.owner && (url.startsWith('/api/admin/license/') || url.startsWith('/api/admin/admins'))) {
+      return reply.code(403).send({ error: 'Это может только главный администратор' });
+    }
   });
 
   // ---------- Учётная запись администратора ----------
-  app.get('/account', async () => ({ login: auth.login }));
+  app.get('/account', async (req) => ({ login: req.admin.login, owner: req.admin.owner }));
 
   // { currentPassword, login, newPassword? } — смена логина и/или пароля. Возвращает новый токен:
   // остальные сеансы (другие браузеры) после смены выходят.
   app.put('/account', async (req) => {
     const body = req.body || {};
-    if (!auth.checkPassword(body.currentPassword ?? '')) throw bad('Неверный текущий пароль');
+    if (!auth.checkPassword(body.currentPassword ?? '', req.admin.id)) throw bad('Неверный текущий пароль');
     const login = String(body.login ?? '').trim();
     const lErr = loginError(login);
     if (lErr) throw bad(lErr);
@@ -67,6 +73,17 @@ export default async function adminRoutes(app, { ctx }) {
       const pErr = passwordError(newPassword);
       if (pErr) throw bad(pErr);
     }
+    if (!req.admin.owner) {
+      let token;
+      try {
+        token = auth.updateUser(req.admin.id, { login, password: newPassword });
+      } catch (e) {
+        throw bad(e.message);
+      }
+      req.log.info(`Администратор «${req.admin.login}» изменил свою учётную запись (логин «${login}»)`);
+      return { token, login };
+    }
+    if (auth.listUsers().some((u) => u.login.toLowerCase() === login.toLowerCase())) throw bad('Этот логин уже занят другим администратором');
     // Пароль аккаунта лицензий меняется вместе с паролем админки (если e-mail тот же).
     if (newPassword && isEmail(login) && login.toLowerCase() === auth.login.toLowerCase() && license.portalUrl) {
       try {
@@ -81,6 +98,55 @@ export default async function adminRoutes(app, { ctx }) {
     return { token, login };
   });
 
+  // ---------- Администраторы (главный управляет остальными; число — по лицензии) ----------
+  const adminsInfo = () => ({
+    owner: auth.login,
+    users: auth.listUsers(),
+    used: 1 + auth.userCount,
+    max: license.maxUsers,
+  });
+  app.get('/admins', async () => adminsInfo());
+
+  // { login, password } — новый администратор. Сверх лицензии — 402.
+  app.post('/admins', async (req) => {
+    const login = String(req.body?.login ?? '').trim();
+    const password = String(req.body?.password ?? '');
+    const err = loginError(login) || passwordError(password);
+    if (err) throw bad(err);
+    if (1 + auth.userCount >= license.maxUsers) {
+      throw new HttpError(402, `Лицензий на аккаунты: ${license.maxUsers}, все заняты. Добавьте лицензии или удалите администратора`);
+    }
+    try {
+      auth.addUser(login, password);
+    } catch (e) {
+      throw new HttpError(409, e.message);
+    }
+    req.log.info(`Добавлен администратор «${login}»`);
+    return adminsInfo();
+  });
+
+  // { login?, password? } — смена логина или сброс пароля администратора: его сеансы выходят.
+  app.put('/admins/:id', async (req) => {
+    const id = Number(req.params.id);
+    const login = req.body?.login ? String(req.body.login).trim() : '';
+    const password = req.body?.password ? String(req.body.password) : '';
+    const err = (login && loginError(login)) || (password && passwordError(password));
+    if (err) throw bad(err);
+    if (!auth.listUsers().some((u) => u.id === id)) throw notFound();
+    try {
+      auth.updateUser(id, { login, password });
+    } catch (e) {
+      throw new HttpError(409, e.message);
+    }
+    return adminsInfo();
+  });
+
+  app.delete('/admins/:id', async (req) => {
+    if (!auth.removeUser(Number(req.params.id))) throw notFound();
+    req.log.info(`Удалён администратор #${req.params.id}`);
+    return adminsInfo();
+  });
+
   // ---------- Лицензия ----------
   const licenseInfo = () => {
     const l = license.license;
@@ -89,7 +155,7 @@ export default async function adminRoutes(app, { ctx }) {
       maxDisplays: license.maxDisplays,
       maxUsers: license.maxUsers,
       usedDisplays: pairedCount(),
-      usedUsers: 1,
+      usedUsers: 1 + auth.userCount,
       license: l && { licenseId: l.licenseId, customer: l.customer, account: l.account, codes: l.codes, issuedAt: l.issuedAt },
       problem: license.problem,
       portalUrl: license.portalUrl || null,

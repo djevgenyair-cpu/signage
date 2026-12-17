@@ -89,12 +89,34 @@ export function createAuth(dataDir, db, log = console) {
   }
   account = load();
 
+  // Дополнительные администраторы (их число ограничено лицензией). Главный — admin_account выше:
+  // его почта и пароль заданы при установке, он же — аккаунт лицензий.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS admin_users (
+      id         INTEGER PRIMARY KEY,
+      login      TEXT NOT NULL,
+      login_norm TEXT NOT NULL UNIQUE,
+      pass_hash  TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`);
+  const loadUsers = () => db.prepare('SELECT id, login, login_norm AS loginNorm, pass_hash AS passHash, created_at AS createdAt FROM admin_users ORDER BY id').all();
+
   // Постоянный идентификатор сервера: по нему плеер узнаёт свой сервер при смене IP-адреса.
   const serverId = crypto.createHmac('sha256', secret).update('server-id').digest('hex').slice(0, 16);
 
-  // Токен зависит от логина и пароля: их смена разлогинивает все остальные сеансы.
+  // Токен зависит от логина и пароля: их смена разлогинивает все остальные сеансы этой учётной записи.
   const tokenFor = (a) => crypto.createHmac('sha256', secret).update(`admin:${a.login}:${a.passHash}`).digest('hex');
+  const userTokenFor = (u) => crypto.createHmac('sha256', secret).update(`user:${u.id}:${u.login}:${u.passHash}`).digest('hex');
   let adminToken = tokenFor(account);
+  let users = [];
+  let userTokens = new Map(); // токен → администратор
+  const reloadUsers = () => {
+    users = loadUsers();
+    userTokens = new Map(users.map((u) => [userTokenFor(u), u]));
+  };
+  reloadUsers();
+  const owner = () => ({ owner: true, id: 0, login: account.login });
+  const pub = (u) => ({ owner: false, id: u.id, login: u.login });
 
   // Защита от перебора: после 5 неудачных попыток с одного адреса — пауза 1 минута.
   const failures = new Map();
@@ -126,28 +148,79 @@ export function createAuth(dataDir, db, log = console) {
     get login() {
       return account.login;
     },
-    /** { token } при успехе, { error, status } при ошибке. */
+    /** { token, admin } при успехе, { error, status } при ошибке. */
     tryLogin(login, password, ip) {
       const wait = blockedFor(ip);
       if (wait) return { status: 429, error: `Слишком много попыток. Повторите через ${wait} с` };
-      const passOk = verifyPassword(password ?? '', account.passHash); // проверяем всегда — одинаковое время ответа
-      if (passOk && normLogin(login) === normLogin(account.login)) {
+      const l = normLogin(login);
+      const user = users.find((u) => u.loginNorm === l);
+      // Пароль проверяем всегда — одинаковое время ответа.
+      const passOk = verifyPassword(password ?? '', user ? user.passHash : account.passHash);
+      if (passOk && user) {
         failures.delete(ip);
-        return { token: adminToken };
+        return { token: userTokenFor(user), admin: pub(user) };
+      }
+      if (passOk && l === normLogin(account.login)) {
+        failures.delete(ip);
+        return { token: adminToken, admin: owner() };
       }
       fail(ip);
       return { status: 401, error: 'Неверный логин или пароль' };
     },
-    checkPassword: (password) => verifyPassword(password ?? '', account.passHash),
-    /** Меняет логин и (если задан) пароль. Возвращает новый токен. */
+    /** Пароль главного администратора или (с id) дополнительного. */
+    checkPassword(password, id = 0) {
+      if (!id) return verifyPassword(password ?? '', account.passHash);
+      const u = users.find((x) => x.id === id);
+      return !!u && verifyPassword(password ?? '', u.passHash);
+    },
+    /** Меняет логин и (если задан) пароль главного администратора. Возвращает новый токен. */
     setAccount(login, newPassword) {
       const l = String(login).trim();
+      if (users.some((u) => u.loginNorm === normLogin(l))) throw new Error('Этот логин уже занят другим администратором');
       save(l, newPassword ? hashPassword(newPassword) : account.passHash, account.envFp);
       account = load();
       adminToken = tokenFor(account);
       return adminToken;
     },
-    isAdmin: (t) => !!t && eq(t, adminToken),
+    /** Администратор по токену: { owner, id, login } или null. */
+    adminFor(t) {
+      if (!t) return null;
+      if (eq(t, adminToken)) return owner();
+      const u = userTokens.get(String(t));
+      return u ? pub(u) : null;
+    },
+    isAdmin(t) {
+      return !!this.adminFor(t);
+    },
+    /** Дополнительные администраторы (без хешей). */
+    listUsers: () => users.map((u) => ({ id: u.id, login: u.login, createdAt: u.createdAt })),
+    get userCount() {
+      return users.length;
+    },
+    addUser(login, password) {
+      const l = String(login).trim();
+      const n = normLogin(l);
+      if (n === normLogin(account.login) || users.some((u) => u.loginNorm === n)) throw new Error('Такой логин уже есть');
+      const id = Number(db.prepare('INSERT INTO admin_users (login, login_norm, pass_hash) VALUES (?, ?, ?)').run(l, n, hashPassword(password)).lastInsertRowid);
+      reloadUsers();
+      return pub(users.find((u) => u.id === id));
+    },
+    /** Смена логина и/или пароля дополнительного администратора. Возвращает его новый токен. */
+    updateUser(id, { login, password } = {}) {
+      const u = users.find((x) => x.id === id);
+      if (!u) throw new Error('Администратор не найден');
+      const l = login ? String(login).trim() : u.login;
+      const n = normLogin(l);
+      if (n === normLogin(account.login) || users.some((x) => x.id !== id && x.loginNorm === n)) throw new Error('Такой логин уже есть');
+      db.prepare('UPDATE admin_users SET login = ?, login_norm = ?, pass_hash = ? WHERE id = ?').run(l, n, password ? hashPassword(password) : u.passHash, id);
+      reloadUsers();
+      return userTokenFor(users.find((x) => x.id === id));
+    },
+    removeUser(id) {
+      const r = db.prepare('DELETE FROM admin_users WHERE id = ?').run(id);
+      reloadUsers();
+      return r.changes > 0;
+    },
     newDeviceToken: () => crypto.randomBytes(24).toString('hex'),
   };
 }

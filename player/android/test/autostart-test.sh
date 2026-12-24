@@ -16,7 +16,7 @@ key() { adb shell input keyevent "$1"; sleep 2; }
 open_player() { adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 6; on_top || fail "плеер не открылся"; }
 wait_top() { for _ in $(seq "$1"); do on_top && return 0; sleep 1; done; return 1; }
 wait_boot() {
-  adb wait-for-device
+  timeout 300 adb wait-for-device || { echo "эмулятор недоступен"; tail -30 emulator.log; exit 1; }
   for _ in $(seq 300); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return 0; sleep 1; done
   echo "эмулятор не загрузился"; exit 1
 }

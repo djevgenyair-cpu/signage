@@ -336,8 +336,16 @@ jobs:
   android-autostart-test:
     # Без режима киоска: запуск после перезагрузки, возврат после «Домой» и сбоя, выход через меню.
     needs: android
+    strategy:
+      fail-fast: false
+      matrix:
+        # Образов ТВ с Android 14 для x86_64 нет, поэтому там обычный: правила запуска из фона те же.
+        image: ['android-36;google-tv;x86_64', 'android-34;google_apis;x86_64']
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
+    env:
+      # Иначе avdmanager и emulator ищут виртуальное устройство в разных папках.
+      ANDROID_AVD_HOME: ${{ github.workspace }}/avd
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -349,24 +357,22 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
-          "$SDK/sdkmanager" --list > images.txt 2>/dev/null || true
-          grep -oE 'system-images;android-[0-9.]+;(google|android)-tv;[a-z0-9_-]+' images.txt | sort -u
-          IMAGE=
-          for i in 'android-34;google-tv;x86_64' 'android-34;android-tv;x86_64' 'android-34;google_apis;x86_64'; do
-            if grep -qF "system-images;$i" images.txt; then IMAGE="system-images;$i"; break; fi
-          done
-          echo "образ: $IMAGE"
+          IMAGE="system-images;${{ matrix.image }}"
+          mkdir -p "$ANDROID_AVD_HOME"
           (yes || true) | "$SDK/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
           echo no | "$SDK/avdmanager" create avd -n tv -k "$IMAGE" -d tv_1080p
           nohup "$ANDROID_HOME/emulator/emulator" -avd tv -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
+          sleep 15
+          cat emulator.log
+          kill -0 $! || { echo "::error::эмулятор не запустился"; exit 1; }
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Autostart test
         run: player/android/test/autostart-test.sh apk/*.apk
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-autostart-test
+          name: android-autostart-test-${{ strategy.job-index }}
           path: |
             shots/
             emulator.log

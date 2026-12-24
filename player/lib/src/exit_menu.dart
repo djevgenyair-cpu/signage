@@ -108,7 +108,8 @@ class AutoStartDialog extends StatelessWidget {
         content: const Text(
           'Чтобы плеер сам открывался после включения приставки, разрешите ему '
           'показ «Поверх других приложений». На следующем экране включите переключатель '
-          'у Signage Player и вернитесь кнопкой «Назад».',
+          'у Signage Player и вернитесь кнопкой «Назад». Потом один раз перезагрузите приставку '
+          'через её настройки, не выключая из розетки, чтобы разрешение сохранилось.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Не сейчас')),

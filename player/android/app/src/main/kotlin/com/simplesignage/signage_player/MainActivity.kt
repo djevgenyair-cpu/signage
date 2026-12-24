@@ -58,5 +58,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         Kiosk.enterIfEnabled(this)
+        // Плеер мог стать владельцем устройства уже во время работы — тогда служба не нужна.
+        if (Kiosk.isOwner(this)) ReturnService.update(this)
     }
 }

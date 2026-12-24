@@ -32,6 +32,7 @@ log "1. Без разрешения: плеер сам предлагает ег
 open_player; shot 1-ask
 key KEYCODE_DPAD_CENTER; sleep 3; shot 2-permission-screen
 log "экран разрешения: $(top)"
+if on_top; then fail "экран разрешения не открылся"; fi
 adb shell am force-stop $PKG
 open_player
 
@@ -56,10 +57,9 @@ for _ in $(seq 45); do NEW=$(adb shell pidof $PKG || true); [ -n "$NEW" ] && [ "
 [ -n "$NEW" ] && [ "$NEW" != "$OLD" ] && on_top || fail "плеер не вернулся после сбоя"
 
 log "5. После перезагрузки открывается"
-perm
-adb root > /dev/null 2>&1 || true; sleep 3; adb wait-for-device
-adb shell "ls -l /data/system/appops*; date; grep -A6 signage /data/system/appops.xml" || true
-reboot
+# Штатная перезагрузка, как из меню приставки: Android 14 записывает выданное разрешение на диск
+# не сразу, и резкая (adb reboot, выдернутое питание) его теряет.
+adb shell svc power reboot; sleep 15; wait_boot
 perm
 wait_top 90 || fail "плеер не открылся после перезагрузки"
 sleep 45
@@ -77,9 +77,6 @@ if on_top; then fail "плеер не закрылся"; fi
 if wait_top 45; then fail "плеер вернулся после намеренного выхода"; fi
 
 log "8. После выхода и перезагрузки снова открывается"
-perm
-adb root > /dev/null 2>&1 || true; sleep 3; adb wait-for-device
-adb shell "ls -l /data/system/appops*; date; grep -A6 signage /data/system/appops.xml" || true
 reboot
 perm
 wait_top 90 || fail "плеер не открылся после выхода и перезагрузки"

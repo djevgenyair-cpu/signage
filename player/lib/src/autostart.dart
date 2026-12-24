@@ -20,7 +20,8 @@ class AutoStartStatus {
 
 class AutoStart {
   static const _channel = MethodChannel('signage/autostart');
-  static const adbCommand = 'adb shell appops set com.simplesignage.signage_player SYSTEM_ALERT_WINDOW allow';
+  static const adbCommand = 'adb shell appops set com.simplesignage.signage_player SYSTEM_ALERT_WINDOW allow\n'
+      'adb shell appops write-settings';
 
   static bool get supported => Platform.isAndroid;
 
@@ -104,7 +105,8 @@ class _AutoStartSectionState extends State<AutoStartSection> with WidgetsBinding
     final text = !s.enabled
         ? 'Автозапуск выключен'
         : s.permission
-            ? 'Автозапуск включён: плеер открывается после включения приставки и возвращается на экран сам'
+            ? 'Автозапуск включён: плеер открывается после включения приставки и возвращается на экран сам. '
+                'Если разрешение выдано только что, один раз перезагрузите приставку через её настройки'
             : 'Автозапуск не работает: нужно разрешение «Поверх других приложений»';
     return Padding(
       padding: const EdgeInsets.only(bottom: 24),

@@ -277,7 +277,11 @@ adb shell am start -n com.simplesignage.signage_player/.MainActivity
 
 ```bash
 adb shell appops set com.simplesignage.signage_player SYSTEM_ALERT_WINDOW allow
+adb shell appops write-settings
 ```
+
+После выдачи на самой приставке один раз перезагрузите её через настройки, не выдёргивая питание:
+Android 14 записывает разрешение на диск не сразу и при резком отключении его теряет.
 
 Кнопка «Назад» открывает меню: «Продолжить показ», «Настройки плеера», «Выйти из плеера».
 После «Выйти из плеера» он не возвращается, пока его не откроют или не перезагрузят приставку.

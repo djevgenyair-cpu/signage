@@ -8,6 +8,17 @@
     <!-- Нужно Android 10+, чтобы открывать плеер из фона без режима киоска (AutoStart). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Без этого на Android 11+ не видно, есть ли на приставке системный экран разрешения. -->
+    <queries>
+        <intent>
+            <action android:name="android.settings.action.MANAGE_OVERLAY_PERMISSION" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.action.MANAGE_OVERLAY_PERMISSION" />
+            <data android:scheme="package" />
+        </intent>
+    </queries>
+
     <!-- Приложение работает и на ТВ-приставках без сенсорного экрана. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

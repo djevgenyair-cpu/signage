@@ -11,5 +11,6 @@ import android.content.Intent
 class SignageAdminReceiver : DeviceAdminReceiver() {
     override fun onEnabled(context: Context, intent: Intent) {
         Kiosk.configure(context)
+        ReturnService.update(context)
     }
 }

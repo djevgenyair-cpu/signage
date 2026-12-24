@@ -35,7 +35,7 @@ jobs:
           flutter config --no-analytics
           flutter --version
       - run: flutter pub get
-      - run: flutter test test/schedule_test.dart test/discovery_test.dart
+      - run: flutter test test/schedule_test.dart test/discovery_test.dart test/exit_menu_test.dart
       - run: flutter build windows --release
       - name: Watchdog test (restart after kill, stop)
         shell: pwsh
@@ -332,3 +332,41 @@ jobs:
         with:
           name: signage-player-android
           path: player/dist/*.apk
+
+  android-autostart-test:
+    # Без режима киоска: запуск после перезагрузки, возврат после «Домой» и сбоя, выход через меню.
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: signage-player-android
+          path: apk
+      - name: Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$SDK/sdkmanager" --list > images.txt 2>/dev/null || true
+          grep -oE 'system-images;android-[0-9.]+;(google|android)-tv;[a-z0-9_-]+' images.txt | sort -u
+          IMAGE=
+          for i in 'android-34;google-tv;x86_64' 'android-34;android-tv;x86_64' 'android-34;google_apis;x86_64'; do
+            if grep -qF "system-images;$i" images.txt; then IMAGE="system-images;$i"; break; fi
+          done
+          echo "образ: $IMAGE"
+          (yes || true) | "$SDK/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
+          echo no | "$SDK/avdmanager" create avd -n tv -k "$IMAGE" -d tv_1080p
+          nohup "$ANDROID_HOME/emulator/emulator" -avd tv -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Autostart test
+        run: player/android/test/autostart-test.sh apk/*.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-autostart-test
+          path: |
+            shots/
+            emulator.log

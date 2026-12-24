@@ -9,6 +9,7 @@ import { tx } from '../db.js';
 import { nowIso, removeExpired } from '../expiry.js';
 import { PORTAL_CODE_LENGTH, normalizePublicUrl } from '../pairing.js';
 
+const FORM_OVERHEAD = 4096;
 const TIME_RE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
 
 class HttpError extends Error {
@@ -26,7 +27,7 @@ const norm = (s) => String(s ?? '').trim().toLocaleLowerCase('ru');
 const nameTaken = (rows, name, exceptId = null) => rows.some((r) => r.id !== exceptId && norm(r.name) === norm(name));
 
 export default async function adminRoutes(app, { ctx }) {
-  const { db, auth, license, pairing, mediaDir } = ctx;
+  const { db, auth, license, pairing, storage, mediaDir } = ctx;
   const pairedCount = () => db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n;
   const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s ?? '').trim());
 
@@ -156,6 +157,8 @@ export default async function adminRoutes(app, { ctx }) {
       serverId: auth.serverId,
       maxDisplays: license.maxDisplays,
       maxUsers: license.maxUsers,
+      cloud: license.cloud,
+      maxStorageGb: license.cloud ? license.maxStorageGb : null,
       usedDisplays: pairedCount(),
       usedUsers: 1 + auth.userCount,
       license: l && { licenseId: l.licenseId, customer: l.customer, account: l.account, codes: l.codes, issuedAt: l.issuedAt },
@@ -263,6 +266,16 @@ export default async function adminRoutes(app, { ctx }) {
     };
   });
 
+  // ---------- Место для файлов ----------
+  app.get('/storage', async () => storage.info());
+  app.get('/storage/candidates', async () => storage.candidates());
+  /** Ответ 413 с нехваткой в байтах: админка предложит выбрать файлы для удаления. */
+  const storageError = (shortage) => {
+    const e = new HttpError(413, 'Не хватает места для файла. Удалите ненужные файлы или добавьте место ключом');
+    e.shortage = shortage;
+    return e;
+  };
+
   // ---------- Медиа ----------
   app.get('/media', async () => {
     removeExpired(db);
@@ -307,7 +320,16 @@ export default async function adminRoutes(app, { ctx }) {
     return { ok: true, removedFromPlaylists: removed };
   });
 
-  app.post('/media', async (req) => {
+  app.post('/media', async (req, reply) => {
+    try {
+      return await receiveMedia(req);
+    } catch (e) {
+      if (e.shortage) return reply.code(e.statusCode).send({ error: e.message, shortage: e.shortage });
+      throw e;
+    }
+  });
+
+  async function receiveMedia(req) {
     const file = await req.file();
     if (!file) throw bad('Нет файла');
     const type = file.mimetype.startsWith('image/') ? 'image' : file.mimetype.startsWith('video/') ? 'video' : null;
@@ -338,6 +360,11 @@ export default async function adminRoutes(app, { ctx }) {
     if (nameTaken(db.prepare('SELECT id, name FROM media').all(), name)) {
       fail(new HttpError(409, `Файл «${name}» уже есть в библиотеке`));
     }
+    // Размер запроса чуть больше файла (заголовки формы): явный перебор отклоняем сразу, точный размер сверяем после приёма.
+    const expected = Math.max(0, (Number(req.headers['content-length']) || 0) - FORM_OVERHEAD);
+    const early = storage.shortage(expected);
+    if (early) fail(storageError(early));
+    const release = storage.reserve(expected);
     const ext = path.extname(file.filename).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 10);
     const filename = crypto.randomUUID() + ext;
     const dest = path.join(mediaDir, filename);
@@ -353,7 +380,11 @@ export default async function adminRoutes(app, { ctx }) {
     try {
       await pipeline(file.file, meter, fs.createWriteStream(dest));
       if (file.file.truncated) throw new HttpError(413, 'Файл слишком большой');
+      release();
+      const short = storage.shortage(size);
+      if (short) throw storageError(short);
     } catch (e) {
+      release();
       fs.rmSync(dest, { force: true });
       throw e;
     }
@@ -361,7 +392,7 @@ export default async function adminRoutes(app, { ctx }) {
       .prepare('INSERT INTO media (name, type, filename, mime, size, sha256, folder_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(name, type, filename, file.mimetype, size, hash.digest('hex'), folderId);
     return { id: Number(r.lastInsertRowid) };
-  });
+  }
 
   app.get('/media/:id/file', async (req, reply) => {
     const m = db.prepare('SELECT filename FROM media WHERE id = ?').get(id(req));

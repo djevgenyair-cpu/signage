@@ -63,7 +63,7 @@ test('createLicense: бесплатный режим, файл, активаци
 
   await lic.activate('ssg 7kq2 m9xa 4tpl h8rd');
   assert.equal(sent.url, 'https://portal.example/api/activate');
-  assert.deepEqual(sent.body, { code: 'SSG-7KQ2-M9XA-4TPL-H8RD', serverId: 'srv1' });
+  assert.deepEqual(sent.body, { code: 'SSG-7KQ2-M9XA-4TPL-H8RD', serverId: 'srv1', cloud: false });
   assert.equal(lic.maxDisplays, 11);
   assert.equal(lic.maxUsers, 3);
 
@@ -81,7 +81,7 @@ test('createLicense: бесплатный режим, файл, активаци
   portalDisplays = 21;
   const r = await lic.login('ivan@example.ru', 'pw', { fromServer: 'old' });
   assert.equal(sent.url, 'https://portal.example/api/account/attach');
-  assert.deepEqual(sent.body, { email: 'ivan@example.ru', password: 'pw', serverId: 'srv1', fromServer: 'old' });
+  assert.deepEqual(sent.body, { email: 'ivan@example.ru', password: 'pw', serverId: 'srv1', cloud: false, fromServer: 'old' });
   assert.deepEqual(r.servers, []);
   assert.equal(lic.maxDisplays, 21);
 
@@ -89,7 +89,7 @@ test('createLicense: бесплатный режим, файл, активаци
   portalDisplays = 11;
   assert.equal(await lic.refresh(), true);
   assert.equal(sent.url, 'https://portal.example/api/license');
-  assert.deepEqual(sent.body, { serverId: 'srv1' });
+  assert.deepEqual(sent.body, { serverId: 'srv1', cloud: false });
   assert.equal(lic.maxDisplays, 11);
 
   // После перезапуска лицензия читается из файла.

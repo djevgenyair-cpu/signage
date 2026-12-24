@@ -5,7 +5,7 @@
 //       создаёт license-private.pem (держать в секрете!) и печатает открытый ключ
 //       для server/src/license-keys.js
 //   node scripts/license-tool.mjs issue --key <license-private.pem> --server <номер сервера>
-//       --displays 10 [--users 3] [--customer "ООО Ромашка"] [--id L-0001] [--out файл.lic]
+//       --displays 10 [--users 3] [--storage 5 (место на облачном сервере, ГБ)] [--customer "ООО Ромашка"] [--id L-0001] [--out файл.lic]
 //       печатает (или записывает) файл лицензии для загрузки в админку
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -37,6 +37,7 @@ if (cmd === 'keygen') {
     serverId: opts.server,
     maxDisplays: Number(opts.displays),
     maxUsers: Number(opts.users || 1),
+    ...(opts.storage && { maxStorageGb: Number(opts.storage) }),
     codes: [],
     issuedAt: new Date().toISOString(),
   };

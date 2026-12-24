@@ -11,8 +11,9 @@ import { DEFAULT_LICENSE_PORTAL_URL, TRUSTED_LICENSE_KEYS } from './license-keys
  *
  *   { "license": "<base64url JSON>", "sig": "<base64url подпись Ed25519>" }
  *
- * JSON внутри: { licenseId, customer, account, serverId, maxDisplays, maxUsers, codes, issuedAt }
- * (account — e-mail аккаунта клиента на портале).
+ * JSON внутри: { licenseId, customer, account, serverId, maxDisplays, maxUsers, maxStorageGb, storageUntil, codes, issuedAt }
+ * (account — e-mail аккаунта клиента на портале, maxStorageGb — место на облачном
+ * сервере, storageUntil — до какого дня оплачен его тариф: см. storage.js).
  * Подпись проверяется открытыми ключами из license-keys.js (и LICENSE_PUBLIC_KEY, если задан).
  * Файл действует только на сервере с тем же serverId. Лицензия бессрочная: срока у неё нет.
  *
@@ -22,6 +23,8 @@ import { DEFAULT_LICENSE_PORTAL_URL, TRUSTED_LICENSE_KEYS } from './license-keys
 
 export const FREE_DISPLAYS = 1;
 export const FREE_USERS = 1;
+/** Место на облачном сервере без оплаченного тарифа, ГБ. */
+export const FREE_STORAGE_GB = 1;
 
 const b64u = (s) => Buffer.from(s, 'base64url');
 
@@ -80,6 +83,8 @@ export function verifyLicense(text, serverId, keys = publicKeys()) {
       serverId: lic.serverId,
       maxDisplays: n(lic.maxDisplays),
       maxUsers: n(lic.maxUsers),
+      maxStorageGb: n(lic.maxStorageGb),
+      storageUntil: lic.storageUntil ? String(lic.storageUntil) : null,
       codes: Array.isArray(lic.codes) ? lic.codes.map(String) : [],
       issuedAt: String(lic.issuedAt ?? ''),
     },
@@ -90,7 +95,7 @@ export function verifyLicense(text, serverId, keys = publicKeys()) {
  * Лицензия этого сервера: чтение файла, лимиты, активация кодом.
  * fetchImpl подменяется в тестах.
  */
-export function createLicense({ dataDir, serverId, log = console, fetchImpl = globalThis.fetch, keys }) {
+export function createLicense({ dataDir, serverId, cloud = false, log = console, fetchImpl = globalThis.fetch, keys }) {
   const file = path.join(dataDir, 'license.lic');
   const portalUrl = () => String(process.env.LICENSE_PORTAL_URL ?? DEFAULT_LICENSE_PORTAL_URL).replace(/\/+$/, '');
   let current = null; // проверенная лицензия или null
@@ -168,6 +173,14 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
     get maxUsers() {
       return Math.max(FREE_USERS, current?.maxUsers ?? 0);
     },
+    /** Облачный сервер (TVIZION_CLOUD=on). Портал узнаёт об этом из запросов: ключи на место действуют только в облаке. */
+    cloud,
+    get maxStorageGb() {
+      return Math.max(FREE_STORAGE_GB, current?.maxStorageGb ?? 0);
+    },
+    get storageUntil() {
+      return current?.storageUntil ?? null;
+    },
     get license() {
       return current;
     },
@@ -188,7 +201,7 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
       const code = normalizeCode(input);
       if (!code) throw new Error('Код должен быть вида TVZ-XXXX-XXXX-XXXX-XXXX');
       if (!portalUrl()) throw new Error('Адрес портала лицензий не задан (LICENSE_PORTAL_URL). Активируйте код без интернета');
-      const data = await post('/api/activate', { code, serverId, ...(transfer ? { transfer: true } : {}) });
+      const data = await post('/api/activate', { code, serverId, cloud, ...(transfer ? { transfer: true } : {}) });
       return install(data.licenseFile);
     },
 
@@ -204,7 +217,7 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
       const at = new Date().toISOString();
       try {
         const data = await post('/api/account/attach', {
-          email: e, password: String(password), serverId, ...(fromServer ? { fromServer } : {}), ...(emailCode ? { emailCode: String(emailCode).trim() } : {}),
+          email: e, password: String(password), serverId, cloud, ...(fromServer ? { fromServer } : {}), ...(emailCode ? { emailCode: String(emailCode).trim() } : {}),
         });
         install(data.licenseFile);
         pending = null;
@@ -258,7 +271,7 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
     async refresh() {
       if (!current || !portalUrl()) return false;
       const before = current.maxDisplays;
-      const data = await post('/api/license', { serverId });
+      const data = await post('/api/license', { serverId, cloud });
       install(data.licenseFile);
       if (current.maxDisplays !== before) log.info?.(`Лицензия обновлена с портала: экранов ${before} → ${current.maxDisplays}`);
       return true;

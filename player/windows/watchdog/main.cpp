@@ -1,17 +1,17 @@
 // Сторож TVIZION Player для Windows.
 //
 // Запускается при входе пользователя (ярлык в автозагрузке) и держит плеер
-// запущенным: если signage_player.exe закрыли, он упал или перестал подавать
+// запущенным: если tvizion_player.exe закрыли, он упал или перестал подавать
 // «пульс» (завис), сторож запускает его снова.
 //
 // Сторожа можно закрыть — тогда перезапуски прекращаются:
 //   * значок в трее → «Остановить сторожа» (плеер продолжит работать)
 //                   → «Закрыть плеер и сторожа»
-//   * signage_watchdog.exe --stop          — закрыть плеер и сторожа
-//   * signage_watchdog.exe --stop-watchdog — только сторожа
+//   * tvizion_watchdog.exe --stop          — закрыть плеер и сторожа
+//   * tvizion_watchdog.exe --stop-watchdog — только сторожа
 //
-// Пульс плеера: %LOCALAPPDATA%\SignagePlayer\player.heartbeat (обновляется раз в 5 с).
-// Журнал: %LOCALAPPDATA%\SignagePlayer\watchdog.log.
+// Пульс плеера: %LOCALAPPDATA%\TvizionPlayer\player.heartbeat (обновляется раз в 5 с).
+// Журнал: %LOCALAPPDATA%\TvizionPlayer\watchdog.log.
 
 #include <windows.h>
 #include <shellapi.h>
@@ -24,11 +24,11 @@
 
 namespace {
 
-constexpr wchar_t kMutexName[] = L"Local\\SignagePlayerWatchdog";
-constexpr wchar_t kStopAllEvent[] = L"Local\\SignagePlayerWatchdogStopAll";
-constexpr wchar_t kStopSelfEvent[] = L"Local\\SignagePlayerWatchdogStopSelf";
-constexpr wchar_t kPlayerExe[] = L"signage_player.exe";
-constexpr wchar_t kWindowClass[] = L"SignagePlayerWatchdogWindow";
+constexpr wchar_t kMutexName[] = L"Local\\TvizionPlayerWatchdog";
+constexpr wchar_t kStopAllEvent[] = L"Local\\TvizionPlayerWatchdogStopAll";
+constexpr wchar_t kStopSelfEvent[] = L"Local\\TvizionPlayerWatchdogStopSelf";
+constexpr wchar_t kPlayerExe[] = L"tvizion_player.exe";
+constexpr wchar_t kWindowClass[] = L"TvizionPlayerWatchdogWindow";
 
 constexpr DWORD kTickMs = 2000;                    // как часто проверять
 constexpr ULONGLONG kStartupGraceMs = 90 * 1000;   // время на запуск плеера до проверки пульса
@@ -54,7 +54,7 @@ std::wstring DataDir() {
   wchar_t buf[MAX_PATH];
   DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
   std::wstring dir = (n > 0 && n < MAX_PATH) ? std::wstring(buf) : std::wstring(L".");
-  dir += L"\\SignagePlayer";
+  dir += L"\\TvizionPlayer";
   CreateDirectoryW(dir.c_str(), nullptr);
   return dir;
 }

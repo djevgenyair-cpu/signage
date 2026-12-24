@@ -1,4 +1,4 @@
-package com.simplesignage.signage_player
+package ru.tvizion.player
 
 import android.content.BroadcastReceiver
 import android.content.Context

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Проверка автозапуска без режима киоска на запущенном эмуляторе Android 10+.
-# autostart-test.sh signage-player.apk
+# autostart-test.sh tvizion-player.apk
 set -euo pipefail
 
 APK=$1
-PKG=com.simplesignage.signage_player
+PKG=ru.tvizion.player
 mkdir -p shots
 
 log() { echo "$(date +%T) $*"; }
-fail() { log "ОШИБКА: $*"; shot fail; perm; adb logcat -d | grep -iE 'Signage(AutoStart|Return)|Background activity|FATAL|START u0.*signage|START u0.*HOME' | tail -40; exit 1; }
+fail() { log "ОШИБКА: $*"; shot fail; perm; adb logcat -d | grep -iE 'Tvizion(AutoStart|Return)|Background activity|FATAL|START u0.*tvizion|START u0.*HOME' | tail -40; adb logcat -d -b crash | tail -40; exit 1; }
 shot() { adb exec-out screencap -p > "shots/$1.png" || true; }
 top() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity' || true; }
 on_top() { top | grep -q "$PKG/"; }
@@ -92,7 +92,7 @@ perm
 wait_top 90 || fail "плеер не открылся после выхода и перезагрузки"
 
 log "9. Режим киоска работает как раньше"
-if adb shell dpm set-device-owner $PKG/.SignageAdminReceiver; then
+if adb shell dpm set-device-owner $PKG/.TvizionAdminReceiver; then
   adb shell am force-stop $PKG
   open_player
   adb shell dumpsys activity activities | grep -q 'mLockTaskModeState=LOCKED' || fail "Lock Task не включился"

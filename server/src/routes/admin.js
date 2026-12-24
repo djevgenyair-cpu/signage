@@ -251,7 +251,7 @@ export default async function adminRoutes(app, { ctx }) {
       return { publicUrl: null, warning: null };
     }
     const url = normalizePublicUrl(raw);
-    if (!url) throw bad('Введите адрес полностью, например https://signage.example.ru');
+    if (!url) throw bad('Введите адрес полностью, например https://tvizion.example.ru');
     const check = await pairing.checkPublicUrl(url);
     if (check === 'other') throw bad('По этому адресу отвечает другой сервер TVIZION');
     pairing.setPublicUrl(url);

@@ -42,9 +42,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $dir = (Resolve-Path build/windows/x64/runner/Release).Path
-          if (-not (Test-Path "$dir\signage_watchdog.exe")) { throw 'signage_watchdog.exe не попал в сборку' }
-          function PlayerPid { (Get-Process signage_player -ErrorAction SilentlyContinue | Select-Object -First 1).Id }
-          Start-Process "$dir\signage_watchdog.exe"
+          if (-not (Test-Path "$dir\tvizion_watchdog.exe")) { throw 'tvizion_watchdog.exe не попал в сборку' }
+          function PlayerPid { (Get-Process tvizion_player -ErrorAction SilentlyContinue | Select-Object -First 1).Id }
+          Start-Process "$dir\tvizion_watchdog.exe"
           Start-Sleep 15
           $first = PlayerPid
           if (-not $first) { throw 'сторож не запустил плеер' }
@@ -54,20 +54,20 @@ jobs:
           $second = PlayerPid
           if (-not $second -or $second -eq $first) { throw 'сторож не перезапустил плеер' }
           Write-Host "после закрытия перезапущен: pid $second"
-          & "$dir\signage_watchdog.exe" --stop-watchdog | Out-Null
+          & "$dir\tvizion_watchdog.exe" --stop-watchdog | Out-Null
           Start-Sleep 3
-          if (Get-Process signage_watchdog -ErrorAction SilentlyContinue) { throw 'сторож не остановился' }
+          if (Get-Process tvizion_watchdog -ErrorAction SilentlyContinue) { throw 'сторож не остановился' }
           if (-not (PlayerPid)) { throw '--stop-watchdog не должен закрывать плеер' }
           Stop-Process -Id (PlayerPid) -Force
           Start-Sleep 8
           if (PlayerPid) { throw 'после остановки сторожа плеер не должен перезапускаться' }
           Write-Host 'после остановки сторожа перезапусков нет'
-          Start-Process "$dir\signage_watchdog.exe"
+          Start-Process "$dir\tvizion_watchdog.exe"
           Start-Sleep 10
-          & "$dir\signage_watchdog.exe" --stop | Out-Null
+          & "$dir\tvizion_watchdog.exe" --stop | Out-Null
           Start-Sleep 3
-          if ((PlayerPid) -or (Get-Process signage_watchdog -ErrorAction SilentlyContinue)) { throw '--stop не закрыл плеер и сторожа' }
-          Get-Content "$env:LOCALAPPDATA\SignagePlayer\watchdog.log"
+          if ((PlayerPid) -or (Get-Process tvizion_watchdog -ErrorAction SilentlyContinue)) { throw '--stop не закрыл плеер и сторожа' }
+          Get-Content "$env:LOCALAPPDATA\TvizionPlayer\watchdog.log"
           Write-Host 'OK'
       - name: Bundle VC++ runtime
         shell: pwsh
@@ -77,7 +77,7 @@ jobs:
           }
       - name: Pack zip
         shell: pwsh
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath signage-player-windows-x64.zip
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath tvizion-player-windows-x64.zip
       - name: Build installer
         shell: pwsh
         run: |
@@ -86,16 +86,16 @@ jobs:
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc "/DAppVersion=$version" "/DSourceDir=$release" windows/installer/signage-player.iss
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$release" windows/installer/tvizion-player.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: signage-player-windows-setup
+          name: tvizion-player-windows-setup
           path: player/windows/installer/output/*.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: signage-player-windows-x64-zip
-          path: player/signage-player-windows-x64.zip
+          name: tvizion-player-windows-x64-zip
+          path: player/tvizion-player-windows-x64.zip
 
   linux:
     # Сборка внутри Debian 12: пакет, собранный со старой glibc, работает и на новых
@@ -136,14 +136,14 @@ jobs:
       - name: Pack
         run: |
           FARCH=$([ "${{ matrix.arch }}" = arm64 ] && echo arm64 || echo x64)
-          file build/linux/$FARCH/release/bundle/signage_player
-          tar -czf signage-player-linux-${{ matrix.arch }}.tar.gz -C build/linux/$FARCH/release/bundle .
+          file build/linux/$FARCH/release/bundle/tvizion_player
+          tar -czf tvizion-player-linux-${{ matrix.arch }}.tar.gz -C build/linux/$FARCH/release/bundle .
           linux/packaging/build-deb.sh ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
         with:
-          name: signage-player-linux-${{ matrix.arch }}
+          name: tvizion-player-linux-${{ matrix.arch }}
           path: |
-            player/signage-player-linux-${{ matrix.arch }}.tar.gz
+            player/tvizion-player-linux-${{ matrix.arch }}.tar.gz
             player/dist/*.deb
 
   linux-install-test:
@@ -159,19 +159,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: signage-player-linux-${{ matrix.arch }}
+          name: tvizion-player-linux-${{ matrix.arch }}
       - name: Install and run
         run: |
           set -eu
           export DEBIAN_FRONTEND=noninteractive
           # Повтор: зеркала обновляются, и файл из старого индекса может пропасть (404).
           for i in 1 2 3; do
-            apt-get update && apt-get install -y ./dist/signage-player_*_${{ matrix.arch }}.deb xvfb xauth && break
+            apt-get update && apt-get install -y ./dist/tvizion-player_*_${{ matrix.arch }}.deb xvfb xauth && break
             [ $i = 3 ] && exit 1; sleep 20
           done
-          if ldd /opt/signage-player/signage_player | grep "not found"; then exit 1; fi
+          if ldd /opt/tvizion-player/tvizion_player | grep "not found"; then exit 1; fi
           xvfb-run -a -s "-screen 0 1280x720x24" sh -c '
-            /opt/signage-player/signage_player > /tmp/player.log 2>&1 & P=$!
+            /opt/tvizion-player/tvizion_player > /tmp/player.log 2>&1 & P=$!
             sleep 15
             if kill -0 $P; then echo "плеер работает 15 с"; kill $P; else cat /tmp/player.log; exit 1; fi'
           echo "OK: ${{ matrix.image }} ${{ matrix.arch }}"
@@ -191,34 +191,34 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: signage-player-linux-${{ matrix.arch }}
+          name: tvizion-player-linux-${{ matrix.arch }}
       - name: Watchdog test (systemd user service)
         run: |
           set -x
           sudo apt-get update
-          sudo apt-get install -y ./dist/signage-player_*_${{ matrix.arch }}.deb xvfb mesa-utils libgl1-mesa-dri
+          sudo apt-get install -y ./dist/tvizion-player_*_${{ matrix.arch }}.deb xvfb mesa-utils libgl1-mesa-dri
           sudo loginctl enable-linger "$USER"
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
           for i in $(seq 20); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
           Xvfb :99 -screen 0 1280x720x24 &
           systemctl --user set-environment DISPLAY=:99
           systemctl --user daemon-reload
-          systemctl --user start signage-player
+          systemctl --user start tvizion-player
           sleep 15
-          systemctl --user status signage-player --no-pager || true
-          first=$(systemctl --user show -p MainPID --value signage-player)
+          systemctl --user status tvizion-player --no-pager || true
+          first=$(systemctl --user show -p MainPID --value tvizion-player)
           test "$first" != 0
           kill -9 "$first"
           sleep 8
-          second=$(systemctl --user show -p MainPID --value signage-player)
+          second=$(systemctl --user show -p MainPID --value tvizion-player)
           test "$second" != 0 && test "$second" != "$first"
           echo "после kill -9 перезапущен: $first -> $second"
           # Пульс доходит до systemd: за 75 с (WatchdogSec=60) лишних перезапусков нет.
           sleep 75
-          test "$(systemctl --user show -p MainPID --value signage-player)" = "$second"
-          systemctl --user stop signage-player
-          test "$(systemctl --user show -p MainPID --value signage-player)" = 0
-          journalctl --user -u signage-player --no-pager | tail -20 || true
+          test "$(systemctl --user show -p MainPID --value tvizion-player)" = "$second"
+          systemctl --user stop tvizion-player
+          test "$(systemctl --user show -p MainPID --value tvizion-player)" = 0
+          journalctl --user -u tvizion-player --no-pager | tail -20 || true
           echo OK
 
   macos:
@@ -239,7 +239,7 @@ jobs:
       - run: flutter build macos --release
       - name: Build pkg
         run: |
-          BIN=build/macos/Build/Products/Release/signage_player.app/Contents/MacOS/signage_player
+          BIN=build/macos/Build/Products/Release/tvizion_player.app/Contents/MacOS/tvizion_player
           lipo -info "$BIN"
           lipo -archs "$BIN" | grep -q arm64 && lipo -archs "$BIN" | grep -q x86_64 || { echo "::error::сборка не универсальная"; exit 1; }
           macos/packaging/build-pkg.sh
@@ -251,15 +251,18 @@ jobs:
           t() { s=$1; shift; perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$s" "$@"; }
           echo "$(date +%T) установка"
           PKG=$(ls dist/*.pkg)
-          # приложение под прежним именем установщик должен убрать
-          sudo mkdir -p "/Applications/Signage Player.app"
+          # Поверх 0.5.1 (Signage Player): установщик должен убрать её вместе со сторожем.
+          curl -fsSL -o old.pkg "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.5.1/signage-player-0.5.1.pkg"
+          t 300 sudo installer -pkg old.pkg -target /
+          sleep 5
           t 300 sudo installer -pkg "$PKG" -target / || { echo "::error::installer не завершился"; exit 1; }
           echo "$(date +%T) установлено"
           [ -d "/Applications/TVIZION Player.app" ] && [ ! -e "/Applications/Signage Player.app" ] || { ls /Applications; echo "::error::приложение не переименовано"; exit 1; }
-          ppid() { pgrep -u "$(id -u)" -x signage_player | head -1 || true; }
+          if ls /Library/LaunchAgents/com.simplesignage.* 2>/dev/null || pgrep -x signage_player; then echo "::error::осталась старая версия"; exit 1; fi
+          ppid() { pgrep -u "$(id -u)" -x tvizion_player | head -1 || true; }
           wait_for() { for i in $(seq "$2"); do P=$(ppid); if [ -n "$P" ] && [ "$P" != "$1" ]; then echo "$P"; return 0; fi; sleep 1; done; return 1; }
           echo "консольный пользователь: $(stat -f %Su /dev/console), я: $(id -un)"
-          FIRST=$(wait_for none 30) || { t 20 launchctl print "gui/$(id -u)/com.simplesignage.signage-player" | head -30; echo "::error::сторож не запустил плеер"; exit 1; }
+          FIRST=$(wait_for none 30) || { t 20 launchctl print "gui/$(id -u)/ru.tvizion.player.agent" | head -30; echo "::error::сторож не запустил плеер"; exit 1; }
           echo "плеер запущен: $FIRST"
           kill -9 "$FIRST"
           SECOND=$(wait_for "$FIRST" 20) || { echo "::error::после kill -9 плеер не перезапущен"; exit 1; }
@@ -267,33 +270,33 @@ jobs:
           sleep 10
           # Зависание изображаем «замороженным» пульсом: старая дата + запрет записи.
           # Не SIGSTOP: замороженное полноэкранное окно GitHub принимает за зависшую машину и выключает её.
-          BEAT="$HOME/Library/Application Support/SignagePlayer/player.heartbeat"
+          BEAT="$HOME/Library/Application Support/TvizionPlayer/player.heartbeat"
           [ -f "$BEAT" ] || { echo "::error::плеер не пишет пульс"; exit 1; }
           touch -t 202001010000 "$BEAT"; chflags uchg "$BEAT"
           echo "$(date +%T) пульс плеера $SECOND остановлен, ждём проверку зависания"
-          THIRD=$(wait_for "$SECOND" 180) || { cat ~/Library/Logs/SignagePlayer/watchdog.log || true; t 20 launchctl print "gui/$(id -u)/com.simplesignage.signage-player.hangcheck" | head -40; ls -la ~/Library/Application\ Support/SignagePlayer/ || true; echo "::error::зависший плеер не перезапущен"; exit 1; }
+          THIRD=$(wait_for "$SECOND" 180) || { cat ~/Library/Logs/TvizionPlayer/watchdog.log || true; t 20 launchctl print "gui/$(id -u)/ru.tvizion.player.agent.hangcheck" | head -40; ls -la ~/Library/Application\ Support/TvizionPlayer/ || true; echo "::error::зависший плеер не перезапущен"; exit 1; }
           chflags nouchg "$BEAT"
           echo "после зависания перезапущен: $THIRD"
-          ps -axo pid,stat,etime,command | grep -E "signage_player|hangcheck" | grep -v grep || true
+          ps -axo pid,stat,etime,command | grep -E "tvizion_player|hangcheck" | grep -v grep || true
           if kill -0 "$SECOND" 2>/dev/null; then echo "::error::«зависший» плеер $SECOND всё ещё жив"; exit 1; fi
-          echo "--- журнал сторожа"; cat ~/Library/Logs/SignagePlayer/watchdog.log || true
-          echo "--- вывод проверки зависания"; cat /private/tmp/signage-player-hangcheck.log || true
-          grep -q "зависший плеер (pid $SECOND)" ~/Library/Logs/SignagePlayer/watchdog.log || { echo "::error::перезапуск не от проверки зависания"; exit 1; }
-          echo "$(date +%T) stop-watchdog"; t 30 signage-watchdog stop-watchdog
+          echo "--- журнал сторожа"; cat ~/Library/Logs/TvizionPlayer/watchdog.log || true
+          echo "--- вывод проверки зависания"; cat /private/tmp/tvizion-player-hangcheck.log || true
+          grep -q "зависший плеер (pid $SECOND)" ~/Library/Logs/TvizionPlayer/watchdog.log || { echo "::error::перезапуск не от проверки зависания"; exit 1; }
+          echo "$(date +%T) stop-watchdog"; t 30 tvizion-watchdog stop-watchdog
           kill -9 "$THIRD"
           sleep 15
           [ -z "$(ppid)" ] || { echo "::error::после остановки сторожа плеер перезапустился"; exit 1; }
           echo "после остановки сторожа перезапусков нет"
-          echo "$(date +%T) start"; t 30 signage-watchdog start
+          echo "$(date +%T) start"; t 30 tvizion-watchdog start
           wait_for none 20 >/dev/null || { echo "::error::start не запустил плеер"; exit 1; }
-          echo "$(date +%T) stop"; t 30 signage-watchdog stop
+          echo "$(date +%T) stop"; t 30 tvizion-watchdog stop
           sleep 5
           [ -z "$(ppid)" ] || { echo "::error::stop не закрыл плеер"; exit 1; }
-          t 30 signage-watchdog status
+          t 30 tvizion-watchdog status
           echo OK
       - uses: actions/upload-artifact@v4
         with:
-          name: signage-player-macos
+          name: tvizion-player-macos
           path: player/dist/*.pkg
 
   android:
@@ -331,10 +334,10 @@ jobs:
             grep -q "CN=Signage Player" certs.txt || { echo "::error::APK подписан не ключом выпуска"; exit 1; }
           fi
           VERSION=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml)
-          mkdir -p dist && cp "$APK" "dist/signage-player-$VERSION.apk"
+          mkdir -p dist && cp "$APK" "dist/tvizion-player-$VERSION.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: signage-player-android
+          name: tvizion-player-android
           path: player/dist/*.apk
 
   android-autostart-test:

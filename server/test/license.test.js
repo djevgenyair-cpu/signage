@@ -19,7 +19,8 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lic-'));
 
 test('normalizeCode', () => {
   assert.equal(normalizeCode('ssg-7kq2-m9xa-4tpl-h8rd'), 'SSG-7KQ2-M9XA-4TPL-H8RD');
-  assert.equal(normalizeCode(' 7KQ2 M9XA 4TPL H8RD '), 'SSG-7KQ2-M9XA-4TPL-H8RD');
+  assert.equal(normalizeCode(' 7KQ2 M9XA 4TPL H8RD '), 'TVZ-7KQ2-M9XA-4TPL-H8RD');
+  assert.equal(normalizeCode('tvz7kq2m9xa4tplh8rd'), 'TVZ-7KQ2-M9XA-4TPL-H8RD');
   assert.equal(normalizeCode('SSG-7KQ2'), null);
   assert.equal(normalizeCode(''), null);
 });
@@ -67,7 +68,7 @@ test('createLicense: бесплатный режим, файл, активаци
   assert.equal(lic.maxUsers, 3);
 
   await assert.rejects(lic.activate('SSG-AAAA-AAAA-AAAA-AAAA'), (e) => /другом сервере/.test(e.message) && e.transfer.fromServer === 'old');
-  await assert.rejects(lic.activate('123'), /SSG-XXXX/);
+  await assert.rejects(lic.activate('123'), /TVZ-XXXX/);
   assert.equal(lic.maxDisplays, 11, 'ошибка активации не сбрасывает лицензию');
 
   // Перенос с другого сервера: повтор с transfer.

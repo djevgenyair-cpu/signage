@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:signage_player/src/autostart.dart';
-import 'package:signage_player/src/exit_menu.dart';
+import 'package:tvizion_player/src/autostart.dart';
+import 'package:tvizion_player/src/exit_menu.dart';
 
 void main() {
   const active = AutoStartStatus(available: true, enabled: true, permission: true);

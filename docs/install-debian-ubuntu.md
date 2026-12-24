@@ -24,26 +24,26 @@
 dpkg --print-architecture      # amd64 или arm64
 ```
 
-Нужные файлы (вместо `0.5.1` — номер версии из выпуска):
+Нужные файлы (вместо `0.6.0` — номер версии из выпуска):
 
 | Что | amd64 | arm64 |
 |---|---|---|
-| Сервер | `signage-server_0.5.1_amd64.deb` | `signage-server_0.5.1_arm64.deb` |
-| Плеер | `signage-player_0.5.1_amd64.deb` | `signage-player_0.5.1_arm64.deb` |
+| Сервер | `tvizion-server_0.6.0_amd64.deb` | `tvizion-server_0.6.0_arm64.deb` |
+| Плеер | `tvizion-player_0.6.0_amd64.deb` | `tvizion-player_0.6.0_arm64.deb` |
 
 Скачать прямо на компьютер, где будете ставить (подставляет архитектуру сама):
 
 ```bash
-V=0.5.1
+V=0.6.0
 ARCH=$(dpkg --print-architecture)
 BASE=https://github.com/djevgenyair-cpu/signage/releases/download/v$V
 
-wget "$BASE/signage-server_${V}_${ARCH}.deb"   # для сервера
-wget "$BASE/signage-player_${V}_${ARCH}.deb"   # для плеера
+wget "$BASE/tvizion-server_${V}_${ARCH}.deb"   # для сервера
+wget "$BASE/tvizion-player_${V}_${ARCH}.deb"   # для плеера
 ```
 
 Если на компьютере нет интернета — скачайте файл в браузере на другом компьютере и перенесите
-на флешке или по сети: `scp signage-server_0.5.1_amd64.deb user@192.168.1.10:~`.
+на флешке или по сети: `scp tvizion-server_0.6.0_amd64.deb user@192.168.1.10:~`.
 
 ---
 
@@ -71,7 +71,7 @@ hostname -I
 В папке со скачанным файлом (после `wget` — текущая папка; из браузера — `~/Загрузки`) выполните:
 
 ```bash
-sudo apt install ./signage-server_0.5.1_amd64.deb
+sudo apt install ./tvizion-server_0.6.0_amd64.deb
 ```
 
 `./` в начале обязательно, иначе apt будет искать пакет в интернете.
@@ -94,21 +94,21 @@ sudo apt install ./signage-server_0.5.1_amd64.deb
 установке, можно так:
 
 ```bash
-sudo grep ADMIN_ /etc/signage-server/signage-server.env
+sudo grep ADMIN_ /etc/tvizion-server/tvizion-server.env
 ```
 
 Установка без вопросов (например, скриптом) — заранее задайте ответы:
 
 ```bash
-echo "signage-server signage-server/admin-login string admin
-signage-server signage-server/admin-password password мой-пароль" | sudo debconf-set-selections
-sudo DEBIAN_FRONTEND=noninteractive apt install -y ./signage-server_0.5.1_amd64.deb
+echo "tvizion-server tvizion-server/admin-login string admin
+tvizion-server tvizion-server/admin-password password мой-пароль" | sudo debconf-set-selections
+sudo DEBIAN_FRONTEND=noninteractive apt install -y ./tvizion-server_0.6.0_amd64.deb
 ```
 
 ### 2.3. Проверка
 
 ```bash
-systemctl status signage-server
+systemctl status tvizion-server
 ```
 
 Должно быть `enabled` (запуск при загрузке) и `active (running)`. Выход — клавиша `q`.
@@ -137,7 +137,7 @@ sudo ufw allow 41980/udp
 заданный в админ-панели:
 
 ```bash
-sudo nano /etc/signage-server/signage-server.env
+sudo nano /etc/tvizion-server/tvizion-server.env
 ```
 
 ```ini
@@ -146,7 +146,7 @@ ADMIN_PASSWORD=новый-пароль
 ```
 
 ```bash
-sudo systemctl restart signage-server
+sudo systemctl restart tvizion-server
 ```
 
 Пока строки `ADMIN_LOGIN` и `ADMIN_PASSWORD` в файле не меняются, действуют логин и
@@ -155,7 +155,7 @@ sudo systemctl restart signage-server
 ### 2.6. Настройки: порт, размер файлов
 
 ```bash
-sudo nano /etc/signage-server/signage-server.env
+sudo nano /etc/tvizion-server/tvizion-server.env
 ```
 
 ```ini
@@ -166,7 +166,7 @@ MAX_UPLOAD_MB=2048
 Сохраните (`Ctrl+O`, `Enter`, `Ctrl+X`) и перезапустите сервер:
 
 ```bash
-sudo systemctl restart signage-server
+sudo systemctl restart tvizion-server
 ```
 
 Если поменяли порт, откройте новый порт в брандмауэре и смените адрес в плеерах.
@@ -175,17 +175,17 @@ sudo systemctl restart signage-server
 
 | | |
 |---|---|
-| База, ролики, ключ | `/var/lib/signage-server` |
-| Настройки | `/etc/signage-server/signage-server.env` |
-| Программа | `/opt/signage-server` (Node.js встроен) |
-| Журнал | `journalctl -u signage-server -f` |
+| База, ролики, ключ | `/var/lib/tvizion-server` |
+| Настройки | `/etc/tvizion-server/tvizion-server.env` |
+| Программа | `/opt/tvizion-server` (Node.js встроен) |
+| Журнал | `journalctl -u tvizion-server -f` |
 
 **Резервная копия** — это просто архив папки с данными:
 
 ```bash
-sudo systemctl stop signage-server
-sudo tar -czf ~/signage-backup-$(date +%F).tar.gz -C /var/lib signage-server
-sudo systemctl start signage-server
+sudo systemctl stop tvizion-server
+sudo tar -czf ~/tvizion-backup-$(date +%F).tar.gz -C /var/lib tvizion-server
+sudo systemctl start tvizion-server
 ```
 
 ---
@@ -195,7 +195,7 @@ sudo systemctl start signage-server
 ### 3.1. Подготовка компьютера
 
 1. Установите **Debian 12/13 с рабочим столом** (GNOME или Xfce), **Ubuntu Desktop 24.04**
-   или **Raspberry Pi OS 64-bit**. Создайте обычного пользователя, например `signage`.
+   или **Raspberry Pi OS 64-bit**. Создайте обычного пользователя, например `tvizion`.
 2. Обновите систему:
    ```bash
    sudo apt update && sudo apt upgrade -y
@@ -204,13 +204,13 @@ sudo systemctl start signage-server
 ### 3.2. Установка
 
 ```bash
-sudo apt install ./signage-player_0.5.1_amd64.deb
+sudo apt install ./tvizion-player_0.6.0_amd64.deb
 ```
 
 apt сам доставит нужные библиотеки (видео libmpv и GTK). Запустите плеер сразу, без выхода из системы:
 
 ```bash
-/opt/signage-player/signage-player-start
+/opt/tvizion-player/tvizion-player-start
 ```
 
 или через меню приложений → **TVIZION Player**.
@@ -239,14 +239,14 @@ apt сам доставит нужные библиотеки (видео libmpv
 ```ini
 [daemon]
 AutomaticLoginEnable=true
-AutomaticLogin=signage
+AutomaticLogin=tvizion
 ```
 
 **Debian с Xfce, LXQt (LightDM)** — в файле `/etc/lightdm/lightdm.conf`, раздел `[Seat:*]`:
 
 ```ini
 [Seat:*]
-autologin-user=signage
+autologin-user=tvizion
 ```
 
 **Raspberry Pi OS** — `sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin.
@@ -286,14 +286,14 @@ systemd запустит его снова через 3 секунды.
 
 | Команда | Что делает |
 |---|---|
-| `systemctl --user status signage-player` | состояние |
-| `systemctl --user stop signage-player` | закрыть плеер, перезапусков не будет до следующего входа |
-| `/opt/signage-player/signage-player-start` | запустить снова |
-| `systemctl --user restart signage-player` | перезапустить |
-| `journalctl --user -u signage-player -f` | журнал |
+| `systemctl --user status tvizion-player` | состояние |
+| `systemctl --user stop tvizion-player` | закрыть плеер, перезапусков не будет до следующего входа |
+| `/opt/tvizion-player/tvizion-player-start` | запустить снова |
+| `systemctl --user restart tvizion-player` | перезапустить |
+| `journalctl --user -u tvizion-player -f` | журнал |
 
 Отключить плеер для этого пользователя совсем (без автозапуска и перезапусков):
-`systemctl --user mask signage-player`, включить обратно — `systemctl --user unmask signage-player`.
+`systemctl --user mask tvizion-player`, включить обратно — `systemctl --user unmask tvizion-player`.
 
 ---
 
@@ -302,31 +302,36 @@ systemd запустит его снова через 3 секунды.
 Скачайте новые `.deb` из выпуска и установите их поверх — так же, как при первой установке:
 
 ```bash
-sudo apt install ./signage-server_0.5.1_amd64.deb   # сервер: данные, логин и пароль сохранятся
-sudo apt install ./signage-player_0.5.1_amd64.deb   # плеер: сервер и кэш сохранятся
+sudo apt install ./tvizion-server_0.6.0_amd64.deb   # сервер: данные, логин и пароль сохранятся
+sudo apt install ./tvizion-player_0.6.0_amd64.deb   # плеер: сервер и кэш сохранятся
 ```
 
-Плеер после обновления перезапустите (`systemctl --user restart signage-player`) или перезагрузите компьютер.
+Плеер после обновления перезапустите (`systemctl --user restart tvizion-player`) или перезагрузите компьютер.
+
+**Переход с 0.5.1 и более ранних.** Раньше пакеты назывались `signage-server` и `signage-player`. Новые заменяют
+их сами. Сервер переносит базу, ролики, порт, логин и пароль в `/var/lib/tvizion-server` и
+`/etc/tvizion-server/tvizion-server.env`; служба теперь `tvizion-server`. Плеер нужно привязать к экрану заново.
+Остатки старого пакета сервера после проверки можно убрать: `sudo apt purge signage-server`.
 
 ## 5. Удаление
 
 ```bash
-sudo apt remove signage-server     # удалить программу, данные останутся в /var/lib/signage-server
-sudo apt purge signage-server      # удалить вместе с данными и настройками
+sudo apt remove tvizion-server     # удалить программу, данные останутся в /var/lib/tvizion-server
+sudo apt purge tvizion-server      # удалить вместе с данными и настройками
 
-sudo apt remove signage-player     # удалить плеер
-rm -rf ~/.local/share/com.simplesignage.signage_player   # кэш роликов и настройки плеера
+sudo apt remove tvizion-player     # удалить плеер
+rm -rf ~/.local/share/ru.tvizion.player   # кэш роликов и настройки плеера
 ```
 
 ## 6. Если что-то не работает
 
 | Проблема | Что проверить |
 |---|---|
-| Админка не открывается | `systemctl status signage-server`; брандмауэр (`sudo ufw status`); правильный ли IP (`hostname -I`) |
+| Админка не открывается | `systemctl status tvizion-server`; брандмауэр (`sudo ufw status`); правильный ли IP (`hostname -I`) |
 | Плеер не находит сервер сам | плеер и сервер в одной сети (не гостевой Wi-Fi с изоляцией, не разные VLAN); на сервере открыт `41980/udp` (`sudo ufw allow 41980/udp`); иначе введите в админке код `XXXX-XXXX` с экрана (нужен внешний адрес сервера) или адрес на плеере вручную |
 | Плеер не подключается к серверу | открывается ли `http://адрес:8080` в браузере на этом же компьютере; адрес начинается с `http://` |
-| Плеер не запускается после входа | `systemctl --user status signage-player`; включён ли автовход; `journalctl --user -u signage-player -b` |
+| Плеер не запускается после входа | `systemctl --user status tvizion-player`; включён ли автовход; `journalctl --user -u tvizion-player -b` |
 | `apt` пишет «Unable to locate package» | перед именем файла нет `./` или вы не в той папке (`ls *.deb`) |
 | `apt` не находит `libmpv2` | система старее Debian 12 / Ubuntu 24.04 — обновите систему |
 | Видео тормозит | на слабых платах используйте ролики 1080p, H.264 |
-| Забыли пароль админки | задать новый в `/etc/signage-server/signage-server.env` (`ADMIN_PASSWORD=…`) и `sudo systemctl restart signage-server` — см. п. 2.5 |
+| Забыли пароль админки | задать новый в `/etc/tvizion-server/tvizion-server.env` (`ADMIN_PASSWORD=…`) и `sudo systemctl restart tvizion-server` — см. п. 2.5 |

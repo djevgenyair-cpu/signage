@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Сторож TVIZION Player: запуск при входе пользователя и перезапуск при закрытии
-     или сбое. Пока существует файл /private/tmp/signage-player-watchdog.stopped,
+     или сбое. Пока существует файл /private/tmp/tvizion-player-watchdog.stopped,
      плеер не перезапускается (сторож выключен). -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.simplesignage.signage-player</string>
+	<string>ru.tvizion.player.agent</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Applications/TVIZION Player.app/Contents/MacOS/signage_player</string>
+		<string>/Applications/TVIZION Player.app/Contents/MacOS/tvizion_player</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
@@ -17,7 +17,7 @@
 	<dict>
 		<key>PathState</key>
 		<dict>
-			<key>/private/tmp/signage-player-watchdog.stopped</key>
+			<key>/private/tmp/tvizion-player-watchdog.stopped</key>
 			<false/>
 		</dict>
 	</dict>

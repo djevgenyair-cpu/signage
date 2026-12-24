@@ -13,14 +13,14 @@ export function newCode() {
   const bytes = crypto.randomBytes(16);
   let s = '';
   for (const b of bytes) s += CODE_ALPHABET[b % CODE_ALPHABET.length];
-  return `SSG-${s.match(/.{4}/g).join('-')}`;
+  return `TVZ-${s.match(/.{4}/g).join('-')}`;
 }
 
-/** Приводит ввод к SSG-XXXX-XXXX-XXXX-XXXX; null, если не похоже на код. */
-export function normalizeCode(input) {
+/** 16 символов ключа без начала (TVZ-, у старых ключей SSG-) в виде XXXX-XXXX-XXXX-XXXX; null, если не похоже на код. */
+export function codeBody(input) {
   const raw = String(input ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
-  const body = raw.startsWith('SSG') ? raw.slice(3) : raw;
-  return body.length === 16 ? `SSG-${body.match(/.{4}/g).join('-')}` : null;
+  const m = /^(?:TVZ|SSG)?([0-9A-Z]{16})$/.exec(raw);
+  return m && m[1].match(/.{4}/g).join('-');
 }
 export const normalizeServerId = (s) => {
   const v = String(s ?? '').trim().toLowerCase();
@@ -218,11 +218,12 @@ export function openStore(file, signingKey) {
      * на число переносов нет: старый сервер теряет экраны при ближайшем обновлении лицензии.
      */
     activate(codeInput, serverInput, ip, { transfer = false } = {}) {
-      const code = normalizeCode(codeInput);
+      const body = codeBody(codeInput);
       const serverId = normalizeServerId(serverInput);
-      if (!code) throw new PortalError(400, 'Код должен быть вида SSG-XXXX-XXXX-XXXX-XXXX');
+      if (!body) throw new PortalError(400, 'Код должен быть вида TVZ-XXXX-XXXX-XXXX-XXXX');
       if (!serverId) throw new PortalError(400, 'Номер сервера — 16 символов, он показан в админке сервера в разделе «Лицензия»');
-      const row = db.prepare('SELECT * FROM codes WHERE code = ?').get(code);
+      // Начало кода не сравниваем: серверы 0.5.1 дописывают SSG- и к новым ключам, введённым без начала.
+      const row = db.prepare('SELECT * FROM codes WHERE code IN (?, ?)').get(`TVZ-${body}`, `SSG-${body}`);
       if (!row) throw new PortalError(404, 'Код не найден. Проверьте, что он введён без ошибок');
       if (row.status === 'revoked') throw new PortalError(409, 'Код отозван. Обратитесь к продавцу');
       if (row.status === 'active' && row.server_id !== serverId) {
@@ -234,11 +235,11 @@ export function openStore(file, signingKey) {
           throw e;
         }
         const moved = db.prepare("UPDATE codes SET server_id = ?, activated_at = datetime('now') WHERE server_id = ? AND status = 'active'").run(serverId, from);
-        log(`server:${serverId}`, 'transfer', `${moved.changes} ключ(ей) с сервера ${from} по коду ${code}`);
+        log(`server:${serverId}`, 'transfer', `${moved.changes} ключ(ей) с сервера ${from} по коду ${row.code}`);
       }
       if (row.status === 'new') {
         db.prepare("UPDATE codes SET status = 'active', server_id = ?, activated_at = datetime('now') WHERE id = ?").run(serverId, row.id);
-        log(`server:${serverId}`, 'activate', `${code} (+${row.displays} экр., +${row.users} акк.)`);
+        log(`server:${serverId}`, 'activate', `${row.code} (+${row.displays} экр., +${row.users} акк.)`);
       }
       touch(serverId, ip);
       return licenseFor(serverId);

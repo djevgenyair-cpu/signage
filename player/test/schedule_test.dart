@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:signage_player/src/models.dart';
+import 'package:tvizion_player/src/models.dart';
 
 ScheduleEntry entry(List<int> days, String start, String end, {int priority = 0, int playlistId = 1}) =>
     ScheduleEntry.fromJson({'playlistId': playlistId, 'days': days, 'start': start, 'end': end, 'priority': priority});

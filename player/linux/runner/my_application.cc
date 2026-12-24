@@ -34,7 +34,7 @@ static void my_application_activate(GApplication* application) {
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
   gtk_window_set_title(window, "TVIZION Player");
-  gtk_window_set_icon_name(window, "signage-player");
+  gtk_window_set_icon_name(window, "tvizion-player");
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(

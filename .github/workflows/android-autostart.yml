@@ -26,17 +26,17 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: signage-player-android
+          name: tvizion-player-android
           path: apk
       # Изменился только тест — последний APK, собранный в этой ветке.
       - if: steps.same-run.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=signage-player-android&per_page=50" \
+          RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tvizion-player-android&per_page=50" \
             --jq "[.artifacts[] | select(.workflow_run.head_branch == \"$GITHUB_REF_NAME\" and (.expired | not))][0].workflow_run.id")
           echo "APK из запуска $RUN"
-          gh run download "$RUN" -n signage-player-android -D apk
+          gh run download "$RUN" -n tvizion-player-android -D apk
       - name: Emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules

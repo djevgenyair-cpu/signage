@@ -2,7 +2,7 @@
 Type=Application
 Name=TVIZION Player
 Comment=Плеер цифровых вывесок
-Exec=/opt/signage-player/signage-player-start
-Icon=signage-player
+Exec=/opt/tvizion-player/tvizion-player-start
+Icon=tvizion-player
 Terminal=false
 Categories=AudioVideo;

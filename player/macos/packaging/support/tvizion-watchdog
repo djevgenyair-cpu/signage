@@ -1,13 +1,13 @@
 #!/bin/sh
 # Управление сторожем TVIZION Player на macOS.
-LABEL=com.simplesignage.signage-player
-STOP=/private/tmp/signage-player-watchdog.stopped
+LABEL=ru.tvizion.player.agent
+STOP=/private/tmp/tvizion-player-watchdog.stopped
 DOMAIN="gui/$(id -u)"
 
 # launchd замечает файл-флаг (KeepAlive/PathState) не мгновенно. Если плеер закроется
 # сразу после touch, launchd может успеть запустить его снова, поэтому даём ему время.
 settle() { sleep 2; }
-player_pid() { pgrep -u "$(id -u)" -x signage_player | head -1; }
+player_pid() { pgrep -u "$(id -u)" -x tvizion_player | head -1; }
 
 case "$1" in
   stop-watchdog)
@@ -19,7 +19,7 @@ case "$1" in
     settle
     # Если launchd всё же перезапустил плеер в момент закрытия — закрываем ещё раз.
     for _ in 1 2 3; do
-      pkill -u "$(id -u)" -x signage_player || break
+      pkill -u "$(id -u)" -x tvizion_player || break
       sleep 2
       [ -n "$(player_pid)" ] || break
     done
@@ -35,7 +35,7 @@ case "$1" in
     PID=$(player_pid)
     if [ -n "$PID" ]; then echo "Плеер: работает (pid $PID)"; else echo "Плеер: не запущен"; fi ;;
   *)
-    echo "Использование: signage-watchdog start|stop|stop-watchdog|restart|status"
+    echo "Использование: tvizion-watchdog start|stop|stop-watchdog|restart|status"
     echo "  start          включить сторожа и запустить плеер"
     echo "  stop           закрыть плеер и остановить сторожа"
     echo "  stop-watchdog  остановить только сторожа (плеер продолжит работу)"

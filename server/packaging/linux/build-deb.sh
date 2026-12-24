@@ -25,8 +25,8 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 ROOT="$WORK/root"
-APP="$ROOT/opt/signage-server"
-mkdir -p "$APP" "$ROOT/lib/systemd/system" "$ROOT/etc/signage-server" "$ROOT/DEBIAN"
+APP="$ROOT/opt/tvizion-server"
+mkdir -p "$APP" "$ROOT/lib/systemd/system" "$ROOT/etc/tvizion-server" "$ROOT/DEBIAN"
 
 echo "== Node.js $NODE_VERSION ($NODE_ARCH)"
 curl -fsSL "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-$NODE_ARCH.tar.xz" \
@@ -40,27 +40,29 @@ cp -r "$SERVER/src" "$SERVER/public" "$SERVER/package.json" "$SERVER/package-loc
 (cd "$APP" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null)
 rm -f "$APP/package-lock.json"
 
-install -m 0644 "$HERE/signage-server.service" "$ROOT/lib/systemd/system/"
-install -m 0640 "$HERE/signage-server.env" "$ROOT/etc/signage-server/signage-server.env"
+install -m 0644 "$HERE/tvizion-server.service" "$ROOT/lib/systemd/system/"
+install -m 0640 "$HERE/tvizion-server.env" "$ROOT/etc/tvizion-server/tvizion-server.env"
 for f in config postinst prerm postrm conffiles templates; do install -m 0755 "$HERE/debian/$f" "$ROOT/DEBIAN/"; done
 chmod 0644 "$ROOT/DEBIAN/conffiles" "$ROOT/DEBIAN/templates"
 
 SIZE="$(du -sk "$ROOT" | cut -f1)"
 cat > "$ROOT/DEBIAN/control" <<CTRL
-Package: signage-server
+Package: tvizion-server
 Version: $VERSION
 Architecture: $ARCH
 Maintainer: TVIZION <noreply@localhost>
 Installed-Size: $SIZE
 Depends: adduser, openssl, debconf (>= 0.5) | debconf-2.0
+Conflicts: signage-server
+Replaces: signage-server
 Section: web
 Priority: optional
 Description: Сервер цифровых вывесок TVIZION
  Админ-панель, API для плееров и хранилище медиафайлов.
- Включает Node.js $NODE_VERSION. Работает как служба systemd signage-server.
+ Включает Node.js $NODE_VERSION. Работает как служба systemd tvizion-server.
 CTRL
 
 mkdir -p "$OUT"
-DEB="$OUT/signage-server_${VERSION}_${ARCH}.deb"
+DEB="$OUT/tvizion-server_${VERSION}_${ARCH}.deb"
 dpkg-deb --root-owner-group --build -Zxz "$ROOT" "$DEB" >/dev/null
 echo "== Готово: $DEB"

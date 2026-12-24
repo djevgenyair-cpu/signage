@@ -10,14 +10,14 @@ import 'exit_menu.dart';
 import 'kiosk.dart';
 import 'playlist_player.dart';
 
-class SignageApp extends StatefulWidget {
-  const SignageApp({super.key});
+class TvizionApp extends StatefulWidget {
+  const TvizionApp({super.key});
 
   @override
-  State<SignageApp> createState() => _SignageAppState();
+  State<TvizionApp> createState() => _TvizionAppState();
 }
 
-class _SignageAppState extends State<SignageApp> {
+class _TvizionAppState extends State<TvizionApp> {
   final controller = PlayerController();
 
   /// Сенсорный экран (телефон, планшет): 5 касаний за 3 секунды открывают настройки.

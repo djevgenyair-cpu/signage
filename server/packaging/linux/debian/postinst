@@ -1,8 +1,29 @@
 #!/bin/sh
 set -e
 . /usr/share/debconf/confmodule
-ENV=/etc/signage-server/signage-server.env
-DATA=/var/lib/signage-server
+ENV=/etc/tvizion-server/tvizion-server.env
+DATA=/var/lib/tvizion-server
+OLD_ENV=/etc/signage-server/signage-server.env
+OLD_DATA=/var/lib/signage-server
+
+# Переход с пакета signage-server (0.5.1 и раньше): apt уже остановил и удалил его,
+# а данные и настройки остались. Переносим их, если у нового сервера своих ещё нет.
+migrate_old() {
+  if [ -f "$OLD_DATA/signage.db" ] && [ ! -f "$DATA/signage.db" ]; then
+    # Пустая папка могла остаться от прерванной установки; непустую rmdir не тронет.
+    if [ -d "$DATA" ]; then rmdir "$DATA"; fi
+    mv "$OLD_DATA" "$DATA"
+    echo "Данные прежней версии перенесены в $DATA"
+  fi
+  if grep -qs '^ADMIN_PASSWORD=.' "$OLD_ENV" && ! grep -q '^ADMIN_PASSWORD=.' "$ENV"; then
+    # Имена меняем только в комментариях и пути к данным: в пароле может встретиться что угодно.
+    sed -e '/^#/s/signage-server/tvizion-server/g' -e '/^#/s/Signage/TVIZION/g' \
+        -e 's|^DATA_DIR=/var/lib/signage-server|DATA_DIR=/var/lib/tvizion-server|' "$OLD_ENV" > "$ENV.new"
+    cat "$ENV.new" > "$ENV"
+    rm -f "$ENV.new"
+    echo "Настройки прежней версии перенесены в $ENV"
+  fi
+}
 
 # Заменяет (или добавляет перед ADMIN_PASSWORD) строку NAME=значение в файле настроек.
 # Значение передаётся через окружение, а не в тексте программы awk: без экранирования.
@@ -24,22 +45,23 @@ set_var() {
 }
 
 if [ "$1" = "configure" ]; then
-  if ! getent passwd signage >/dev/null; then
-    adduser --system --group --home "$DATA" --no-create-home --quiet signage
+  migrate_old
+  if ! getent passwd tvizion >/dev/null; then
+    adduser --system --group --home "$DATA" --no-create-home --quiet tvizion
   fi
   mkdir -p "$DATA"
-  chown -R signage:signage "$DATA"
+  chown -R tvizion:tvizion "$DATA"
   chmod 0750 "$DATA"
-  chown root:signage "$ENV"
+  chown root:tvizion "$ENV"
   chmod 0640 "$ENV"
 
   SHOW_PASSWORD=""
   LOGIN="$(sed -n 's/^ADMIN_LOGIN=//p' "$ENV" | tail -1)"
   if grep -q '^ADMIN_PASSWORD=$' "$ENV" || ! grep -q '^ADMIN_PASSWORD=' "$ENV"; then
     # Первая установка: берём ответы на вопросы debconf.
-    db_get signage-server/admin-login && LOGIN="$RET" || LOGIN=""
-    db_get signage-server/admin-password && PASSWORD="$RET" || PASSWORD=""
-    db_set signage-server/admin-password "" || true   # пароль не храним в базе debconf
+    db_get tvizion-server/admin-login && LOGIN="$RET" || LOGIN=""
+    db_get tvizion-server/admin-password && PASSWORD="$RET" || PASSWORD=""
+    db_set tvizion-server/admin-password "" || true   # пароль не храним в базе debconf
     if ! printf '%s' "$LOGIN" | grep -Eq '^[A-Za-z0-9._@+-]{1,64}$'; then
       [ -n "$LOGIN" ] && echo "Логин «$LOGIN» недопустим, используется admin" >&2
       LOGIN=admin
@@ -64,8 +86,8 @@ if [ "$1" = "configure" ]; then
 
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
-    systemctl enable signage-server.service >/dev/null 2>&1 || true
-    systemctl restart signage-server.service || true
+    systemctl enable tvizion-server.service >/dev/null 2>&1 || true
+    systemctl restart tvizion-server.service || true
   fi
 
   PORT="$(sed -n 's/^PORT=//p' "$ENV" | tail -1)"
@@ -81,7 +103,7 @@ if [ "$1" = "configure" ]; then
   echo "  Сменить логин и пароль: админ-панель → Настройки"
   echo "  Настройки: $ENV  (порт; новый пароль здесь сбрасывает забытый)"
   echo "  Данные:    $DATA"
-  echo "  Служба:    sudo systemctl status signage-server"
+  echo "  Служба:    sudo systemctl status tvizion-server"
   echo ""
 fi
 exit 0

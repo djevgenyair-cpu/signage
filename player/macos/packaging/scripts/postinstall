@@ -1,18 +1,16 @@
 #!/bin/sh
 # Включает сторожа: агенты launchd для всех пользователей (при входе) и сразу —
 # для пользователя, который сейчас вошёл в систему.
-LABEL=com.simplesignage.signage-player
-SUPPORT="/Library/Application Support/SignagePlayer"
+LABEL=ru.tvizion.player.agent
+SUPPORT="/Library/Application Support/TvizionPlayer"
 for L in "$LABEL" "$LABEL.hangcheck"; do
   chown root:wheel "/Library/LaunchAgents/$L.plist"
   chmod 644 "/Library/LaunchAgents/$L.plist"
 done
-chmod 755 "$SUPPORT/hangcheck.sh" "$SUPPORT/signage-watchdog" "$SUPPORT/uninstall.sh"
-# До 0.5.1 включительно приложение называлось Signage Player.
-rm -rf "/Applications/Signage Player.app"
+chmod 755 "$SUPPORT/hangcheck.sh" "$SUPPORT/tvizion-watchdog" "$SUPPORT/uninstall.sh"
 mkdir -p /usr/local/bin
-ln -sf "$SUPPORT/signage-watchdog" /usr/local/bin/signage-watchdog
-rm -f /private/tmp/signage-player-watchdog.stopped
+ln -sf "$SUPPORT/tvizion-watchdog" /usr/local/bin/tvizion-watchdog
+rm -f /private/tmp/tvizion-player-watchdog.stopped
 
 USER_ID=$(stat -f %u /dev/console)
 if [ "$USER_ID" != 0 ]; then

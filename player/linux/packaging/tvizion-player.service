@@ -1,8 +1,8 @@
 # Плеер как пользовательская служба systemd: запускается при входе в графический
 # сеанс и перезапускается при закрытии, сбое (Restart=always) и зависании
 # (WatchdogSec: плеер подаёт пульс раз в 5 с).
-#   Остановить для обслуживания:  systemctl --user stop signage-player
-#   Журнал:                       journalctl --user -u signage-player -f
+#   Остановить для обслуживания:  systemctl --user stop tvizion-player
+#   Журнал:                       journalctl --user -u tvizion-player -f
 [Unit]
 Description=TVIZION Player
 PartOf=graphical-session.target
@@ -11,7 +11,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-ExecStart=/opt/signage-player/signage_player
+ExecStart=/opt/tvizion-player/tvizion_player
 Restart=always
 RestartSec=3
 WatchdogSec=60

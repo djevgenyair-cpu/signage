@@ -1,10 +1,21 @@
 #!/bin/sh
 # Перед обновлением останавливаем плеер и сторожа текущего пользователя.
-LABEL=com.simplesignage.signage-player
+LABEL=ru.tvizion.player.agent
 USER_ID=$(stat -f %u /dev/console)
 if [ "$USER_ID" != 0 ]; then
   launchctl bootout "gui/$USER_ID/$LABEL.hangcheck" 2>/dev/null || true
   launchctl bootout "gui/$USER_ID/$LABEL" 2>/dev/null || true
 fi
+pkill -x tvizion_player 2>/dev/null || true
+
+# Версии до 0.5.1 включительно назывались Signage Player: убираем их вместе со сторожем.
+OLD=com.simplesignage.signage-player
+for L in "$OLD.hangcheck" "$OLD"; do
+  [ "$USER_ID" = 0 ] || launchctl bootout "gui/$USER_ID/$L" 2>/dev/null || true
+  rm -f "/Library/LaunchAgents/$L.plist"
+done
 pkill -x signage_player 2>/dev/null || true
+rm -rf "/Applications/Signage Player.app" "/Library/Application Support/SignagePlayer"
+rm -f /usr/local/bin/signage-watchdog
+pkgutil --forget "$OLD" >/dev/null 2>&1 || true
 exit 0

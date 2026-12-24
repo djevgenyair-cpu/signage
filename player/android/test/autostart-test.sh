@@ -33,7 +33,13 @@ adb install -r "$APK"
 log "1. Без разрешения: плеер сам предлагает его выдать"
 open_player; shot 1-ask
 log "на экране: $(ui)"
-key KEYCODE_DPAD_CENTER; sleep 3; shot 2-permission-screen
+dbg() { log "$1 | $(top)"; adb shell dumpsys activity top | grep -E 'Flutter(View|SurfaceView|TextureView)|TouchMode' | head -6; ui; }
+dbg до
+key KEYCODE_DPAD_CENTER; sleep 3; dbg "центр 1"
+key KEYCODE_DPAD_CENTER; sleep 3; dbg "центр 2"
+key KEYCODE_ENTER; sleep 3; dbg "enter"
+key KEYCODE_DPAD_RIGHT; key KEYCODE_DPAD_CENTER; sleep 3; dbg "вправо, центр"
+adb logcat -d | grep -E 'flutter|signage_player' | grep -v nativeloader | tail -20
 log "экран разрешения: $(top)"
 log "на экране: $(ui)"
 if on_top; then fail "экран разрешения не открылся"; fi

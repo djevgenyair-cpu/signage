@@ -13,7 +13,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'portal-'));
 
 async function startPortal() {
   const mail = [];
-  const { app, signingKey } = await buildPortal({ dataDir: tmp(), adminLogin: 'owner', adminPassword: 'pw', sendCode: async (email, code) => mail.push({ email, code }) });
+  const { app, store, signingKey } = await buildPortal({ dataDir: tmp(), adminLogin: 'owner', adminPassword: 'pw', sendCode: async (email, code) => mail.push({ email, code }) });
   await app.listen({ port: 0, host: '127.0.0.1' });
   const base = `http://127.0.0.1:${app.server.address().port}`;
   const call = async (p, { method = 'GET', body, token } = {}) => {
@@ -29,8 +29,20 @@ async function startPortal() {
   };
   const { data: { token } } = await call('/api/admin/login', { method: 'POST', body: { login: 'Owner', password: 'pw' } });
   const lastCode = (email) => mail.findLast((m) => m.email === email)?.code;
-  return { app, base, call, token, signingKey, mail, lastCode };
+  return { app, store, base, call, token, signingKey, mail, lastCode };
 }
+
+test('ключи SSG-, выданные до переименования, действуют', async (t) => {
+  const { app, store, call, token } = await startPortal();
+  t.after(() => app.close());
+  const { data: [k] } = await call('/api/admin/codes', { method: 'POST', token, body: { customerName: 'Старый', displays: 2, count: 1 } });
+  const old = k.code.replace('TVZ', 'SSG');
+  store.db.prepare('UPDATE codes SET code = ? WHERE id = ?').run(old, k.id);
+  for (const code of [old, old.slice(4), old.replace('SSG', 'TVZ')]) {
+    const r = await call('/api/activate', { method: 'POST', body: { code, serverId: 'a1b2c3d4e5f60718' } });
+    assert.equal(r.data.maxDisplays, 3, code);
+  }
+});
 
 test('портал: ключи, активация, повтор, чужой сервер, отвязка, отзыв', async (t) => {
   const { app, base, call, token, signingKey } = await startPortal();
@@ -42,7 +54,7 @@ test('портал: ключи, активация, повтор, чужой с�
   const made = await call('/api/admin/codes', { method: 'POST', token, body: { customerName: 'ООО Ромашка', displays: 5, users: 2, count: 3, basis: 'счёт 42' } });
   assert.equal(made.status, 200);
   assert.equal(made.data.length, 3);
-  assert.match(made.data[0].code, /^SSG(-[A-Z2-9]{4}){4}$/);
+  assert.match(made.data[0].code, /^TVZ(-[A-Z2-9]{4}){4}$/);
   assert.equal(made.data[0].customer, 'ООО Ромашка');
   const [a, b, c] = made.data;
 
@@ -78,6 +90,9 @@ test('портал: ключи, активация, повтор, чужой с�
     assert.equal(r.data.maxDisplays, 11);
     assert.equal((await call('/api/license', { method: 'POST', body: { serverId: srv2 } })).data.maxDisplays, 1);
   }
+  // Сервер 0.5.1 дописывает SSG- к ключу, введённому без начала: портал всё равно находит новый ключ.
+  r = await call('/api/activate', { method: 'POST', body: { code: a.code.replace('TVZ', 'SSG'), serverId: srv } });
+  assert.equal(r.data.maxDisplays, 11);
   assert.equal((await call('/api/activate', { method: 'POST', body: { code: 'SSG-AAAA-AAAA-AAAA-AAAA', serverId: srv } })).status, 404);
   assert.equal((await call('/api/activate', { method: 'POST', body: { code: a.code, serverId: 'xyz' } })).status, 400);
 

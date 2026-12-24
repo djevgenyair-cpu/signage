@@ -8,7 +8,7 @@ import fastifyStatic from '@fastify/static';
 import { createMailer } from './mail.js';
 import { rateLimiter, trustProxy } from './net.js';
 import { registerPairing } from './pairing.js';
-import { loadSigningKey, newCode, normalizeCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
+import { loadSigningKey, newCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -68,7 +68,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     <p class="muted">Для сервера без интернета. Введите код и номер сервера (он показан в админке сервера:
       Настройки → Лицензия), скачайте файл лицензии и загрузите его в админку сервера.</p>
     <form method="post" action="/activate" class="grid">
-      <label>Код активации<input name="code" value="${esc(code)}" placeholder="SSG-XXXX-XXXX-XXXX-XXXX" required></label>
+      <label>Код активации<input name="code" value="${esc(code)}" placeholder="TVZ-XXXX-XXXX-XXXX-XXXX" required></label>
       <label>Номер сервера<input name="server" value="${esc(server)}" placeholder="16 символов" required></label>
       ${error ? `<p class="error">${esc(error)}</p>` : ''}
       ${transfer ? `<input type="hidden" name="transfer" value="1">
@@ -358,5 +358,5 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   app.get('/api/admin/settings', async () => ({ publicKey: signingKey.publicKey }));
   app.get('/api/admin/log', async () => db.prepare('SELECT * FROM log ORDER BY id DESC LIMIT 300').all());
 
-  return { app, store, signingKey, normalizeCode };
+  return { app, store, signingKey };
 }

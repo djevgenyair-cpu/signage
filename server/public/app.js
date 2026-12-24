@@ -2397,7 +2397,7 @@ function licenseCard(lic) {
       ${accountBlock(lic)}
       <p class="muted small" style="margin:6px 0 10px">Код активации:</p>
       <form id="license-form" class="row" autocomplete="off">
-        <input name="code" placeholder="SSG-XXXX-XXXX-XXXX-XXXX" maxlength="32" spellcheck="false" autocapitalize="characters"
+        <input name="code" placeholder="TVZ-XXXX-XXXX-XXXX-XXXX" maxlength="32" spellcheck="false" autocapitalize="characters"
           style="flex:1;min-width:240px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace" required>
         <button>Активировать</button>
       </form>
@@ -2528,7 +2528,7 @@ function bindLicenseCard(view) {
     const { url } = await api('/license/offline', { method: 'POST', body: { code } });
     const out = $('#license-offline-url', view);
     if (!url) {
-      out.textContent = code ? 'Проверьте код: он должен быть вида SSG-XXXX-XXXX-XXXX-XXXX. Если адрес портала не задан, активируйте код на портале вручную.' : 'Сначала введите код активации.';
+      out.textContent = code ? 'Проверьте код: он должен быть вида TVZ-XXXX-XXXX-XXXX-XXXX. Если адрес портала не задан, активируйте код на портале вручную.' : 'Сначала введите код активации.';
       return;
     }
     out.innerHTML = `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>`;

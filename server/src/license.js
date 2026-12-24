@@ -16,23 +16,23 @@ import { DEFAULT_LICENSE_PORTAL_URL, TRUSTED_LICENSE_KEYS } from './license-keys
  * Подпись проверяется открытыми ключами из license-keys.js (и LICENSE_PUBLIC_KEY, если задан).
  * Файл действует только на сервере с тем же serverId. Лицензия бессрочная: срока у неё нет.
  *
- * Код активации (SSG-XXXX-XXXX-XXXX-XXXX) сервер отправляет на портал (LICENSE_PORTAL_URL)
+ * Код активации (TVZ-XXXX-XXXX-XXXX-XXXX, у ключей до переименования — SSG-…) сервер отправляет на портал (LICENSE_PORTAL_URL)
  * вместе со своим serverId, портал возвращает новый файл лицензии с суммой всех кодов этого сервера.
  */
 
 export const FREE_DISPLAYS = 1;
 export const FREE_USERS = 1;
-const CODE_RE = /^SSG(-[0-9A-Z]{4}){4}$/;
 
 const b64u = (s) => Buffer.from(s, 'base64url');
 
-/** Приводит введённый код к виду SSG-XXXX-XXXX-XXXX-XXXX или возвращает null. */
+/**
+ * Приводит введённый код к виду TVZ-XXXX-XXXX-XXXX-XXXX или возвращает null.
+ * Начало SSG- старых ключей сохраняется; код без начала считается новым, портал найдёт и старый.
+ */
 export function normalizeCode(input) {
   const raw = String(input ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
-  const body = raw.startsWith('SSG') ? raw.slice(3) : raw;
-  if (body.length !== 16) return null;
-  const code = `SSG-${body.match(/.{4}/g).join('-')}`;
-  return CODE_RE.test(code) ? code : null;
+  const m = /^(TVZ|SSG)?([0-9A-Z]{16})$/.exec(raw);
+  return m && `${m[1] ?? 'TVZ'}-${m[2].match(/.{4}/g).join('-')}`;
 }
 
 function publicKeys() {
@@ -186,7 +186,7 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
      */
     async activate(input, { transfer = false } = {}) {
       const code = normalizeCode(input);
-      if (!code) throw new Error('Код должен быть вида SSG-XXXX-XXXX-XXXX-XXXX');
+      if (!code) throw new Error('Код должен быть вида TVZ-XXXX-XXXX-XXXX-XXXX');
       if (!portalUrl()) throw new Error('Адрес портала лицензий не задан (LICENSE_PORTAL_URL). Активируйте код без интернета');
       const data = await post('/api/activate', { code, serverId, ...(transfer ? { transfer: true } : {}) });
       return install(data.licenseFile);

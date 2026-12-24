@@ -935,6 +935,8 @@ function storageBar(s) {
 function storageCard(s, isOwner) {
   const over = s.limit != null && s.used > s.limit;
   const until = s.until ? new Date(`${s.until}T00:00:00`).toLocaleDateString('ru-RU') : null;
+  const demo = s.demoUntil && !until ? new Date(s.demoUntil) : null;
+  const demoText = demo && `${demo > new Date() ? 'Бесплатное демо до' : 'Демо закончилось'} ${demo.toLocaleDateString('ru-RU')}. Чтобы сервер работал дальше, оплатите тариф. `;
   return `
     <section class="card" id="storage-card">
       <h2>Место для файлов</h2>
@@ -946,7 +948,7 @@ function storageCard(s, isOwner) {
       ${over ? `<p class="warn-text">Файлов больше, чем места. Показ на экранах продолжается, но новые файлы не загрузить,
         пока вы не удалите лишние или не добавите место.</p>` : ''}
       <p class="muted small">${s.limit == null ? 'Сервер работает на вашем оборудовании: лимита нет, место ограничено только диском.'
-        : `${until ? `Тариф оплачен до ${esc(until)}. ` : 'Облачный тариф не оплачен. '}${isOwner ? 'Добавить место можно ключом: введите его в карточке «Лицензия».' : 'Добавить место может главный администратор.'}`}</p>
+        : `${until ? `Тариф оплачен до ${esc(until)}. ` : demoText || 'Облачный тариф не оплачен. '}${isOwner ? 'Добавить место можно ключом: введите его в карточке «Лицензия».' : 'Добавить место может главный администратор.'}`}</p>
       ${s.used ? '<div class="row"><button class="secondary" id="storage-clean">Выбрать файлы для удаления</button></div>' : ''}
     </section>`;
 }

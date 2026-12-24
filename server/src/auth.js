@@ -12,6 +12,7 @@ const eq = (a, b) => {
 const normLogin = (s) => String(s ?? '').trim().toLocaleLowerCase('ru');
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32 };
+const HASH_RE = /^scrypt\$16384\$[0-9a-f]{32}\$[0-9a-f]{64}$/;
 function hashPassword(password) {
   const salt = crypto.randomBytes(16);
   const hash = crypto.scryptSync(String(password), salt, SCRYPT.keylen, SCRYPT);
@@ -47,6 +48,8 @@ export function passwordError(password) {
  * они записываются в базу, если отличаются от тех, что были применены в прошлый раз
  * (первая установка, новый пароль в установщике или в файле настроек — сброс забытого).
  * Если переменные не менялись, действует логин и пароль, заданные в админ-панели.
+ * Вместо пароля можно передать его хеш в ADMIN_PASSWORD_HASH (scrypt$N$соль$хеш): так помощник облачных
+ * серверов (cloud-helper.js) заводит клиента, не зная его пароля.
  */
 export function createAuth(dataDir, db, log = console) {
   const secretFile = path.join(dataDir, 'secret');
@@ -75,12 +78,14 @@ export function createAuth(dataDir, db, log = console) {
                   env_fp = excluded.env_fp, updated_at = excluded.updated_at`).run(login, passHash, envFp);
 
   let account = load();
-  const envPassword = process.env.ADMIN_PASSWORD;
+  const envHash = process.env.ADMIN_PASSWORD ? '' : String(process.env.ADMIN_PASSWORD_HASH ?? '').trim();
+  if (envHash && !HASH_RE.test(envHash)) throw new Error('ADMIN_PASSWORD_HASH: ожидается scrypt$16384$<соль>$<хеш>');
+  const envPassword = process.env.ADMIN_PASSWORD || envHash;
   const envLogin = String(process.env.ADMIN_LOGIN ?? '').trim() || 'admin';
   if (envPassword) {
     const fp = crypto.createHmac('sha256', secret).update(`env:${envLogin}\u0000${envPassword}`).digest('hex');
     if (!account || account.envFp !== fp) {
-      save(envLogin, hashPassword(envPassword), fp);
+      save(envLogin, envHash || hashPassword(envPassword), fp);
       log.info?.(`Вход в админ-панель: логин «${envLogin}» и пароль заданы при установке (ADMIN_LOGIN/ADMIN_PASSWORD)`);
     }
   } else if (!account) {

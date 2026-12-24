@@ -47,3 +47,10 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .key-box { word-break: break-all; background: var(--surface-2); border-radius: 8px; padding: 10px; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #222; color: #fff; padding: 10px 16px; border-radius: 10px; }
 .tariff-until { display: flex; align-items: center; gap: 6px; }
+.doc { max-width: 760px; margin: 24px auto; } .doc h2 { margin: 20px 0 6px; }
+label.check { display: flex; gap: 10px; align-items: flex-start; color: var(--text); font-size: 14px; }
+label.check input { margin: 3px 0 0; flex: none; }
+.trap { position: absolute; left: -9999px; }
+a.button { display: inline-block; background: var(--accent); color: #fff; text-decoration: none; border-radius: 8px; padding: 10px 16px; }
+.status.demo, .status.new-server { background: #e3e6fb; color: #3a45b0; } .status.grace, .status.stopped { background: #fff3d6; color: #8a5a00; }
+.status.over, .status.deleting { background: #fbe0e0; color: var(--danger); } .status.paid { background: #dcf3e4; color: var(--ok); }

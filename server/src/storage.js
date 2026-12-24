@@ -50,7 +50,7 @@ export function createStorage({ db, license, mediaDir }) {
           /* файловая система не сообщает свободное место */
         }
       }
-      return { used: u, limit: max, free, until: license.cloud ? license.storageUntil : null };
+      return { used: u, limit: max, free, until: license.cloud ? license.storageUntil : null, demoUntil: license.cloud ? license.demoUntil : null };
     },
 
     /**

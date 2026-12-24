@@ -8,10 +8,11 @@ PKG=com.simplesignage.signage_player
 mkdir -p shots
 
 log() { echo "$(date +%T) $*"; }
-fail() { log "ОШИБКА: $*"; shot fail; adb logcat -d | grep -iE 'signage|BackgroundActivity|Background activity|ActivityTaskManager' | tail -60; exit 1; }
+fail() { log "ОШИБКА: $*"; shot fail; perm; adb logcat -d | grep -iE 'Signage(AutoStart|Return)|Background activity|AndroidRuntime|START u0.*signage|START u0.*HOME' | tail -40; exit 1; }
 shot() { adb exec-out screencap -p > "shots/$1.png" || true; }
 top() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity' || true; }
 on_top() { top | grep -q "$PKG/"; }
+perm() { log "разрешение: $(adb shell appops get $PKG SYSTEM_ALERT_WINDOW | tr '\r\n' '  ')"; }
 key() { adb shell input keyevent "$1"; sleep 2; }
 open_player() { adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 6; on_top || fail "плеер не открылся"; }
 wait_top() { for _ in $(seq "$1"); do on_top && return 0; sleep 1; done; return 1; }
@@ -40,6 +41,7 @@ if wait_top 45; then fail "плеер открылся без разрешени
 
 log "3. С разрешением: после «Домой» возвращается"
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+perm
 open_player
 key KEYCODE_HOME
 if on_top; then fail "«Домой» не вывела из плеера"; fi
@@ -54,7 +56,11 @@ for _ in $(seq 45); do NEW=$(adb shell pidof $PKG || true); [ -n "$NEW" ] && [ "
 [ -n "$NEW" ] && [ "$NEW" != "$OLD" ] && on_top || fail "плеер не вернулся после сбоя"
 
 log "5. После перезагрузки открывается"
+perm
+adb root > /dev/null 2>&1 || true; sleep 3; adb wait-for-device
+adb shell "ls -l /data/system/appops*; date; grep -A6 signage /data/system/appops.xml" || true
 reboot
+perm
 wait_top 90 || fail "плеер не открылся после перезагрузки"
 sleep 45
 on_top || fail "плеер не остался на экране"
@@ -71,7 +77,11 @@ if on_top; then fail "плеер не закрылся"; fi
 if wait_top 45; then fail "плеер вернулся после намеренного выхода"; fi
 
 log "8. После выхода и перезагрузки снова открывается"
+perm
+adb root > /dev/null 2>&1 || true; sleep 3; adb wait-for-device
+adb shell "ls -l /data/system/appops*; date; grep -A6 signage /data/system/appops.xml" || true
 reboot
+perm
 wait_top 90 || fail "плеер не открылся после выхода и перезагрузки"
 
 log "9. Режим киоска работает как раньше"

@@ -88,12 +88,12 @@ site/     сайт tvizion.ru: страница о Плеере и Сервер�
 Версия одна на всё — плеер для всех платформ, сервер и установщики — и хранится в файле `VERSION`.
 
 ```bash
-scripts/set-version.sh 0.5.1      # поменять версию везде (pubspec, api.dart, package.json, versionCode Android)
+scripts/set-version.sh 0.6.0      # поменять версию везде (pubspec, api.dart, package.json, versionCode Android)
 scripts/set-version.sh --check    # проверить, что версии совпадают
-git commit -am "Версия 0.5.1" && git push origin HEAD:release/v0.5.1   # собрать и опубликовать выпуск
+git commit -am "Версия 0.6.0" && git push origin HEAD:release/v0.6.0   # собрать и опубликовать выпуск
 ```
 
-Выпуск можно запустить и тегом: `git tag v0.5.1 && git push origin v0.5.1`. Сборка проверяет, что тег
+Выпуск можно запустить и тегом: `git tag v0.6.0 && git push origin v0.6.0`. Сборка проверяет, что тег
 совпадает с `VERSION`, собирает плеер и сервер для всех платформ и публикует их в GitHub Releases.
 
 ## Сервер

@@ -62,7 +62,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   // Офлайн-активация: сервер без интернета показывает ссылку, её открывают на телефоне или другом компьютере.
   const page = (title, body) => `<!doctype html><html lang="ru"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-    <link rel="stylesheet" href="/style.css"></head><body class="public"><main class="card narrow">${body}</main></body></html>`;
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"></head><body class="public"><main class="card narrow">${body}</main></body></html>`;
   const activateForm = (code, server, error, transfer) => page('Активация лицензии', `
     <h1>Активация лицензии</h1>
     <p class="muted">Для сервера без интернета. Введите код и номер сервера (он показан в админке сервера:

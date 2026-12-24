@@ -36,6 +36,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 WizardStyle=modern
 UninstallDisplayName=TVIZION Server
+UninstallDisplayIcon={app}\signage-server.ico
+SetupIconFile=signage-server.ico
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -43,6 +45,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "signage-server.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Dirs]
 Name: "{commonappdata}\Signage Server"
@@ -53,7 +56,7 @@ Name: "{commonappdata}\Signage Server\logs"
 Type: filesandordirs; Name: "{commonprograms}\Signage Server"
 
 [Icons]
-Name: "{group}\Админ-панель TVIZION"; Filename: "http://localhost:{code:GetPort}/"
+Name: "{group}\Админ-панель TVIZION"; Filename: "http://localhost:{code:GetPort}/"; IconFilename: "{app}\signage-server.ico"
 Name: "{group}\Папка данных"; Filename: "{commonappdata}\Signage Server"
 Name: "{group}\Удалить TVIZION Server"; Filename: "{uninstallexe}"
 

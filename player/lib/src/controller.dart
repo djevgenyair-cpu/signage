@@ -79,6 +79,14 @@ class PlayerController extends ChangeNotifier {
     _searchLoop(); // список найденных серверов на экране настроек
   }
 
+  /// Закрыть настройки без изменений и вернуться к показу.
+  void closeSetup() {
+    if (phase != Phase.setup || settings.serverUrl == null) return;
+    _searchTimer?.cancel();
+    _stopPortal();
+    _connect();
+  }
+
   /// Вернуться к автопоиску (с экрана настроек).
   void openSearch() {
     phase = Phase.searching;

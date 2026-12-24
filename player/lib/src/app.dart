@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'autostart.dart';
 import 'controller.dart';
 import 'discovery.dart';
+import 'exit_menu.dart';
 import 'kiosk.dart';
 import 'playlist_player.dart';
 
@@ -24,6 +26,8 @@ class _SignageAppState extends State<SignageApp> {
   final _taps = <DateTime>[];
   String? _tapHint;
   Timer? _hintTimer;
+  final _navigator = GlobalKey<NavigatorState>();
+  bool _dialogOpen = false;
 
   void _onTap(PointerDownEvent _) {
     if (controller.phase == Phase.setup) return;
@@ -52,6 +56,70 @@ class _SignageAppState extends State<SignageApp> {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
     controller.start();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _askPermissionOnce());
+  }
+
+  Future<T?> _showDialog<T>(Widget dialog) async {
+    final context = _navigator.currentContext;
+    if (_dialogOpen || context == null) return null;
+    setState(() => _dialogOpen = true);
+    try {
+      return await showDialog<T>(context: context, builder: (_) => dialog);
+    } finally {
+      if (mounted) {
+        setState(() => _dialogOpen = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _restoreFocus());
+      }
+    }
+  }
+
+  /// Возвращает фокус кнопке экрана, чтобы «ОК» на пульте снова работала.
+  /// В настройках не нужно: первым там стоит поле ввода, и открылась бы клавиатура.
+  void _restoreFocus() {
+    final focus = FocusManager.instance.primaryFocus;
+    if (!_dialogOpen && focus is FocusScopeNode && controller.phase != Phase.setup) focus.nextFocus();
+  }
+
+  /// Первый запуск на Android 10+: без разрешения плеер не сможет открываться сам.
+  Future<void> _askPermissionOnce() async {
+    if (!AutoStart.supported) return;
+    try {
+      if (!await AutoStart.takeFirstAsk()) return;
+      if (await _showDialog<bool>(const AutoStartDialog()) == true) await _requestPermission();
+    } catch (e) {
+      debugPrint('Автозапуск: $e');
+    }
+  }
+
+  Future<void> _requestPermission() async {
+    if (!await AutoStart.openPermissionSettings()) await _showDialog<void>(const AdbPermissionDialog());
+  }
+
+  /// «Назад»: в режиме киоска — как раньше, иначе меню вместо закрытия плеера.
+  Future<void> _onBack() async {
+    if (_dialogOpen) return;
+    AutoStartStatus status;
+    try {
+      status = await AutoStart.status();
+    } catch (_) {
+      status = AutoStartStatus.unavailable;
+    }
+    if (!status.available) {
+      await SystemNavigator.pop();
+      return;
+    }
+    switch (await _showDialog<ExitChoice>(ExitMenu(status: status))) {
+      case ExitChoice.settings:
+        controller.openSetup();
+      case ExitChoice.permission:
+        await _requestPermission();
+      case ExitChoice.exit:
+        await AutoStart.exit();
+      case ExitChoice.resume:
+        controller.closeSetup();
+      case null:
+        break;
+    }
   }
 
   @override
@@ -65,7 +133,7 @@ class _SignageAppState extends State<SignageApp> {
   /// Меню на пульте, F2 или S на клавиатуре открывают настройки (на сенсорном экране — 5 касаний).
   /// Глобальный обработчик не забирает фокус у полей ввода и кнопок.
   bool _onKey(KeyEvent e) {
-    if (e is! KeyDownEvent || controller.phase == Phase.setup) return false;
+    if (e is! KeyDownEvent || _dialogOpen || controller.phase == Phase.setup) return false;
     final k = e.logicalKey;
     if (k == LogicalKeyboardKey.contextMenu || k == LogicalKeyboardKey.f2 || k == LogicalKeyboardKey.keyS) {
       controller.openSetup();
@@ -74,13 +142,22 @@ class _SignageAppState extends State<SignageApp> {
     return false;
   }
 
+  Widget _handleBack(Widget child) => PopScope(
+        canPop: !AutoStart.supported,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _onBack();
+        },
+        child: child,
+      );
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'TVIZION Player',
+      navigatorKey: _navigator,
       theme: ThemeData(brightness: Brightness.dark, colorSchemeSeed: Colors.blue, useMaterial3: true),
-      home: MouseRegion(
+      home: _handleBack(MouseRegion(
         cursor: SystemMouseCursors.none,
         child: Scaffold(
           backgroundColor: Colors.black,
@@ -91,7 +168,12 @@ class _SignageAppState extends State<SignageApp> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ListenableBuilder(listenable: controller, builder: (context, _) => _body()),
+                // Пока открыт диалог, экран под ним меняется (сервер нашёлся и т. п.):
+                // его кнопки не должны забирать фокус пульта у диалога.
+                ExcludeFocus(
+                  excluding: _dialogOpen,
+                  child: ListenableBuilder(listenable: controller, builder: (context, _) => _body()),
+                ),
                 if (_tapHint != null)
                   Positioned(
                     left: 0,
@@ -109,7 +191,7 @@ class _SignageAppState extends State<SignageApp> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 
@@ -478,6 +560,7 @@ class _SetupScreenState extends State<SetupScreen> {
                 OutlinedButton(onPressed: widget.onSearch, child: const Text('Найти сервер или получить код')),
               ],
               const SizedBox(height: 32),
+              const AutoStartSection(),
               _kioskSection(context),
             ],
           ),

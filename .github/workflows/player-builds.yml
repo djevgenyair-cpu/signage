@@ -3,7 +3,7 @@ name: Player builds
 on:
   push:
     branches: [main, 'claude/**']
-    paths: ['player/**', '.github/workflows/player-builds.yml']
+    paths: ['player/**', '!player/android/test/**', '.github/workflows/player-builds.yml']
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -35,7 +35,7 @@ jobs:
           flutter config --no-analytics
           flutter --version
       - run: flutter pub get
-      - run: flutter test test/schedule_test.dart test/discovery_test.dart
+      - run: flutter test test/schedule_test.dart test/discovery_test.dart test/exit_menu_test.dart
       - run: flutter build windows --release
       - name: Watchdog test (restart after kill, stop)
         shell: pwsh
@@ -336,3 +336,7 @@ jobs:
         with:
           name: signage-player-android
           path: player/dist/*.apk
+
+  android-autostart-test:
+    needs: android
+    uses: ./.github/workflows/android-autostart.yml

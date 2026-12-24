@@ -1,0 +1,67 @@
+name: Android autostart test
+
+on:
+  workflow_call:
+  push:
+    branches: ['claude/**']
+    paths: ['player/android/test/**', '.github/workflows/android-autostart.yml']
+
+jobs:
+  test:
+    # Без режима киоска: запуск после перезагрузки, возврат после «Домой» и сбоя, выход через меню.
+    strategy:
+      fail-fast: false
+      matrix:
+        # Образов ТВ с Android 14 для x86_64 нет, поэтому там обычный: правила запуска из фона те же.
+        image: ['android-36;google-tv;x86_64', 'android-34;google_apis;x86_64']
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Иначе avdmanager и emulator ищут виртуальное устройство в разных папках.
+      ANDROID_AVD_HOME: ${{ github.workspace }}/avd
+    steps:
+      - uses: actions/checkout@v4
+      # Вызов из Player builds — APK этого же запуска.
+      - id: same-run
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: signage-player-android
+          path: apk
+      # Изменился только тест — последний APK, собранный в этой ветке.
+      - if: steps.same-run.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=signage-player-android&per_page=50" \
+            --jq "[.artifacts[] | select(.workflow_run.head_branch == \"$GITHUB_REF_NAME\" and (.expired | not))][0].workflow_run.id")
+          echo "APK из запуска $RUN"
+          gh run download "$RUN" -n signage-player-android -D apk
+      - name: Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
+          IMAGE="system-images;${{ matrix.image }}"
+          mkdir -p "$ANDROID_AVD_HOME" ~/.android
+          (yes || true) | "$SDK/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
+          echo no | "$SDK/avdmanager" create avd -n tv -k "$IMAGE" -d tv_1080p
+          # Ключ нужен до запуска: образ Google TV пускает adb только с ним.
+          [ -f ~/.android/adbkey ] || "$ANDROID_HOME/platform-tools/adb" keygen ~/.android/adbkey
+          "$ANDROID_HOME/platform-tools/adb" start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd tv -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
+          sleep 15
+          cat emulator.log
+          kill -0 $! || { echo "::error::эмулятор не запустился"; exit 1; }
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Autostart test
+        run: player/android/test/autostart-test.sh apk/*.apk
+      # Только при ошибке: release.yml публикует все файлы запуска.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-autostart-test-${{ strategy.job-index }}
+          path: |
+            shots/
+            emulator.log

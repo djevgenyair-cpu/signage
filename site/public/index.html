@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Simple Signage: Плеер и Сервер</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Программа для цифровых вывесок. Плеер показывает меню, акции и объявления на телевизоре или мониторе, Сервер управляет всеми экранами из браузера. Один экран бесплатно.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gethelps.ru/">
+<meta property="og:title" content="Simple Signage: Плеер и Сервер для цифровых вывесок">
+<meta property="og:description" content="Меню, акции и объявления на ваших экранах. Управление из браузера, один экран бесплатно.">
+<meta property="og:image" content="https://gethelps.ru/img/og.png">
+<meta name="theme-color" content="#ffc62e">
+<link rel="canonical" href="https://gethelps.ru/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/golos-text-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="band top">
+  <a class="logo" href="#start"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M12 9.5v13l11-6.5z"/></svg>Simple Signage</a>
+  <nav aria-label="Разделы">
+    <a href="#player">Плеер</a>
+    <a href="#server">Сервер</a>
+    <a href="#license">Лицензия</a>
+    <a href="#download">Скачать</a>
+    <a href="#contacts">Контакты</a>
+  </nav>
+</header>
+
+<main>
+<section class="band hero" id="start">
+  <div class="hero-text">
+    <h1>Меню, акции и&nbsp;объявления на&nbsp;ваших экранах</h1>
+    <p>Плеер работает на телевизоре или мониторе. Сервер стоит на вашем компьютере и управляет всеми экранами из браузера.</p>
+    <p class="actions"><a class="btn" href="#download">Скачать</a><a class="more" href="#connect">Как подключить экран</a></p>
+  </div>
+  <div class="scene">
+    <div class="tv">
+      <div class="screen" id="screen">
+        <img src="img/slide-breakfast.webp" width="1280" height="720" alt="Экран кофейни: меню завтраков с ценами" class="on">
+      </div>
+    </div>
+    <div class="day" role="group" aria-label="Время суток на экране">
+      <button type="button" data-list="morning" aria-pressed="true"><b>Утро</b> 8–12</button>
+      <button type="button" data-list="noon" aria-pressed="false"><b>День</b> 12–16</button>
+      <button type="button" data-list="evening" aria-pressed="false"><b>Вечер</b> 16–22</button>
+    </div>
+  </div>
+</section>
+
+<section class="band player" id="player">
+  <div class="head">
+    <h2>Плеер показывает</h2>
+    <p>Приложение для устройства, к которому подключён экран: Android TV и приставки, Windows, macOS, Linux и Raspberry Pi.</p>
+  </div>
+  <ul class="facts">
+    <li><h3>Работает без интернета</h3><p>Файлы хранятся на самом устройстве. Если связь пропала, показ продолжается, и плейлисты по-прежнему сменяются по расписанию.</p></li>
+    <li><h3>Перезапускается сам</h3><p>На компьютерах за плеером следит сторож: если его закрыли, он завис или упал, в течение минуты он снова на экране.</p></li>
+    <li><h3>Находит сервер в сети</h3><p>Адрес вводить не нужно. Если у сервера сменился IP, плеер найдёт его снова.</p></li>
+    <li><h3>Режим киоска на Android</h3><p>Посетитель не выйдет из плеера и не откроет другие приложения на приставке.</p></li>
+  </ul>
+</section>
+
+<section class="band server" id="server">
+  <div class="head">
+    <h2>Сервер управляет</h2>
+    <p>Ставится на ваш компьютер, NAS или сервер. Файлы и настройки остаются у вас, а админка открывается в браузере.</p>
+  </div>
+  <figure class="window">
+    <img src="img/admin-schedule.webp" width="2000" height="1253" loading="lazy" alt="Админка, раздел «Расписание»: неделя группы экранов, плейлисты «Утро», «День» и «Вечер» по часам">
+  </figure>
+  <div class="caption"><h3>Расписание на неделю</h3><p>Протяните мышью по дню, выберите плейлист, и вся группа экранов покажет его в эти часы.</p></div>
+  <div class="pair">
+    <div>
+      <figure class="window"><img src="img/admin-displays.webp" width="2000" height="1253" loading="lazy" alt="Админка, раздел «Экраны»: группы, список экранов и что на них играет"></figure>
+      <h3>Все экраны на одной странице</h3>
+      <p>Видно, какой экран на связи и что он сейчас играет. Экраны собираются в группы, например по адресам. Звук можно выключить отсюда же.</p>
+    </div>
+    <div>
+      <figure class="window"><img src="img/admin-playlists.webp" width="2000" height="1253" loading="lazy" alt="Админка, раздел «Плейлисты»: порядок картинок и время показа каждой"></figure>
+      <h3>Плейлисты из картинок и видео</h3>
+      <p>Порядок меняется перетаскиванием, у каждой картинки своё время показа. Файлу можно задать дату, после которой он исчезнет с экранов.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band connect" id="connect">
+  <h2>Экран подключается по коду</h2>
+  <ol>
+    <li><div class="tv small"><div class="screen"><img src="img/player-code.webp" width="960" height="540" loading="lazy" alt="Плеер показывает код BD2W2R"></div></div><p>Запустите Плеер в той же сети. Он найдёт Сервер и покажет код.</p></li>
+    <li><div class="card"><img src="img/admin-pending.webp" loading="lazy" alt="Админка: экран с кодом BD2W2R ожидает подключения, кнопка «Добавить»"></div><p>В админке сверьте код и нажмите «Добавить».</p></li>
+    <li><div class="tv small"><div class="screen"><img src="img/slide-coffee.webp" width="1280" height="720" loading="lazy" alt="Экран показывает акцию «Кофе и круассан»"></div></div><p>Плеер скачает файлы и начнёт показ.</p></li>
+  </ol>
+</section>
+
+<section class="band license" id="license">
+  <div class="big"><b>1</b><span>экран бесплатно</span></div>
+  <div>
+    <h2>Платите только за&nbsp;дополнительные экраны</h2>
+    <p>Каждый экран оплачивается один раз, абонентской платы нет. После оплаты вы получаете код и вводите его в админке. Дальше лицензия работает без интернета.</p>
+    <p>Экран можно заменить: удалённый освобождает место для нового. При переезде на другой сервер лицензии переносятся.</p>
+    <p class="todo" data-todo="price">Цена за экран: уточняется</p>
+  </div>
+</section>
+
+<section class="band download" id="download">
+  <div class="head">
+    <h2>Скачать</h2>
+    <p>Версия <span id="version">0.5.1</span>. Сначала поставьте Сервер, потом Плеер на каждое устройство с экраном.</p>
+  </div>
+  <div class="files">
+    <div>
+      <h3>Сервер</h3>
+      <ul>
+        <li><a data-file="signage-server-setup-{v}.exe" href="https://github.com/djevgenyair-cpu/signage/releases/download/v0.5.1/signage-server-setup-0.5.1.exe">Windows</a><span>10, 11 и Server 2019 или новее</span></li>
+        <li><a data-file="signage-server_{v}_amd64.deb" href="https://github.com/djevgenyair-cpu/signage/releases/download/v0.5.1/signage-server_0.5.1_amd64.deb">Debian и Ubuntu</a><span>Debian 12, Ubuntu 22.04 или новее</span></li>
+        <li><a data-file="signage-server_{v}_arm64.deb" href="https://github.com/djevgenyair-cpu/signage/releases/download/v0.5.1/signage-server_0.5.1_arm64.deb">Raspberry Pi и другие ARM</a><span>64-разрядная система</span></li>
+        <li><a href="https://github.com/djevgenyair-cpu/signage/blob/main/docs/server-synology.md">Synology</a><span>инструкция для Container Manager</span></li>
+      </ul>
+    </div>
+    <div>
+      <h3>Плеер</h3>
+      <ul>
+        <li><a data-file="signage-player-{v}.apk" href="https://github.com/djevgenyair-cpu/signage/releases/download/v0.5.1/signage-player-0.5.1.apk">Android</a><span>Android TV и приставки</span></li>
+        <li><a data-file="signage-player-setup-{v}.exe" href="https://github.com/djevgenyair-cpu/signage/releases/download/v0.5.1/signage-player-setup-0.5.1.exe">Windows</a><span>10 и 11</span></li>
+        <li><a data-file="signage-player-{v}.pkg" href="https://github.com/djevgenyair-cpu/signage/releases/download/v0.5.1/signage-player-0.5.1.pkg">macOS</a><span>12 или новее</span></li>
+        <li><a data-file="signage-player_{v}_amd64.deb" href="https://github.com/djevgenyair-cpu/signage/releases/download/v0.5.1/signage-player_0.5.1_amd64.deb">Debian и Ubuntu</a><span>Debian 12, Ubuntu 24.04 или новее</span></li>
+        <li><a data-file="signage-player_{v}_arm64.deb" href="https://github.com/djevgenyair-cpu/signage/releases/download/v0.5.1/signage-player_0.5.1_arm64.deb">Raspberry Pi и другие ARM</a><span>64-разрядная система</span></li>
+      </ul>
+    </div>
+  </div>
+  <p class="note">Windows может предупредить о неизвестном издателе: нажмите «Подробнее», затем «Выполнить в любом случае». На Mac откройте установщик правой кнопкой мыши и выберите «Открыть».</p>
+</section>
+
+<section class="band contacts" id="contacts">
+  <h2>Купить лицензию или&nbsp;задать вопрос</h2>
+  <dl>
+    <div><dt>Телефон</dt><dd class="todo" data-todo="phone">уточняется</dd></div>
+    <div><dt>Почта</dt><dd class="todo" data-todo="email">уточняется</dd></div>
+    <div><dt>Мессенджер</dt><dd class="todo" data-todo="messenger">уточняется</dd></div>
+  </dl>
+</section>
+</main>
+
+<footer class="band foot">
+  <span>Simple Signage</span>
+  <a href="https://github.com/djevgenyair-cpu/signage/blob/main/docs/install-debian-ubuntu.md">Установка на Debian и Ubuntu</a>
+  <a href="https://github.com/djevgenyair-cpu/signage/releases">Все версии</a>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>

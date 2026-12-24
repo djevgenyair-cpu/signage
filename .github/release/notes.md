@@ -1,22 +1,27 @@
+> **Программа переименована в TVIZION.** Сервер на Windows, Debian и Ubuntu обновляется поверх версии 0.5.1
+> (Signage): данные, порт, логин и пароль сохраняются. Плеер ставится как новая программа: на Android и в Windows
+> удалите старый Signage Player, затем привяжите экран заново. На Android ещё раз выдайте разрешение
+> «Поверх других приложений».
+
 ## Плеер
 
 | Файл | Для чего |
 |---|---|
-| `signage-player-setup-*.exe` | **Windows 10/11 x64.** Установщик плеера вместе со сторожем |
-| `signage-player-windows-x64.zip` | Windows, переносная версия без установки |
-| `signage-player_*_amd64.deb` | **Debian 12/13, Ubuntu 24.04+ (x86-64).** `sudo apt install ./signage-player_*_amd64.deb` |
-| `signage-player_*_arm64.deb` | **Debian 12/13, Ubuntu 24.04+, Raspberry Pi OS 64-bit (ARM64)** |
-| `signage-player-linux-*.tar.gz` | Linux amd64/arm64, архив без установки (нужен `libmpv2`) |
-| `signage-player-*.pkg` | **macOS 12+ (Intel и Apple Silicon).** Установщик плеера вместе со сторожем |
-| `signage-player-*.apk` | **Android TV и Android-приставки.** Режим киоска — см. README |
+| `tvizion-player-setup-*.exe` | **Windows 10/11 x64.** Установщик плеера вместе со сторожем |
+| `tvizion-player-windows-x64.zip` | Windows, переносная версия без установки |
+| `tvizion-player_*_amd64.deb` | **Debian 12/13, Ubuntu 24.04+ (x86-64).** `sudo apt install ./tvizion-player_*_amd64.deb` |
+| `tvizion-player_*_arm64.deb` | **Debian 12/13, Ubuntu 24.04+, Raspberry Pi OS 64-bit (ARM64)** |
+| `tvizion-player-linux-*.tar.gz` | Linux amd64/arm64, архив без установки (нужен `libmpv2`) |
+| `tvizion-player-*.pkg` | **macOS 12+ (Intel и Apple Silicon).** Установщик плеера вместе со сторожем |
+| `tvizion-player-*.apk` | **Android TV и Android-приставки.** Режим киоска — см. README |
 
 **Сторож.** Плеер запускается при входе в систему и перезапускается, если его закрыли, он упал
 или завис (60 секунд без «пульса»).
 - Windows: значок в трее, через него можно «Остановить сторожа» (плеер продолжит работать) или
   «Закрыть плеер и сторожа». Те же пункты есть в меню «Пуск».
-- Debian/Ubuntu: плеер работает как пользовательская служба systemd, остановить: `systemctl --user stop signage-player`.
+- Debian/Ubuntu: плеер работает как пользовательская служба systemd, остановить: `systemctl --user stop tvizion-player`.
 - macOS: сторож работает через launchd. Остановить его можно в меню «Сторож» (подведите курсор к верху экрана)
-  или командой `signage-watchdog stop-watchdog`, а закрыть плеер вместе со сторожем — командой `signage-watchdog stop`.
+  или командой `tvizion-watchdog stop-watchdog`, а закрыть плеер вместе со сторожем — командой `tvizion-watchdog stop`.
 
 Для экрана без клавиатуры включите автоматический вход пользователя.
 
@@ -24,19 +29,19 @@
 
 | Файл | Для чего |
 |---|---|
-| `signage-server-setup-*.exe` | **Windows 10/11, Server 2019+ x64.** Служба «TVIZION Server» |
-| `signage-server_*_amd64.deb` | **Debian 12+, Ubuntu 22.04+ (x86-64).** `sudo apt install ./signage-server_*_amd64.deb` |
-| `signage-server_*_arm64.deb` | **Debian 12+, Ubuntu 22.04+, Raspberry Pi OS 64-bit (ARM64)** |
+| `tvizion-server-setup-*.exe` | **Windows 10/11, Server 2019+ x64.** Служба «TVIZION Server» |
+| `tvizion-server_*_amd64.deb` | **Debian 12+, Ubuntu 22.04+ (x86-64).** `sudo apt install ./tvizion-server_*_amd64.deb` |
+| `tvizion-server_*_arm64.deb` | **Debian 12+, Ubuntu 22.04+, Raspberry Pi OS 64-bit (ARM64)** |
 
 Node.js уже встроен в пакеты. Сервер работает как служба: запускается при загрузке системы без
 входа пользователя и перезапускается при сбое.
 - Вход в админку по логину и паролю. Их задают при установке, а меняют в админке:
   **Настройки → Учётная запись**.
 - Windows: установщик спрашивает порт, логин и пароль администратора и открывает порты в
-  брандмауэре: админку и автопоиск (UDP 41980). Данные хранятся в `C:\ProgramData\Signage Server`.
+  брандмауэре: админку и автопоиск (UDP 41980). Данные хранятся в `C:\ProgramData\TVIZION Server`.
 - Debian/Ubuntu: установщик спрашивает логин и пароль. Если пароль не задан, генерируется
   случайный и показывается в конце установки. Настройки лежат в
-  `/etc/signage-server/signage-server.env`, данные в `/var/lib/signage-server`.
+  `/etc/tvizion-server/tvizion-server.env`, данные в `/var/lib/tvizion-server`.
 
 Плеер в той же сети сам находит сервер и сразу показывает код подключения. В админке экран
 появляется в «Ожидают подключения», его добавляют одной кнопкой.

@@ -1,4 +1,4 @@
-package com.simplesignage.signage_player
+package ru.tvizion.player
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -94,7 +94,7 @@ class ReturnService : Service() {
     }
 
     companion object {
-        private const val TAG = "SignageReturn"
+        private const val TAG = "TvizionReturn"
         private const val CHANNEL = "player"
         private const val NOTIFICATION_ID = 1
         private const val RETURN_DELAY_MS = 30_000L

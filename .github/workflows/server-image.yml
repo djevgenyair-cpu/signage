@@ -20,7 +20,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t signage-server:ci server
+      - run: docker build -t tvizion-server:ci server
       - name: Smoke test (compose, login, restart, discovery)
         run: |
           set -eu
@@ -29,7 +29,7 @@ jobs:
           cat > "$DIR/docker-compose.override.yml" <<'EOF'
           services:
             signage-server:
-              image: signage-server:ci
+              image: tvizion-server:ci
               environment:
                 ADMIN_LOGIN: ci@example.com
                 ADMIN_PASSWORD: ci-pass-1
@@ -49,7 +49,7 @@ jobs:
           # Обновление образа = новый контейнер с той же папкой data.
           docker compose down; docker compose up -d --pull never; up
           login ci@example.com panel-pass >/dev/null || fail 'после пересоздания контейнера данные потеряны'
-          docker run --rm --network host signage-server:ci node -e '
+          docker run --rm --network host tvizion-server:ci node -e '
             const s = require("dgram").createSocket("udp4");
             const t = setTimeout(() => { console.error("нет ответа на автопоиск"); process.exit(1); }, 3000);
             s.on("message", (m) => { const j = JSON.parse(m); if (j.signage !== 1 || j.port !== 8085) process.exit(1);
@@ -59,7 +59,7 @@ jobs:
           docker compose down
           echo "OK: ${{ matrix.arch }}"
 
-  # Образ сервера для Docker и Synology Container Manager: ghcr.io/<владелец>/signage-server:latest.
+  # Образ сервера для Docker и Synology Container Manager: ghcr.io/<владелец>/tvizion-server:latest.
   image:
     needs: test
     if: github.ref == 'refs/heads/main'
@@ -77,11 +77,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: name
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/signage-server" >> "$GITHUB_OUTPUT"
+        run: echo "base=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: server
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.name.outputs.image }}:latest,${{ steps.name.outputs.image }}:${{ github.sha }}
+          # signage-server — прежнее имя: на него настроены уже установленные контейнеры.
+          tags: |
+            ${{ steps.name.outputs.base }}/tvizion-server:latest
+            ${{ steps.name.outputs.base }}/tvizion-server:${{ github.sha }}
+            ${{ steps.name.outputs.base }}/signage-server:latest
+            ${{ steps.name.outputs.base }}/signage-server:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}

@@ -32,6 +32,6 @@ Future<void> main() async {
     // На некоторых системах блокировка сна недоступна — не критично.
   }
 
-  runApp(const SignageApp());
+  runApp(const TvizionApp());
   Watchdog.start();
 }

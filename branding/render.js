@@ -37,7 +37,7 @@ const PLUM = '#2b2350';
   }
 
   await ico('player/windows/runner/resources/app_icon.ico', () => player);
-  await ico('server/packaging/windows/signage-server.ico', (s) => (s <= 32 ? serverSmall : server));
+  await ico('server/packaging/windows/tvizion-server.ico', (s) => (s <= 32 ? serverSmall : server));
 
   // macOS: вокруг иконки поля, как у системных
   for (const s of [16, 32, 64, 128, 256, 512, 1024]) {
@@ -52,6 +52,6 @@ const PLUM = '#2b2350';
   }
   await png(`${res}/drawable-xhdpi/tv_banner.png`, logoDark, 320, 180, 264, PLUM);
 
-  await png(path.join(root, 'player/linux/packaging/signage-player.png'), player, 256);
+  await png(path.join(root, 'player/linux/packaging/tvizion-player.png'), player, 256);
   await browser.close();
 })();

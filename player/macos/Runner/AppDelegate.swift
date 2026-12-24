@@ -2,15 +2,15 @@ import Cocoa
 import FlutterMacOS
 
 /// Сторож на macOS — агенты launchd (см. macos/packaging):
-///   com.simplesignage.signage-player            — запускает плеер при входе и перезапускает
+///   ru.tvizion.player.agent            — запускает плеер при входе и перезапускает
 ///                                                 при закрытии или сбое (KeepAlive);
-///   com.simplesignage.signage-player.hangcheck  — раз в 15 с проверяет пульс и закрывает
+///   ru.tvizion.player.agent.hangcheck  — раз в 15 с проверяет пульс и закрывает
 ///                                                 зависший плеер, launchd запускает его снова.
 /// Сторож выключен, пока существует файл [Watchdog.stopFile].
 enum Watchdog {
-  static let label = "com.simplesignage.signage-player"
+  static let label = "ru.tvizion.player.agent"
   static let agentPlist = "/Library/LaunchAgents/\(label).plist"
-  static let stopFile = "/private/tmp/signage-player-watchdog.stopped"
+  static let stopFile = "/private/tmp/tvizion-player-watchdog.stopped"
 
   static var installed: Bool { FileManager.default.fileExists(atPath: agentPlist) }
   static var runningUnderLaunchd: Bool {

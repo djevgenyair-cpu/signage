@@ -2,7 +2,7 @@
 Type=Application
 Name=TVIZION Player
 Comment=Автозапуск плеера цифровых вывесок под присмотром systemd
-Exec=/opt/signage-player/signage-player-start
+Exec=/opt/tvizion-player/tvizion-player-start
 Terminal=false
 NoDisplay=true
 X-GNOME-Autostart-enabled=true

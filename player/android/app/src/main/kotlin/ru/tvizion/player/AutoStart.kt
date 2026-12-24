@@ -1,4 +1,4 @@
-package com.simplesignage.signage_player
+package ru.tvizion.player
 
 import android.app.Activity
 import android.content.Context
@@ -17,7 +17,7 @@ import android.util.Log
  * Если плеер назначен владельцем устройства, всем управляет Kiosk, а возврат отключён.
  */
 object AutoStart {
-    private const val TAG = "SignageAutoStart"
+    private const val TAG = "TvizionAutoStart"
     private const val PREFS = "autostart"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_EXITED = "exited"

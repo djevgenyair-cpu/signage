@@ -6,13 +6,13 @@ import 'dart:io';
 /// Плеер раз в [interval] подаёт «пульс» из главного потока: если интерфейс
 /// завис, таймер не срабатывает, пульс пропадает, и сторож перезапускает плеер.
 ///
-/// * Windows: пульс — время изменения файла `%LOCALAPPDATA%\SignagePlayer\player.heartbeat`,
-///   его читает `signage_watchdog.exe`. Сторожа можно закрыть (значок в трее) —
+/// * Windows: пульс — время изменения файла `%LOCALAPPDATA%\TvizionPlayer\player.heartbeat`,
+///   его читает `tvizion_watchdog.exe`. Сторожа можно закрыть (значок в трее) —
 ///   тогда плеер просто работает без перезапусков.
 /// * Linux: пульс отправляется в systemd (`WATCHDOG=1`), если плеер запущен
-///   службой `signage-player.service` с `WatchdogSec`.
-/// * macOS: пульс — файл `~/Library/Application Support/SignagePlayer/player.heartbeat`,
-///   его проверяет агент launchd `com.simplesignage.signage-player.hangcheck`.
+///   службой `tvizion-player.service` с `WatchdogSec`.
+/// * macOS: пульс — файл `~/Library/Application Support/TvizionPlayer/player.heartbeat`,
+///   его проверяет агент launchd `ru.tvizion.player.agent.hangcheck`.
 class Watchdog {
   Watchdog._();
 
@@ -26,7 +26,7 @@ class Watchdog {
     if (Platform.isWindows) {
       final base = Platform.environment['LOCALAPPDATA'];
       if (base == null) return;
-      _dir = Directory('$base\\SignagePlayer');
+      _dir = Directory('$base\\TvizionPlayer');
       try {
         _dir!.createSync(recursive: true);
       } catch (_) {
@@ -35,7 +35,7 @@ class Watchdog {
     } else if (Platform.isMacOS) {
       final home = Platform.environment['HOME'];
       if (home == null) return;
-      _dir = Directory('$home/Library/Application Support/SignagePlayer');
+      _dir = Directory('$home/Library/Application Support/TvizionPlayer');
       try {
         _dir!.createSync(recursive: true);
       } catch (_) {

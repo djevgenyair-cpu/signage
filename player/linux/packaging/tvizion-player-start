@@ -4,4 +4,4 @@
 # а Xfce, LXQt, LXDE и Raspberry Pi OS — нет.
 systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_RUNTIME_DIR \
   XDG_SESSION_TYPE XDG_CURRENT_DESKTOP DBUS_SESSION_BUS_ADDRESS 2>/dev/null
-exec systemctl --user start signage-player.service
+exec systemctl --user start tvizion-player.service

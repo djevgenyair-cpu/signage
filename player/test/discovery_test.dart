@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:signage_player/src/discovery.dart';
+import 'package:tvizion_player/src/discovery.dart';
 
 void main() {
   test('автопоиск находит сервер по широковещательному запросу', () async {

@@ -1,4 +1,4 @@
-# signage_player
+# TVIZION Player
 
 A new Flutter project.
 

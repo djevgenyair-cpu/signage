@@ -1,4 +1,4 @@
-Template: signage-server/admin-login
+Template: tvizion-server/admin-login
 Type: string
 Default:
 Description: E-mail администратора (логин):
@@ -7,7 +7,7 @@ Description: E-mail администратора (логин):
  придёт код подтверждения. Оставьте пустым — логин будет admin, работает 1 бесплатный экран.
  Позже логин можно сменить в админ-панели, раздел «Настройки».
 
-Template: signage-server/admin-password
+Template: tvizion-server/admin-password
 Type: password
 Description: Пароль администратора:
  Не короче 4 символов: латинские буквы, цифры и знаки, без пробелов и кавычек.

@@ -4,11 +4,15 @@
 # при обновлении действуют прежние, а сменить их можно в админ-панели.
 set -e
 . /usr/share/debconf/confmodule
-ENV=/etc/signage-server/signage-server.env
-if [ -f "$ENV" ] && grep -q '^ADMIN_PASSWORD=.' "$ENV"; then
-  exit 0
-fi
-db_input high signage-server/admin-login || true
-db_input high signage-server/admin-password || true
+ENV=/etc/tvizion-server/tvizion-server.env
+# До 0.5.1 включительно пакет назывался signage-server: его настройки перенесёт postinst.
+OLD_ENV=/etc/signage-server/signage-server.env
+for F in "$ENV" "$OLD_ENV"; do
+  if [ -f "$F" ] && grep -q '^ADMIN_PASSWORD=.' "$F"; then
+    exit 0
+  fi
+done
+db_input high tvizion-server/admin-login || true
+db_input high tvizion-server/admin-password || true
 db_go || true
 exit 0

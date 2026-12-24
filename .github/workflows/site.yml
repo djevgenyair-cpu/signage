@@ -11,10 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t signage-site:ci site
-      - run: site/test.sh signage-site:ci
+      - run: docker build -t tvizion-site:ci site
+      - run: site/test.sh tvizion-site:ci
 
-  # Образ сайта для Docker и Synology Container Manager: ghcr.io/<владелец>/signage-site:latest.
+  # Образ сайта для Docker и Synology Container Manager: ghcr.io/<владелец>/tvizion-site:latest.
   image:
     needs: test
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
@@ -32,11 +32,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: name
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/signage-site" >> "$GITHUB_OUTPUT"
+        run: echo "base=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: site
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.name.outputs.image }}:latest,${{ steps.name.outputs.image }}:${{ github.sha }}
+          # signage-site — прежнее имя: на него настроены уже установленные контейнеры.
+          tags: |
+            ${{ steps.name.outputs.base }}/tvizion-site:latest
+            ${{ steps.name.outputs.base }}/tvizion-site:${{ github.sha }}
+            ${{ steps.name.outputs.base }}/signage-site:latest
+            ${{ steps.name.outputs.base }}/signage-site:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}

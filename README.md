@@ -110,11 +110,13 @@ npm test        # тесты лицензий и лимита экранов
 Админка: http://localhost:8080. Через Docker:
 
 ```bash
-docker run -d --init --network host -v signage-data:/data -e ADMIN_LOGIN=you@example.com -e ADMIN_PASSWORD=секрет ghcr.io/djevgenyair-cpu/signage-server:latest
+docker run -d --init --network host -v tvizion-data:/data -e ADMIN_LOGIN=you@example.com -e ADMIN_PASSWORD=секрет ghcr.io/djevgenyair-cpu/signage-server:latest
 ```
 
+Если контейнер раньше запускался с томом `signage-data`, оставьте прежнее имя тома: в нём данные.
+
 Готовый compose — [server/docker-compose.yml](server/docker-compose.yml). Собрать образ самому:
-`docker build -t signage-server server`.
+`docker build -t tvizion-server server`.
 
 Автопоиск в Docker: широковещательные пакеты не проходят в контейнер через `-p`, поэтому нужен
 `--network host` (или вводите адрес сервера на плеерах вручную).
@@ -137,7 +139,7 @@ docker run -d --init --network host -v signage-data:/data -e ADMIN_LOGIN=you@exa
 ### Экраны в других сетях
 
 1. В админке: **Настройки → Внешний адрес** — адрес, по которому сервер открывается из интернета, например
-   `https://signage.example.ru` ([как настроить домен и HTTPS](docs/server-synology.md#доступ-по-домену-и-https)).
+   `https://tvizion.example.ru` ([как настроить домен и HTTPS](docs/server-synology.md#доступ-по-домену-и-https)).
 2. Включите плеер. Сервера в его сети нет, поэтому через несколько секунд он покажет код `XXXX-XXXX`.
 3. Введите код в **Экраны → Добавить экран**. Экран подключится сам, сразу с названием, группой и плейлистом из формы.
 
@@ -183,41 +185,44 @@ docker run -d --init --network host -v signage-data:/data -e ADMIN_LOGIN=you@exa
 
 ### Установка сервера на Ubuntu
 
-Скачайте `signage-server_<версия>_amd64.deb` (или `_arm64.deb` для ARM) из сборки
+Скачайте `tvizion-server_<версия>_amd64.deb` (или `_arm64.deb` для ARM) из сборки
 **Server packages** в GitHub Actions и выполните:
 
 ```bash
-sudo apt install ./signage-server_0.5.1_amd64.deb
+sudo apt install ./tvizion-server_0.6.0_amd64.deb
 ```
 
 Установщик спросит e-mail (логин) и пароль администратора (пустой пароль — будет создан случайный).
-Пакет содержит собственный Node.js, ставит службу `signage-server` и выводит адрес
+Пакет содержит собственный Node.js, ставит службу `tvizion-server` и выводит адрес
 админки и логин. Подробно: [docs/install-debian-ubuntu.md](docs/install-debian-ubuntu.md).
 
 | | |
 |---|---|
-| Настройки (порт; сброс пароля) | `/etc/signage-server/signage-server.env`, затем `sudo systemctl restart signage-server` |
-| Данные (база, медиа) | `/var/lib/signage-server` |
-| Журнал | `journalctl -u signage-server -f` |
-| Удаление | `sudo apt remove signage-server` — данные остаются; `sudo apt purge signage-server` — удалить всё |
+| Настройки (порт; сброс пароля) | `/etc/tvizion-server/tvizion-server.env`, затем `sudo systemctl restart tvizion-server` |
+| Данные (база, медиа) | `/var/lib/tvizion-server` |
+| Журнал | `journalctl -u tvizion-server -f` |
+| Удаление | `sudo apt remove tvizion-server` — данные остаются; `sudo apt purge tvizion-server` — удалить всё |
 
 Обновление — так же, `sudo apt install ./новый.deb`: логин, пароль и данные сохраняются.
 
 ### Установка сервера на Windows
 
-Запустите `signage-server-setup-<версия>.exe` (Windows 10/11, Server 2019+, x64).
+Запустите `tvizion-server-setup-<версия>.exe` (Windows 10/11, Server 2019+, x64).
 Установщик спросит порт, логин и пароль администратора, зарегистрирует службу
 **TVIZION Server** (автозапуск, перезапуск при сбое) и откроет порт в брандмауэре.
 
 | | |
 |---|---|
-| Данные и журналы | `C:\ProgramData\Signage Server` |
+| Данные и журналы | `C:\ProgramData\TVIZION Server` |
 | Админка | Пуск → TVIZION Server → Админ-панель |
-| Тихая установка | `signage-server-setup.exe /VERYSILENT /PORT=8080 /ADMINLOGIN=you@example.com /ADMINPASSWORD=секрет` |
+| Тихая установка | `tvizion-server-setup.exe /VERYSILENT /PORT=8080 /ADMINLOGIN=you@example.com /ADMINPASSWORD=секрет` |
 
 Обновление — запустить новый установщик и оставить пароль пустым: сохранятся логин и пароль,
 в том числе заданные в админке. Новый пароль в установщике заменяет прежний — так сбрасывается забытый.
 При удалении данные в `ProgramData` остаются.
+
+До 0.5.1 включительно программа называлась Signage Server. Новый установщик сам заменит её: переименует
+`C:\ProgramData\Signage Server`, службу и папку программы, сохранит порт, логин, пароль и ролики.
 
 ## Плеер
 
@@ -233,7 +238,7 @@ flutter test
 Проверка связки с живым сервером (регистрация, привязка, манифест, скачивание в кэш):
 
 ```bash
-SIGNAGE_SERVER=http://localhost:8080 SIGNAGE_ADMIN_LOGIN=admin SIGNAGE_ADMIN_PASSWORD=секрет flutter test test/server_integration_test.dart
+TVIZION_SERVER=http://localhost:8080 TVIZION_ADMIN_LOGIN=admin TVIZION_ADMIN_PASSWORD=секрет flutter test test/server_integration_test.dart
 ```
 
 Сборка:
@@ -258,7 +263,7 @@ APK не встанет поверх версии из выпуска. Хран�
 
 ### Android-приставки
 
-Установка: `adb install signage-player-0.5.1.apk` или с флешки через файловый менеджер.
+Установка: `adb install tvizion-player-0.6.0.apk` или с флешки через файловый менеджер.
 Релизный APK подписан отладочным ключом — для распространения заведите свой (`android/key.properties`).
 
 **Режим киоска (рекомендуется для вывесок).** Плеер назначается владельцем устройства
@@ -272,9 +277,9 @@ APK не встанет поверх версии из выпуска. Хран�
 аккаунтов Google** (иначе Android откажет):
 
 ```bash
-adb install signage-player-0.5.1.apk
-adb shell dpm set-device-owner com.simplesignage.signage_player/.SignageAdminReceiver
-adb shell am start -n com.simplesignage.signage_player/.MainActivity
+adb install tvizion-player-0.6.0.apk
+adb shell dpm set-device-owner ru.tvizion.player/.TvizionAdminReceiver
+adb shell am start -n ru.tvizion.player/.MainActivity
 ```
 
 Обслуживание: клавиша **Меню** на пульте → экран настроек → «Выключить режим киоска».
@@ -290,7 +295,7 @@ adb shell am start -n com.simplesignage.signage_player/.MainActivity
 есть в его настройках. Если на приставке нет такого экрана, выполните на компьютере:
 
 ```bash
-adb shell appops set com.simplesignage.signage_player SYSTEM_ALERT_WINDOW allow
+adb shell appops set ru.tvizion.player SYSTEM_ALERT_WINDOW allow
 adb shell appops write-settings
 ```
 
@@ -317,8 +322,8 @@ Android 14 записывает разрешение на диск не сраз
 
 ### Windows
 
-Установщик `signage-player-setup-<версия>.exe` ставит плеер вместе со **сторожем**
-(`signage_watchdog.exe`). Сторож запускается при входе в Windows и запускает плеер, а затем
+Установщик `tvizion-player-setup-<версия>.exe` ставит плеер вместе со **сторожем**
+(`tvizion_watchdog.exe`). Сторож запускается при входе в Windows и запускает плеер, а затем
 перезапускает его, если плеер закрыли (в том числе через Диспетчер задач), он упал или
 завис (60 с без «пульса»). Если плеер падает больше 5 раз за минуту, сторож делает паузу на 30 с.
 
@@ -328,30 +333,30 @@ Android 14 записывает разрешение на диск не сраз
 |---|---|
 | Значок в трее → «Остановить сторожа» | сторож закрывается, плеер работает дальше |
 | Значок в трее → «Закрыть плеер и сторожа» | закрываются оба |
-| Пуск → TVIZION Player → тот же пункт, или `signage_watchdog.exe --stop-watchdog` / `--stop` | то же из меню или командной строки |
+| Пуск → TVIZION Player → тот же пункт, или `tvizion_watchdog.exe --stop-watchdog` / `--stop` | то же из меню или командной строки |
 | Пуск → TVIZION Player | снова запустить сторожа и плеер |
 
-Журнал сторожа: `%LOCALAPPDATA%\SignagePlayer\watchdog.log`. Для экрана без клавиатуры
+Журнал сторожа: `%LOCALAPPDATA%\TvizionPlayer\watchdog.log`. Для экрана без клавиатуры
 включите автоматический вход пользователя в Windows (`netplwiz`).
 
 ### macOS 12+
 
-Установщик `signage-player-<версия>.pkg` ставит «TVIZION Player» в «Программы» и включает
+Установщик `tvizion-player-<версия>.pkg` ставит «TVIZION Player» в «Программы» и включает
 **сторожа** через launchd. Сторож запускает плеер при входе пользователя и перезапускает его,
 если плеер закрыли (в том числе через ⌘Q или «Завершить принудительно»), он упал или завис
 (60 секунд без «пульса»; проверка идёт раз в 15 секунд).
 
 | Как | Что происходит |
 |---|---|
-| Меню «Сторож» → «Остановить сторожа» или `signage-watchdog stop-watchdog` | плеер работает дальше, но больше не перезапускается |
-| Меню «Сторож» → «Закрыть плеер и сторожа» или `signage-watchdog stop` | закрываются оба |
-| Открыть TVIZION Player из «Программ» или `signage-watchdog start` | сторож снова включается, плеер запускается |
-| `signage-watchdog status` | состояние сторожа и плеера |
+| Меню «Сторож» → «Остановить сторожа» или `tvizion-watchdog stop-watchdog` | плеер работает дальше, но больше не перезапускается |
+| Меню «Сторож» → «Закрыть плеер и сторожа» или `tvizion-watchdog stop` | закрываются оба |
+| Открыть TVIZION Player из «Программ» или `tvizion-watchdog start` | сторож снова включается, плеер запускается |
+| `tvizion-watchdog status` | состояние сторожа и плеера |
 
 В полноэкранном режиме меню появляется, если подвести курсор к верху экрана. Остановленный сторож
 остаётся выключенным до перезагрузки или команды `start`. Журнал сторожа:
-`~/Library/Logs/SignagePlayer/watchdog.log`. Удаление:
-`sudo "/Library/Application Support/SignagePlayer/uninstall.sh"`.
+`~/Library/Logs/TvizionPlayer/watchdog.log`. Удаление:
+`sudo "/Library/Application Support/TvizionPlayer/uninstall.sh"`.
 
 Установщик не подписан Apple: при первом открытии щёлкните по нему правой кнопкой → «Открыть».
 Для экрана без клавиатуры включите автоматический вход: «Системные настройки» → «Пользователи и группы».
@@ -359,15 +364,15 @@ Android 14 записывает разрешение на диск не сраз
 
 ### Linux (Debian 12/13, Ubuntu 24.04+, Raspberry Pi OS 64-bit)
 
-`sudo apt install ./signage-player_<версия>_amd64.deb` (или `_arm64.deb` для ARM) — плеер ставится как пользовательская
+`sudo apt install ./tvizion-player_<версия>_amd64.deb` (или `_arm64.deb` для ARM) — плеер ставится как пользовательская
 служба systemd: запускается при входе в графический сеанс и перезапускается при закрытии,
 сбое или зависании (`WatchdogSec=60`).
 
 ```bash
-systemctl --user stop signage-player     # остановить (перезапусков не будет до входа в сеанс)
-systemctl --user start signage-player    # запустить
-systemctl --user disable signage-player  # отключить автозапуск для себя
-journalctl --user -u signage-player -f   # журнал
+systemctl --user stop tvizion-player     # остановить (перезапусков не будет до входа в сеанс)
+systemctl --user start tvizion-player    # запустить
+systemctl --user disable tvizion-player  # отключить автозапуск для себя
+journalctl --user -u tvizion-player -f   # журнал
 ```
 
 ## API плеера
@@ -384,7 +389,7 @@ journalctl --user -u signage-player -f   # журнал
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME=$HOME/Library/Android/sdk
 export PATH="$HOME/development/flutter/bin:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-emulator -avd signage_tv -gpu host     # эмулятор Android TV 1080p
+emulator -avd tvizion_tv -gpu host     # эмулятор Android TV 1080p
 ```
 
 С эмулятора сервер на компьютере доступен по адресу `http://10.0.2.2:8080`.

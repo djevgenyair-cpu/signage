@@ -113,6 +113,24 @@ test('портал: ключи, активация, повтор, чужой с�
   assert.match(form.headers.get('content-disposition'), /license-a1b2c3d4e5f60718\.lic/);
   assert.ok(JSON.parse(await form.text()).sig);
 
+  // Удаление ключа: только отозванного; удалённый код больше не активируется.
+  assert.equal((await call(`/api/admin/codes/${d.data[0].id}`, { method: 'DELETE', token })).status, 409, 'активный ключ не удаляется');
+  const licBefore = (await call('/api/license', { method: 'POST', body: { serverId: srv } })).data.maxDisplays;
+  assert.equal((await call(`/api/admin/codes/${b.id}`, { method: 'DELETE', token })).status, 200);
+  assert.equal((await call('/api/license', { method: 'POST', body: { serverId: srv } })).data.maxDisplays, licBefore, 'лицензия не меняется');
+  assert.equal((await call('/api/activate', { method: 'POST', body: { code: b.code, serverId: srv } })).status, 404);
+
+  // Удаление клиента: нельзя, пока есть активированные ключи; остальные ключи остаются без клиента.
+  const del = await call(`/api/admin/customers/${a.customerId}`, { method: 'DELETE', token });
+  assert.equal(del.status, 409);
+  assert.match(del.data.error, /активированных ключей: 1/);
+  await call(`/api/admin/codes/${a.id}/unbind`, { method: 'POST', token });
+  assert.equal((await call(`/api/admin/customers/${a.customerId}`, { method: 'DELETE', token })).status, 200);
+  assert.equal((await call(`/api/admin/customers/${a.customerId}`, { token })).status, 404);
+  const left = (await call('/api/admin/codes', { token })).data.find((x) => x.id === a.id);
+  assert.equal(left.customerId, null);
+  assert.equal((await call('/api/activate', { method: 'POST', body: { code: a.code, serverId: srv } })).status, 200, 'новый ключ без клиента активируется');
+
   const logRows = (await call('/api/admin/log', { token })).data;
   assert.ok(logRows.some((x) => x.action === 'revoke'));
 });

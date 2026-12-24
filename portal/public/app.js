@@ -119,25 +119,31 @@ async function viewKeys(view) {
     const st = $('#status', view).value;
     const rows = await api(`/codes?q=${encodeURIComponent(q)}&status=${st}`);
     $('#codes', view).innerHTML = rows.length
-      ? `<table><thead><tr><th>Ключ</th><th>Клиент</th><th>Экраны</th><th>Аккаунты</th><th>Статус</th><th>Сервер</th><th>Создан</th><th>Основание</th><th></th></tr></thead><tbody>
+      ? `<div class="table-wrap"><table><thead><tr><th>Ключ</th><th>Клиент</th><th title="Экраны · аккаунты">Экр. · акк.</th><th>Статус</th><th>Сервер</th><th>Основание</th><th></th></tr></thead><tbody>
         ${rows.map((r) => `<tr>
-          <td style="white-space:nowrap"><code>${esc(r.code)}</code> <button class="secondary small" data-copy="${esc(r.code)}">⧉</button></td>
-          <td>${r.customerId ? `<a href="#customers/${r.customerId}">${esc(r.customer)}</a>` : '<span class="muted">—</span>'}</td>
-          <td>${r.displays}</td><td>${r.users}</td>
-          <td><span class="status ${r.status}">${STATUS[r.status]}</span>${r.activatedAt ? `<div class="muted small">${date(r.activatedAt)}</div>` : ''}</td>
+          <td class="nowrap"><code>${esc(r.code)}</code> <button class="secondary small" data-copy="${esc(r.code)}">⧉</button>
+            <div class="muted small">создан ${date(r.createdAt)}</div></td>
+          <td class="wrap">${r.customerId ? `<a href="#customers/${r.customerId}">${esc(r.customer)}</a>` : '<span class="muted">—</span>'}</td>
+          <td class="nowrap">${r.displays} · ${r.users}</td>
+          <td><span class="status ${r.status}">${STATUS[r.status]}</span>${r.activatedAt ? `<div class="muted small nowrap">${date(r.activatedAt)}</div>` : ''}</td>
           <td>${r.serverId ? `<code>${esc(r.serverId)}</code>` : '—'}</td>
-          <td class="small">${date(r.createdAt)}</td>
-          <td class="small">${esc(r.basis ?? '')}</td>
-          <td style="white-space:nowrap">
+          <td class="small wrap">${esc(r.basis ?? '')}</td>
+          <td class="actions">
             ${r.status === 'active' ? `<button class="secondary small" data-unbind="${r.id}" title="Отвязать от сервера, чтобы активировать на другом">Отвязать</button>` : ''}
-            ${r.status !== 'revoked' ? `<button class="secondary small" data-revoke="${r.id}">Отозвать</button>` : ''}
-          </td></tr>`).join('')}</tbody></table>`
+            ${r.status !== 'revoked' ? `<button class="secondary small" data-revoke="${r.id}">Отозвать</button>` : `<button class="danger small" data-del-code="${r.id}">Удалить</button>`}
+          </td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">Ключей нет.</p>';
     view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copy(b.dataset.copy, 'Ключ скопирован')));
     view.querySelectorAll('[data-unbind]').forEach((b) => (b.onclick = safe(async () => {
       if (!confirm('Отвязать ключ от сервера? Его можно будет активировать на другом сервере. Старый сервер потеряет эти экраны при ближайшем обновлении лицензии (раз в сутки, если у него есть интернет).')) return;
       await api(`/codes/${b.dataset.unbind}/unbind`, { method: 'POST' });
       toast('Ключ отвязан');
+      loadCodes();
+    })));
+    view.querySelectorAll('[data-del-code]').forEach((b) => (b.onclick = safe(async () => {
+      if (!confirm('Удалить отозванный ключ из списка? Это нельзя отменить. На лицензии серверов это не влияет: отозванный ключ в них уже не учитывается.')) return;
+      await api(`/codes/${b.dataset.delCode}`, { method: 'DELETE' });
+      toast('Ключ удалён');
       loadCodes();
     })));
     view.querySelectorAll('[data-revoke]').forEach((b) => (b.onclick = safe(async () => {
@@ -168,11 +174,11 @@ async function viewCustomers(view, id) {
       </form>
     </section>
     <section class="card">
-      ${rows.length ? `<table><thead><tr><th>Клиент</th><th>E-mail</th><th>Экраны</th><th>Аккаунты</th><th>Ключей</th><th>Заметка</th></tr></thead><tbody>
+      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Клиент</th><th>E-mail</th><th>Экраны</th><th>Аккаунты</th><th>Ключей</th><th>Заметка</th></tr></thead><tbody>
         ${rows.map((c) => `<tr><td><a href="#customers/${c.id}">${esc(c.name)}</a></td>
           <td>${esc(c.email ?? '')}${c.email ? `<div class="muted small">${c.emailVerified ? 'почта подтверждена' : 'ещё не входил'}</div>` : ''}</td>
           <td>${c.displays}</td><td>${c.users}</td><td>${c.codes}</td><td class="small">${esc(c.note ?? '')}</td></tr>`).join('')}
-      </tbody></table>` : '<p class="muted">Клиентов пока нет. Клиент создаётся и при выпуске ключа.</p>'}
+      </tbody></table></div>` : '<p class="muted">Клиентов пока нет. Клиент создаётся и при выпуске ключа.</p>'}
     </section>`;
   $('#cust-form', view).onsubmit = safe(async (e) => {
     e.preventDefault();
@@ -195,7 +201,9 @@ async function viewCustomer(view, id) {
         <label style="flex:1">E-mail (логин клиента)<input name="email" type="email" value="${esc(c.email ?? '')}"></label>
         <label style="flex:1">Заметка<input name="note" value="${esc(c.note ?? '')}"></label>
         <button class="secondary">Сохранить</button>
+        <button type="button" class="danger" id="del-customer" ${mine.some((r) => r.status === 'active') ? 'disabled title="У клиента есть активированные ключи: сначала отвяжите или отзовите их"' : ''}>Удалить клиента</button>
       </form>
+      ${mine.some((r) => r.status === 'active') ? '<p class="muted small" style="margin:8px 0 0">Удалить клиента можно, когда у него не останется активированных ключей: отвяжите или отзовите их.</p>' : ''}
       <div class="created" style="margin-top:14px">
         <b>Аккаунт клиента:</b> ${!c.email ? 'укажите e-mail, чтобы клиент мог входить на своих серверах.'
           : c.emailVerified ? `активен, почта <code>${esc(c.email)}</code> подтверждена.` : 'клиент ещё не входил: аккаунт привяжется, когда он установит сервер с этим e-mail в качестве логина и подтвердит почту кодом из письма.'}
@@ -205,16 +213,16 @@ async function viewCustomer(view, id) {
           на портале и в админке разошёлся (например, после сброса забытого пароля): по ней клиент задаёт пароль заново, ссылка действует 7 дней.</p>` : ''}
       </div>
       <h2 style="margin-top:16px">Серверы</h2>
-      ${c.servers.length ? `<table><thead><tr><th>Номер сервера</th><th>Куплено экранов</th><th>Аккаунтов</th><th>Итого в лицензии</th><th>Последняя активация</th><th></th></tr></thead><tbody>
+      ${c.servers.length ? `<div class="table-wrap"><table><thead><tr><th>Номер сервера</th><th>Куплено экранов</th><th>Аккаунтов</th><th>Итого в лицензии</th><th>Последняя активация</th><th></th></tr></thead><tbody>
         ${c.servers.map((s) => `<tr><td><code>${esc(s.serverId)}</code></td><td>${s.displays}</td><td>${s.users}</td>
           <td>${s.maxDisplays} экр. · ${s.maxUsers} акк.</td><td class="small">${date(s.lastSeen)}</td>
           <td><button class="secondary small" data-lic="${esc(s.serverId)}">Скачать файл лицензии</button></td></tr>`).join('')}
-      </tbody></table>` : '<p class="muted">Ключи клиента ещё не активированы.</p>'}
+      </tbody></table></div>` : '<p class="muted">Ключи клиента ещё не активированы.</p>'}
       <h2 style="margin-top:16px">Ключи</h2>
-      ${mine.length ? `<table><thead><tr><th>Ключ</th><th>Экраны</th><th>Аккаунты</th><th>Статус</th><th>Сервер</th><th>Основание</th></tr></thead><tbody>
+      ${mine.length ? `<div class="table-wrap"><table><thead><tr><th>Ключ</th><th>Экраны</th><th>Аккаунты</th><th>Статус</th><th>Сервер</th><th>Основание</th></tr></thead><tbody>
         ${mine.map((r) => `<tr><td><code>${esc(r.code)}</code></td><td>${r.displays}</td><td>${r.users}</td>
           <td><span class="status ${r.status}">${STATUS[r.status]}</span></td><td>${r.serverId ? `<code>${esc(r.serverId)}</code>` : '—'}</td>
-          <td class="small">${esc(r.basis ?? '')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Ключей нет.</p>'}
+          <td class="small">${esc(r.basis ?? '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Ключей нет.</p>'}
     </section>`;
   $('#edit-form', view).onsubmit = safe(async (e) => {
     e.preventDefault();
@@ -222,6 +230,13 @@ async function viewCustomer(view, id) {
     await api(`/customers/${c.id}`, { method: 'PUT', body: { name: f.name.value, email: f.email.value, note: f.note.value } });
     toast('Клиент сохранён');
     route();
+  });
+  $('#del-customer', view).onclick = safe(async () => {
+    const left = mine.length ? ` Его ключи (${mine.length}) останутся в списке без клиента: новые ключи по-прежнему можно активировать.` : '';
+    if (!confirm(`Удалить клиента «${c.name}»?${left} Аккаунт клиента на портале удаляется: войти с его e-mail на сервере можно будет только как новый клиент.`)) return;
+    await api(`/customers/${c.id}`, { method: 'DELETE' });
+    toast('Клиент удалён');
+    location.hash = '#customers';
   });
   const inv = $('#invite', view);
   if (inv) inv.onclick = safe(async () => {
@@ -238,13 +253,13 @@ async function viewCustomer(view, id) {
 }
 
 // ---------- Журнал и настройки ----------
-const ACTIONS = { login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', download: 'Скачан файл лицензии' };
+const ACTIONS = { login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии' };
 async function viewLog(view) {
   const rows = await api('/log');
-  view.innerHTML = `<section class="card"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>
+  view.innerHTML = `<section class="card"><div class="table-wrap"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>
     ${rows.map((r) => `<tr><td class="small">${date(r.at)}</td><td class="small">${esc(r.actor === 'admin' ? 'вы' : r.actor.replace(/^account:/, '').replace(/^server:/, 'сервер '))}</td>
       <td>${esc(ACTIONS[r.action] ?? r.action)}</td><td class="small">${esc(r.details ?? '')}</td></tr>`).join('')}
-  </tbody></table></section>`;
+  </tbody></table></div></section>`;
 }
 async function viewSettings(view) {
   const s = await api('/settings');

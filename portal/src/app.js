@@ -235,6 +235,19 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     return { ok: true };
   });
 
+  // Удалить клиента. Нельзя, пока у него есть активированные ключи: лицензии серверов не должны
+  // остаться без владельца. Его новые и отозванные ключи остаются в списке без клиента.
+  app.delete('/api/admin/customers/:id', async (req) => {
+    const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(Number(req.params.id));
+    if (!c) throw new PortalError(404, 'Клиент не найден');
+    const active = db.prepare("SELECT count(*) AS n FROM codes WHERE customer_id = ? AND status = 'active'").get(c.id).n;
+    if (active) throw new PortalError(409, `У клиента активированных ключей: ${active}. Сначала отвяжите или отзовите их`);
+    const keys = db.prepare('SELECT count(*) AS n FROM codes WHERE customer_id = ?').get(c.id).n;
+    db.prepare('DELETE FROM customers WHERE id = ?').run(c.id);
+    log('admin', 'customer-delete', `${c.name}${c.email ? ` (${c.email})` : ''}${keys ? `, ключей без клиента: ${keys}` : ''}`);
+    return { ok: true };
+  });
+
   // Ссылка, по которой клиент задаёт пароль (или сбрасывает забытый). Отправьте её клиенту.
   app.post('/api/admin/customers/:id/invite', async (req) => {
     const token = store.invite(Number(req.params.id));
@@ -328,6 +341,17 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     const c = codeById(req);
     db.prepare("UPDATE codes SET status = 'revoked' WHERE id = ?").run(c.id);
     log('admin', 'revoke', c.code + (c.server_id ? ` (сервер ${c.server_id})` : ''));
+    return { ok: true };
+  });
+
+  // Удалить ключ можно только отозванный: в лицензию он уже не входит (лицензия собирается из активных
+  // ключей), а сервер, который ещё не узнал об отзыве, при обновлении получит лицензию без него.
+  // Удалённый код портал больше не знает — активировать его снова нельзя.
+  app.delete('/api/admin/codes/:id', async (req) => {
+    const c = codeById(req);
+    if (c.status !== 'revoked') throw new PortalError(409, 'Удалить можно только отозванный ключ. Сначала отзовите его');
+    db.prepare('DELETE FROM codes WHERE id = ?').run(c.id);
+    log('admin', 'code-delete', c.code + (c.server_id ? ` (был на сервере ${c.server_id})` : ''));
     return { ok: true };
   });
 

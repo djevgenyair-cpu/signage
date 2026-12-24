@@ -26,10 +26,39 @@ class MainActivity : FlutterActivity() {
                 result.error("kiosk", e.message, null)
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "signage/autostart").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> result.success(
+                    mapOf(
+                        "available" to !Kiosk.isOwner(this),
+                        "enabled" to AutoStart.isEnabled(this),
+                        "permission" to AutoStart.hasPermission(this),
+                    ),
+                )
+                "takeFirstAsk" -> result.success(AutoStart.takeFirstAsk(this))
+                "openPermissionSettings" -> result.success(AutoStart.openPermissionSettings(this))
+                "enable" -> { AutoStart.setEnabled(this, true); result.success(null) }
+                "disable" -> { AutoStart.setEnabled(this, false); result.success(null) }
+                "exit" -> { result.success(null); AutoStart.exit(this) }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AutoStart.onVisible(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AutoStart.onHidden(this)
     }
 
     override fun onResume() {
         super.onResume()
         Kiosk.enterIfEnabled(this)
+        // Плеер мог стать владельцем устройства уже во время работы — тогда служба не нужна.
+        if (Kiosk.isOwner(this)) ReturnService.update(this)
     }
 }

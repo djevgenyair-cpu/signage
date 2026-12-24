@@ -8,7 +8,8 @@ import android.os.Looper
 
 /**
  * Запускает плеер после включения приставки и после обновления APK.
- * На Android 10+ запуск из фона разрешён только владельцу устройства — см. Kiosk.kt.
+ * На Android 10+ запуск из фона разрешён владельцу устройства (Kiosk.kt) или с разрешением
+ * «Поверх других приложений» (AutoStart.kt).
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -31,8 +32,7 @@ class BootReceiver : BroadcastReceiver() {
 
     private fun launch(context: Context) {
         Kiosk.configure(context)
-        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        AutoStart.onBoot(context)
     }
 
     private companion object {

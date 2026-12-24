@@ -10,7 +10,7 @@ PORTAL_ADMIN_LOGIN=admin PORTAL_ADMIN_PASSWORD=секрет npm start     # http
 npm test
 ```
 
-Docker: `docker compose up -d` с [docker-compose.yml](docker-compose.yml) (образ `ghcr.io/djevgenyair-cpu/signage-portal`
+Docker: `docker compose up -d` с [docker-compose.yml](docker-compose.yml) (образ `ghcr.io/djevgenyair-cpu/tvizion-portal`
 собирается в GitHub Actions из ветки main). Портал должен быть доступен из интернета по HTTPS (за обратным прокси).
 Пошагово для Synology: [docs/portal-synology.md](../docs/portal-synology.md). Обычный хостинг с Passenger
 (например, Джино) — через `app.js` и `portal.env`: [docs/portal-jino.md](../docs/portal-jino.md).

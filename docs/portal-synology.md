@@ -5,28 +5,28 @@
 
 ## 1. Папка проекта
 
-1. **File Station** → папка `docker` → создайте `signage-portal`, в ней пустую папку `data`.
-2. Скопируйте в `docker/signage-portal` файл [`portal/docker-compose.yml`](../portal/docker-compose.yml) и
+1. **File Station** → папка `docker` → создайте `tvizion-portal`, в ней пустую папку `data`.
+2. Скопируйте в `docker/tvizion-portal` файл [`portal/docker-compose.yml`](../portal/docker-compose.yml) и
    отредактируйте его (текстовым редактором DSM или на компьютере):
    - `PORTAL_ADMIN_PASSWORD` — ваш пароль входа в портал;
    - `PORTAL_URL` — будущий адрес портала с `https://`;
    - `SMTP_URL` и `MAIL_FROM` — почта, с которой уходят коды подтверждения. Для Яндекса или Mail.ru нужен
      «пароль приложения» из настроек почтового ящика; `@` в логине записывается как `%40`.
 
-Образ `ghcr.io/djevgenyair-cpu/signage-portal:latest` собирается в GitHub Actions после слияния в main
-(amd64 и arm64). Если GitHub покажет его как приватный: репозиторий → Packages → `signage-portal` →
+Образ `ghcr.io/djevgenyair-cpu/tvizion-portal:latest` собирается в GitHub Actions после слияния в main
+(amd64 и arm64). Если GitHub покажет его как приватный: репозиторий → Packages → `tvizion-portal` →
 Package settings → Change visibility → Public. Другой вариант — без образа: скопируйте всю папку `portal`
-из репозитория в `docker/signage-portal`, в compose закомментируйте `image:` и раскомментируйте `build: .`.
+из репозитория в `docker/tvizion-portal`, в compose закомментируйте `image:` и раскомментируйте `build: .`.
 
 ## 2. Проект в Container Manager
 
 **Container Manager** → **Проект** → **Создать**:
-- Имя: `signage-portal`;
-- Путь: `/docker/signage-portal`;
+- Имя: `tvizion-portal`;
+- Путь: `/docker/tvizion-portal`;
 - Источник: «Использовать существующий docker-compose.yml»;
 - Портал веб-службы не включайте → **Готово**. Контейнер скачается и запустится.
 
-Проверка: `http://<IP-NAS>:8090` открывает вход в портал. В **Контейнер → signage-portal → Журнал**
+Проверка: `http://<IP-NAS>:8090` открывает вход в портал. В **Контейнер → tvizion-portal → Журнал**
 есть строка «Открытый ключ проверки лицензий…»: его нужно вписать в `server/src/license-keys.js` сервера TVIZION (или передать серверу в `LICENSE_PUBLIC_KEY`).
 
 ## 3. HTTPS через обратный прокси DSM
@@ -44,14 +44,18 @@ Package settings → Change visibility → Public. Другой вариант �
 
 ## 4. Резервная копия ключа подписи
 
-`docker/signage-portal/data/signing-key.pem` — закрытый ключ, которым подписываются все лицензии.
-Добавьте папку `docker/signage-portal/data` в **Hyper Backup** (там же база ключей `portal.db`) и
+`docker/tvizion-portal/data/signing-key.pem` — закрытый ключ, которым подписываются все лицензии.
+Добавьте папку `docker/tvizion-portal/data` в **Hyper Backup** (там же база ключей `portal.db`) и
 храните копию отдельно от NAS. Без ключа нельзя выпускать лицензии, с ним их может выпускать кто угодно.
 
 ## 5. Обновление
 
-**Container Manager → Проект → signage-portal → Действие → Собрать** (или «Остановить», затем
-**Образ → signage-portal → Обновить** и «Запустить»). Данные в `data` сохраняются.
+**Container Manager → Проект → tvizion-portal → Действие → Собрать** (или «Остановить», затем
+**Образ → tvizion-portal → Обновить** и «Запустить»). Данные в `data` сохраняются.
+
+**Если проект уже стоит под именем `signage-portal`,** переделывать его не нужно: образ `signage-portal` обновляется
+вместе с новым. Чтобы перейти на новое имя, замените в своём `docker-compose.yml` только строку `image:` на
+`ghcr.io/djevgenyair-cpu/tvizion-portal:latest` и нажмите **Собрать**. Папку проекта и `data` не переименовывайте.
 
 ## Переезд на другой адрес (gethelps.ru → portal.tvizion.ru)
 

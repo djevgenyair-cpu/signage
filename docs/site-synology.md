@@ -10,8 +10,8 @@
 
 1. У регистратора домена направьте `tvizion.ru` на внешний IP вашего NAS (запись A). На роутере должны быть
    проброшены порты 80 и 443, как для портала.
-2. **File Station**: создайте `docker/signage-site` и положите туда [`site/docker-compose.yml`](../site/docker-compose.yml).
-3. **Container Manager → Проект → Создать**: путь `/docker/signage-site`, существующий docker-compose.yml.
+2. **File Station**: создайте `docker/tvizion-site` и положите туда [`site/docker-compose.yml`](../site/docker-compose.yml).
+3. **Container Manager → Проект → Создать**: путь `/docker/tvizion-site`, существующий docker-compose.yml.
    Проверьте: `http://<IP-NAS>:8091` открывает сайт.
 4. **Панель управления → Безопасность → Сертификат**: получите сертификат Let's Encrypt для `tvizion.ru`.
 5. **Панель управления → Портал входа → Дополнительно → Обратный прокси → Создать**: источник HTTPS,
@@ -20,6 +20,10 @@
 
 ## Обновление
 
-После слияния изменений в main GitHub Actions собирает образ `ghcr.io/djevgenyair-cpu/signage-site:latest`.
-**Container Manager → Проект → signage-site → Действие → Собрать**. Ссылки на скачивание сами ведут на
+После слияния изменений в main GitHub Actions собирает образ `ghcr.io/djevgenyair-cpu/tvizion-site:latest`.
+**Container Manager → Проект → tvizion-site → Действие → Собрать**. Ссылки на скачивание сами ведут на
 последний выпуск.
+
+**Если проект уже стоит под именем `signage-site`,** переделывать его не нужно: образ `signage-site` обновляется
+вместе с новым. Чтобы перейти на новое имя, замените в своём `docker-compose.yml` только строку `image:` на
+`ghcr.io/djevgenyair-cpu/tvizion-site:latest` и нажмите **Собрать**. Папку проекта не переименовывайте.

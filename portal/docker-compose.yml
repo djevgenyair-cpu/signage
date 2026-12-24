@@ -2,10 +2,10 @@
 # Данные (база и ключ подписи signing-key.pem) — в папке ./data рядом с этим файлом: делайте её резервную копию.
 services:
   portal:
-    image: ghcr.io/djevgenyair-cpu/signage-portal:latest
+    image: ghcr.io/djevgenyair-cpu/tvizion-portal:latest
     # Или собрать из исходников (папка portal целиком рядом с этим файлом): закомментируйте image и раскомментируйте build.
     # build: .
-    container_name: signage-portal
+    container_name: tvizion-portal
     restart: unless-stopped
     ports:
       - "8090:8090"

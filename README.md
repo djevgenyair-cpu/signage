@@ -110,7 +110,7 @@ npm test        # тесты лицензий и лимита экранов
 Админка: http://localhost:8080. Через Docker:
 
 ```bash
-docker run -d --init --network host -v tvizion-data:/data -e ADMIN_LOGIN=you@example.com -e ADMIN_PASSWORD=секрет ghcr.io/djevgenyair-cpu/signage-server:latest
+docker run -d --init --network host -v tvizion-data:/data -e ADMIN_LOGIN=you@example.com -e ADMIN_PASSWORD=секрет ghcr.io/djevgenyair-cpu/tvizion-server:latest
 ```
 
 Если контейнер раньше запускался с томом `signage-data`, оставьте прежнее имя тома: в нём данные.

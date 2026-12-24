@@ -28,7 +28,7 @@ jobs:
           cp server/docker-compose.yml "$DIR/"
           cat > "$DIR/docker-compose.override.yml" <<'EOF'
           services:
-            signage-server:
+            tvizion-server:
               image: tvizion-server:ci
               environment:
                 ADMIN_LOGIN: ci@example.com

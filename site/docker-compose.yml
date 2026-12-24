@@ -1,10 +1,10 @@
 # Сайт tvizion.ru в Docker / Synology Container Manager. Инструкция: docs/site-synology.md.
 services:
   site:
-    image: ghcr.io/djevgenyair-cpu/signage-site:latest
+    image: ghcr.io/djevgenyair-cpu/tvizion-site:latest
     # Или собрать из исходников (папка site целиком рядом с этим файлом): закомментируйте image и раскомментируйте build.
     # build: .
-    container_name: signage-site
+    container_name: tvizion-site
     restart: unless-stopped
     ports:
       - "8091:80"

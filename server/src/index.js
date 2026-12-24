@@ -10,6 +10,7 @@ import { createLicense } from './license.js';
 import { removeExpired } from './expiry.js';
 import { startDiscovery } from './discovery.js';
 import { createPairing } from './pairing.js';
+import { createStorage } from './storage.js';
 import adminRoutes from './routes/admin.js';
 import playerRoutes from './routes/player.js';
 
@@ -21,10 +22,16 @@ fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
 const db = openDb(path.join(DATA_DIR, 'signage.db'));
 const auth = createAuth(DATA_DIR, db);
+const license = createLicense({
+  dataDir: DATA_DIR,
+  serverId: auth.serverId,
+  cloud: /^(1|on|true)$/i.test(process.env.TVIZION_CLOUD ?? ''),
+});
 const ctx = {
   db,
   auth,
-  license: createLicense({ dataDir: DATA_DIR, serverId: auth.serverId }),
+  license,
+  storage: createStorage({ db, license, mediaDir: MEDIA_DIR }),
   pairing: createPairing({ db, serverId: auth.serverId }),
   mediaDir: MEDIA_DIR,
 };

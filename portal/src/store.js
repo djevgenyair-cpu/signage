@@ -7,6 +7,19 @@ import { DatabaseSync } from 'node:sqlite';
 export const FREE_DISPLAYS = 1;
 export const FREE_USERS = 1;
 
+/** Облачные тарифы: место, ГБ, и цена в месяц, ₽. Меняются только здесь. */
+export const CLOUD_TARIFFS = [
+  { gb: 5, price: 1500 },
+  { gb: 15, price: 3000 },
+  { gb: 30, price: 4500 },
+];
+/** Место на облачном сервере без оплаченного тарифа, ГБ (как FREE_STORAGE_GB на сервере). */
+export const FREE_STORAGE_GB = 1;
+/** Размеры ключей на расширение места, ГБ. */
+export const STORAGE_KEYS = [1, 5, 10, 15, 30];
+/** Сколько дней после конца оплаты тариф ещё действует. */
+export const TARIFF_GRACE_DAYS = 3;
+
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // без 0/O, 1/I/L
 
 export function newCode() {
@@ -22,6 +35,9 @@ export function codeBody(input) {
   const m = /^(?:TVZ|SSG)?([0-9A-Z]{16})$/.exec(raw);
   return m && m[1].match(/.{4}/g).join('-');
 }
+/** Что добавляет ключ, для журнала: «5 экр., 2 акк., 10 ГБ». */
+export const keyContents = (c) =>
+  [c.displays && `${c.displays} экр.`, c.users && `${c.users} акк.`, c.storage_gb && `${c.storage_gb} ГБ`].filter(Boolean).join(', ');
 export const normalizeServerId = (s) => {
   const v = String(s ?? '').trim().toLowerCase();
   return /^[0-9a-f]{16}$/.test(v) ? v : null;
@@ -108,14 +124,40 @@ export function openStore(file, signingKey) {
   if (!db.prepare('PRAGMA table_info(servers)').all().some((c) => c.name === 'customer_id')) {
     db.exec('ALTER TABLE servers ADD COLUMN customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL');
   }
+  // Ключи на расширение места для файлов (облачный сервер), ГБ.
+  if (!db.prepare('PRAGMA table_info(codes)').all().some((c) => c.name === 'storage_gb')) {
+    db.exec('ALTER TABLE codes ADD COLUMN storage_gb INTEGER NOT NULL DEFAULT 0');
+  }
+  // cloud — сервер сам сообщил, что он облачный; tariff_gb и tariff_until (день включительно) задаёт продавец.
+  const srvCols = db.prepare('PRAGMA table_info(servers)').all().map((c) => c.name);
+  for (const [col, type] of [['cloud', 'INTEGER NOT NULL DEFAULT 0'], ['tariff_gb', 'INTEGER'], ['tariff_until', 'TEXT']]) {
+    if (!srvCols.includes(col)) db.exec(`ALTER TABLE servers ADD COLUMN ${col} ${type}`);
+  }
   const log = (actor, action, details) => db.prepare('INSERT INTO log (actor, action, details) VALUES (?, ?, ?)').run(actor, action, details ?? null);
+
+  /** Облачный ли сервер и действует ли его тариф. */
+  function cloudOf(serverId) {
+    const s = db.prepare(`SELECT cloud, tariff_gb AS gb, tariff_until AS until,
+                          tariff_gb > 0 AND date(tariff_until, '+${TARIFF_GRACE_DAYS} days') >= date('now') AS paid
+                          FROM servers WHERE server_id = ?`).get(serverId);
+    return { cloud: !!s?.cloud, paid: !!(s?.cloud && s.paid), gb: s?.gb ?? 0, until: s?.until ?? null };
+  }
+
+  /** Почему ключ на место нельзя активировать на этом сервере; null — можно. */
+  function storageRefusal(serverId) {
+    const c = cloudOf(serverId);
+    if (!c.cloud) return 'Это ключ на место в облаке. На своём сервере файлы хранятся на вашем диске, лимита нет, и ключ не нужен. Здесь он не активирован';
+    if (!c.paid) return 'Ключ добавляет место к оплаченному облачному тарифу. Сначала оплатите тариф. Здесь он не активирован';
+    return null;
+  }
 
   /** Подписанный файл лицензии сервера: сумма всех его активных кодов плюс бесплатные места. */
   function licenseFor(serverId) {
     const rows = db
-      .prepare(`SELECT c.code, c.displays, c.users, cu.name AS customer, cu.email FROM codes c LEFT JOIN customers cu ON cu.id = c.customer_id
+      .prepare(`SELECT c.code, c.displays, c.users, c.storage_gb, cu.name AS customer, cu.email FROM codes c LEFT JOIN customers cu ON cu.id = c.customer_id
                 WHERE c.server_id = ? AND c.status = 'active' ORDER BY c.activated_at, c.id`)
       .all(serverId);
+    const cl = cloudOf(serverId);
     const lic = {
       licenseId: `L-${serverId}`,
       customer: rows.findLast((r) => r.customer)?.customer ?? '',
@@ -123,6 +165,11 @@ export function openStore(file, signingKey) {
       serverId,
       maxDisplays: FREE_DISPLAYS + rows.reduce((a, r) => a + r.displays, 0),
       maxUsers: FREE_USERS + rows.reduce((a, r) => a + r.users, 0),
+      // Место есть только у облачных серверов; ключи на место действуют, пока оплачен тариф.
+      ...(cl.cloud && {
+        maxStorageGb: cl.paid ? cl.gb + rows.reduce((a, r) => a + r.storage_gb, 0) : FREE_STORAGE_GB,
+        storageUntil: cl.gb ? cl.until : null,
+      }),
       codes: rows.map((r) => r.code),
       issuedAt: new Date().toISOString(),
     };
@@ -133,9 +180,13 @@ export function openStore(file, signingKey) {
     };
   }
 
-  const touch = (serverId, ip) =>
+  // cloud — true/false от сервера; undefined (страница активации, прежние версии сервера) ничего не меняет.
+  // Запрос не подписан, поэтому false не снимает признак с сервера, которому продавец задал тариф.
+  const touch = (serverId, ip, cloud) => {
     db.prepare(`INSERT INTO servers (server_id, last_seen, ip) VALUES (?, datetime('now'), ?)
                 ON CONFLICT(server_id) DO UPDATE SET last_seen = excluded.last_seen, ip = excluded.ip`).run(serverId, ip ?? null);
+    if (typeof cloud === 'boolean') db.prepare('UPDATE servers SET cloud = ? WHERE server_id = ? AND (? OR tariff_gb IS NULL)').run(cloud ? 1 : 0, serverId, cloud ? 1 : 0);
+  };
 
   class PortalError extends Error {
     constructor(statusCode, message) {
@@ -209,6 +260,7 @@ export function openStore(file, signingKey) {
     db,
     log,
     licenseFor,
+    cloudOf,
     PortalError,
 
     /**
@@ -217,7 +269,7 @@ export function openStore(file, signingKey) {
      * спросит, переносить ли); с transfer — все ключи старого сервера переходят на новый. Ограничений
      * на число переносов нет: старый сервер теряет экраны при ближайшем обновлении лицензии.
      */
-    activate(codeInput, serverInput, ip, { transfer = false } = {}) {
+    activate(codeInput, serverInput, ip, { transfer = false, cloud } = {}) {
       const body = codeBody(codeInput);
       const serverId = normalizeServerId(serverInput);
       if (!body) throw new PortalError(400, 'Код должен быть вида TVZ-XXXX-XXXX-XXXX-XXXX');
@@ -226,22 +278,26 @@ export function openStore(file, signingKey) {
       const row = db.prepare('SELECT * FROM codes WHERE code IN (?, ?)').get(`TVZ-${body}`, `SSG-${body}`);
       if (!row) throw new PortalError(404, 'Код не найден. Проверьте, что он введён без ошибок');
       if (row.status === 'revoked') throw new PortalError(409, 'Код отозван. Обратитесь к продавцу');
+      touch(serverId, ip, cloud);
+      const refusal = storageRefusal(serverId);
+      if (row.storage_gb && row.server_id !== serverId && refusal) throw new PortalError(409, refusal);
+      // Ключи на место не уезжают туда, где они не действуют: остаются на облачном сервере.
+      const movable = refusal ? 'AND storage_gb = 0' : '';
       if (row.status === 'active' && row.server_id !== serverId) {
         const from = row.server_id;
         if (!transfer) {
-          const n = db.prepare("SELECT count(*) AS n, sum(displays) AS d FROM codes WHERE server_id = ? AND status = 'active'").get(from);
-          const e = new PortalError(409, `Код уже активирован на другом сервере (${from}). Можно перенести на этот сервер все его лицензии: ключей ${n.n}, экранов ${n.d}`);
-          e.transfer = { fromServer: from, codes: n.n, displays: n.d };
+          const n = db.prepare(`SELECT count(*) AS n, sum(displays) AS d, sum(storage_gb) AS gb FROM codes WHERE server_id = ? AND status = 'active' ${movable}`).get(from);
+          const e = new PortalError(409, `Код уже активирован на другом сервере (${from}). Можно перенести на этот сервер все его лицензии: ключей ${n.n}, экранов ${n.d}${n.gb ? `, места ${n.gb} ГБ` : ''}`);
+          e.transfer = { fromServer: from, codes: n.n, displays: n.d, storageGb: n.gb };
           throw e;
         }
-        const moved = db.prepare("UPDATE codes SET server_id = ?, activated_at = datetime('now') WHERE server_id = ? AND status = 'active'").run(serverId, from);
+        const moved = db.prepare(`UPDATE codes SET server_id = ?, activated_at = datetime('now') WHERE server_id = ? AND status = 'active' ${movable}`).run(serverId, from);
         log(`server:${serverId}`, 'transfer', `${moved.changes} ключ(ей) с сервера ${from} по коду ${row.code}`);
       }
       if (row.status === 'new') {
         db.prepare("UPDATE codes SET status = 'active', server_id = ?, activated_at = datetime('now') WHERE id = ?").run(serverId, row.id);
-        log(`server:${serverId}`, 'activate', `${row.code} (+${row.displays} экр., +${row.users} акк.)`);
+        log(`server:${serverId}`, 'activate', `${row.code} (${keyContents(row)})`);
       }
-      touch(serverId, ip);
       return licenseFor(serverId);
     },
 
@@ -274,7 +330,7 @@ export function openStore(file, signingKey) {
      * переносит сюда все ключи того сервера (он должен быть этого аккаунта).
      * Возвращает { license, file, servers, account, created } — servers: другие серверы аккаунта с лицензиями.
      */
-    attach(emailInput, password, serverInput, ip, { fromServer, emailCode } = {}) {
+    attach(emailInput, password, serverInput, ip, { fromServer, emailCode, cloud } = {}) {
       const email = normalizeEmail(emailInput);
       const serverId = normalizeServerId(serverInput);
       if (!email) throw new PortalError(400, 'Логин админки должен быть e-mail, чтобы привязать сервер к аккаунту лицензий');
@@ -299,20 +355,22 @@ export function openStore(file, signingKey) {
         db.prepare('UPDATE customers SET pass_hash = verify_pass, email_verified = 1, verify_hash = NULL, verify_pass = NULL, verify_expires = NULL, verify_sent = NULL, verify_tries = 0 WHERE id = ?').run(c.id);
         log(`account:${email}`, 'verify', 'почта подтверждена кодом');
       }
-      const fresh = db.prepare("UPDATE codes SET status = 'active', server_id = ?, activated_at = datetime('now') WHERE customer_id = ? AND status = 'new'").run(serverId, c.id);
+      touch(serverId, ip, cloud);
+      // Ключи на место привязываются только к облачному серверу с оплаченным тарифом, иначе ждут его.
+      const movable = storageRefusal(serverId) ? 'AND storage_gb = 0' : '';
+      const fresh = db.prepare(`UPDATE codes SET status = 'active', server_id = ?, activated_at = datetime('now') WHERE customer_id = ? AND status = 'new' ${movable}`).run(serverId, c.id);
       if (fresh.changes) log(`account:${email}`, 'activate', `${fresh.changes} ключ(ей) на сервер ${serverId}`);
       if (fromServer) {
         const from = normalizeServerId(fromServer);
-        const moved = db.prepare("UPDATE codes SET server_id = ?, activated_at = datetime('now') WHERE customer_id = ? AND server_id = ? AND status = 'active'").run(serverId, c.id, from);
+        const moved = db.prepare(`UPDATE codes SET server_id = ?, activated_at = datetime('now') WHERE customer_id = ? AND server_id = ? AND status = 'active' ${movable}`).run(serverId, c.id, from);
         if (!moved.changes) throw new PortalError(404, 'На том сервере нет ваших лицензий');
         log(`account:${email}`, 'transfer', `${moved.changes} ключ(ей) с сервера ${from} на ${serverId}`);
       }
-      touch(serverId, ip);
       db.prepare('UPDATE servers SET customer_id = ? WHERE server_id = ?').run(c.id, serverId);
       const servers = db
-        .prepare(`SELECT c.server_id AS serverId, sum(c.displays) AS displays, sum(c.users) AS users, s.last_seen AS lastSeen
+        .prepare(`SELECT c.server_id AS serverId, sum(c.displays) AS displays, sum(c.users) AS users, sum(c.storage_gb) AS storageGb, s.last_seen AS lastSeen
                   FROM codes c LEFT JOIN servers s ON s.server_id = c.server_id
-                  WHERE c.customer_id = ? AND c.status = 'active' AND c.server_id != ? GROUP BY c.server_id ORDER BY s.last_seen DESC`)
+                  WHERE c.customer_id = ? AND c.status = 'active' AND c.server_id != ? ${movable} GROUP BY c.server_id ORDER BY s.last_seen DESC`)
         .all(c.id, serverId);
       return { ...licenseFor(serverId), servers, account: email, created };
     },
@@ -328,10 +386,10 @@ export function openStore(file, signingKey) {
     },
 
     /** Текущая лицензия сервера для ежедневного обновления: перенос и отзыв ключей доходят до серверов. */
-    refresh(serverInput, ip) {
+    refresh(serverInput, ip, cloud) {
       const serverId = normalizeServerId(serverInput);
       if (!serverId) throw new PortalError(400, 'Неверный номер сервера');
-      touch(serverId, ip);
+      touch(serverId, ip, cloud);
       return licenseFor(serverId);
     },
   };

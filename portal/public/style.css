@@ -46,3 +46,4 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .key-box { word-break: break-all; background: var(--surface-2); border-radius: 8px; padding: 10px; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #222; color: #fff; padding: 10px 16px; border-radius: 10px; }
+.tariff-until { display: flex; align-items: center; gap: 6px; }

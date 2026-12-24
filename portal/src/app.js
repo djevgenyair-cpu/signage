@@ -8,7 +8,7 @@ import fastifyStatic from '@fastify/static';
 import { createMailer } from './mail.js';
 import { rateLimiter, trustProxy } from './net.js';
 import { registerPairing } from './pairing.js';
-import { loadSigningKey, newCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
+import { CLOUD_TARIFFS, FREE_STORAGE_GB, STORAGE_KEYS, TARIFF_GRACE_DAYS, keyContents, loadSigningKey, newCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -44,7 +44,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   app.post('/api/activate', async (req, reply) => {
     if (!activateLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много попыток, повторите через минуту' });
     try {
-      const { file, license } = store.activate(req.body?.code, req.body?.serverId, req.ip, { transfer: req.body?.transfer === true });
+      const { file, license } = store.activate(req.body?.code, req.body?.serverId, req.ip, { transfer: req.body?.transfer === true, cloud: req.body?.cloud });
       return { licenseFile: file, maxDisplays: license.maxDisplays, maxUsers: license.maxUsers };
     } catch (e) {
       if (e.transfer) return reply.code(409).send({ error: e.message, transfer: e.transfer });
@@ -55,7 +55,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   // Ежедневное обновление лицензии сервером: так до него доходят перенос и отзыв ключей.
   app.post('/api/license', async (req, reply) => {
     if (!activateLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много запросов' });
-    const { file, license } = store.refresh(req.body?.serverId, req.ip);
+    const { file, license } = store.refresh(req.body?.serverId, req.ip, req.body?.cloud);
     return { licenseFile: file, maxDisplays: license.maxDisplays, maxUsers: license.maxUsers };
   });
 
@@ -96,7 +96,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   app.post('/api/account/attach', async (req, reply) => {
     if (!accountLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много попыток. Повторите через минуту' });
     const b = req.body || {};
-    const r = store.attach(b.email, b.password, b.serverId, req.ip, { fromServer: b.fromServer, emailCode: b.emailCode });
+    const r = store.attach(b.email, b.password, b.serverId, req.ip, { fromServer: b.fromServer, emailCode: b.emailCode, cloud: b.cloud });
     if (r.needCode) {
       if (r.sendCode) {
         try {
@@ -185,8 +185,8 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   app.get('/api/admin/summary', async () => {
     const one = (sql) => db.prepare(sql).get();
     return {
-      sold: one(`SELECT coalesce(sum(displays),0) AS displays, coalesce(sum(users),0) AS users, count(*) AS codes FROM codes WHERE status != 'revoked'`),
-      month: one(`SELECT coalesce(sum(displays),0) AS displays, coalesce(sum(users),0) AS users, count(*) AS codes FROM codes
+      sold: one(`SELECT coalesce(sum(displays),0) AS displays, coalesce(sum(users),0) AS users, coalesce(sum(storage_gb),0) AS storageGb, count(*) AS codes FROM codes WHERE status != 'revoked'`),
+      month: one(`SELECT coalesce(sum(displays),0) AS displays, coalesce(sum(users),0) AS users, coalesce(sum(storage_gb),0) AS storageGb, count(*) AS codes FROM codes
                   WHERE status != 'revoked' AND created_at >= datetime('now', 'start of month')`),
       notActivated: one(`SELECT count(*) AS n FROM codes WHERE status = 'new'`).n,
       servers: one(`SELECT count(DISTINCT server_id) AS n FROM codes WHERE status = 'active'`).n,
@@ -247,17 +247,23 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   app.get('/api/admin/customers/:id', async (req) => {
     const c = db.prepare('SELECT id, name, email, note, created_at, pass_hash IS NOT NULL AS hasPassword, email_verified AS emailVerified, invite_expires AS inviteExpires FROM customers WHERE id = ?').get(Number(req.params.id));
     if (!c) throw new PortalError(404, 'Клиент не найден');
+    // Серверы с ключами клиента и те, где он входил в админку: облачному серверу тариф задают и до первого ключа.
     const servers = db
-      .prepare(`SELECT c.server_id AS serverId, sum(c.displays) AS displays, sum(c.users) AS users, s.last_seen AS lastSeen
-                FROM codes c LEFT JOIN servers s ON s.server_id = c.server_id
-                WHERE c.customer_id = ? AND c.status = 'active' GROUP BY c.server_id`)
-      .all(c.id)
-      .map((s) => ({ ...s, ...(({ maxDisplays, maxUsers }) => ({ maxDisplays, maxUsers }))(store.licenseFor(s.serverId).license) }));
+      .prepare(`SELECT s.server_id AS serverId, s.last_seen AS lastSeen, coalesce(sum(c.displays), 0) AS displays,
+                       coalesce(sum(c.users), 0) AS users, coalesce(sum(c.storage_gb), 0) AS storageGb
+                FROM servers s LEFT JOIN codes c ON c.server_id = s.server_id AND c.customer_id = ? AND c.status = 'active'
+                WHERE s.customer_id = ? OR c.id IS NOT NULL GROUP BY s.server_id ORDER BY s.last_seen DESC`)
+      .all(c.id, c.id)
+      .map((s) => {
+        const { maxDisplays, maxUsers, maxStorageGb = null } = store.licenseFor(s.serverId).license;
+        const { cloud, paid, gb, until } = store.cloudOf(s.serverId);
+        return { ...s, maxDisplays, maxUsers, maxStorageGb, cloud, tariffGb: gb, tariffUntil: until, tariffPaid: paid };
+      });
     return { ...c, servers };
   });
 
   const codeRows = (where = '', args = []) =>
-    db.prepare(`SELECT c.id, c.code, c.displays, c.users, c.basis, c.status, c.server_id AS serverId, c.activated_at AS activatedAt,
+    db.prepare(`SELECT c.id, c.code, c.displays, c.users, c.storage_gb AS storageGb, c.basis, c.status, c.server_id AS serverId, c.activated_at AS activatedAt,
                        c.created_at AS createdAt, c.customer_id AS customerId, cu.name AS customer
                 FROM codes c LEFT JOIN customers cu ON cu.id = c.customer_id ${where} ORDER BY c.id DESC LIMIT 1000`).all(...args);
 
@@ -275,12 +281,16 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     return codeRows(where.length ? `WHERE ${where.join(' AND ')}` : '', args);
   });
 
-  // { customerId | customerName, displays, users, count, basis } — новые ключи.
+  // { customerId | customerName, displays, users, storageGb, count, basis } — новые ключи.
   app.post('/api/admin/codes', async (req) => {
     const b = req.body || {};
     const displays = int(b.displays ?? 0, 'Экраны', 0, 100_000);
     const users = int(b.users ?? 0, 'Аккаунты', 0, 10_000);
-    if (!displays && !users) throw bad('Ключ должен добавлять хотя бы один экран или аккаунт');
+    const storageGb = Number(b.storageGb ?? 0);
+    if (storageGb && !STORAGE_KEYS.includes(storageGb)) throw bad(`Место: ${STORAGE_KEYS.join(', ')} ГБ`);
+    // Ключ на место действует только в облаке, поэтому не смешивается с экранами, которые нужны везде.
+    if (storageGb && (displays || users)) throw bad('Ключ на место выпускается отдельно от экранов и аккаунтов');
+    if (!displays && !users && !storageGb) throw bad('Ключ должен добавлять экраны, аккаунты или место');
     const count = int(b.count ?? 1, 'Количество ключей', 1, 500);
     let customerId = b.customerId ? Number(b.customerId) : null;
     if (customerId && !db.prepare('SELECT 1 FROM customers WHERE id = ?').get(customerId)) throw bad('Клиент не найден');
@@ -290,14 +300,14 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       customerId = ex ? ex.id : Number(db.prepare('INSERT INTO customers (name) VALUES (?)').run(newName).lastInsertRowid);
     }
     const basis = String(b.basis ?? '').trim() || null;
-    const ins = db.prepare('INSERT INTO codes (code, customer_id, displays, users, basis) VALUES (?, ?, ?, ?, ?)');
+    const ins = db.prepare('INSERT INTO codes (code, customer_id, displays, users, storage_gb, basis) VALUES (?, ?, ?, ?, ?, ?)');
     const ids = [];
     db.exec('BEGIN');
     try {
       for (let i = 0; i < count; i++) {
         for (;;) {
           try {
-            ids.push(Number(ins.run(newCode(), customerId, displays, users, basis).lastInsertRowid));
+            ids.push(Number(ins.run(newCode(), customerId, displays, users, storageGb, basis).lastInsertRowid));
             break;
           } catch (e) {
             if (!/UNIQUE/.test(e.message)) throw e; // совпадение кода — пробуем ещё раз
@@ -309,7 +319,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       db.exec('ROLLBACK');
       throw e;
     }
-    log('admin', 'create', `${count} × (${displays} экр., ${users} акк.)${basis ? `, ${basis}` : ''}`);
+    log('admin', 'create', `${count} × (${keyContents({ displays, users, storage_gb: storageGb })})${basis ? `, ${basis}` : ''}`);
     return codeRows(`WHERE c.id IN (${ids.map(() => '?').join(',')})`, ids);
   });
 
@@ -355,7 +365,26 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       .send(store.licenseFor(serverId).file);
   });
 
-  app.get('/api/admin/settings', async () => ({ publicKey: signingKey.publicKey }));
+  // { gb, until } — тариф облачного сервера, оплаченный до дня until (ГГГГ-ММ-ДД) включительно; gb: 0 — без тарифа.
+  app.put('/api/admin/servers/:serverId/tariff', async (req) => {
+    const serverId = normalizeServerId(req.params.serverId);
+    if (!serverId || !store.cloudOf(serverId).cloud) throw new PortalError(404, 'Облачный сервер не найден');
+    const gb = Number(req.body?.gb ?? 0);
+    const until = String(req.body?.until ?? '');
+    if (gb && !CLOUD_TARIFFS.some((t) => t.gb === gb)) throw bad('Такого тарифа нет');
+    if (gb && (!/^\d{4}-\d\d-\d\d$/.test(until) || Number.isNaN(Date.parse(until)) || new Date(until).toISOString().slice(0, 10) !== until)) throw bad('Укажите, до какого дня оплачен тариф');
+    db.prepare('UPDATE servers SET tariff_gb = ?, tariff_until = ? WHERE server_id = ?').run(gb || null, gb ? until : null, serverId);
+    log('admin', 'tariff', `сервер ${serverId}: ${gb ? `${gb} ГБ до ${until}` : 'без тарифа'}`);
+    return { ok: true };
+  });
+
+  app.get('/api/admin/settings', async () => ({
+    publicKey: signingKey.publicKey,
+    storageKeys: STORAGE_KEYS,
+    tariffs: CLOUD_TARIFFS,
+    freeStorageGb: FREE_STORAGE_GB,
+    graceDays: TARIFF_GRACE_DAYS,
+  }));
   app.get('/api/admin/log', async () => db.prepare('SELECT * FROM log ORDER BY id DESC LIMIT 300').all());
 
   return { app, store, signingKey };

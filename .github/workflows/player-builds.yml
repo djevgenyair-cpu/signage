@@ -35,7 +35,7 @@ jobs:
           flutter config --no-analytics
           flutter --version
       - run: flutter pub get
-      - run: flutter test test/schedule_test.dart test/discovery_test.dart
+      - run: flutter test test/schedule_test.dart test/discovery_test.dart test/portal_test.dart
       - run: flutter build windows --release
       - name: Watchdog test (restart after kill, stop)
         shell: pwsh

@@ -2249,7 +2249,7 @@ async function viewSettings(view) {
     </section>
     <section class="card">
       <h2>О системе</h2>
-      <p class="muted" style="margin:0">Signage ${esc(info?.version ?? '')} · экранов: ${info?.displays ?? '—'} · файлов: ${info?.media ?? '—'} · плейлистов: ${info?.playlists ?? '—'}</p>
+      <p class="muted" style="margin:0">TVIZION ${esc(info?.version ?? '')} · экранов: ${info?.displays ?? '—'} · файлов: ${info?.media ?? '—'} · плейлистов: ${info?.playlists ?? '—'}</p>
     </section>`;
   view.querySelectorAll('[data-theme-opt]').forEach((b) => (b.onclick = () => {
     setTheme(b.dataset.themeOpt);
@@ -2566,7 +2566,7 @@ const route = safe(async () => {
   markNav(`#${name}`);
   $('#page-title').textContent = TITLES[name][0];
   $('#page-sub').textContent = TITLES[name][1];
-  document.title = `${TITLES[name][0]} — Signage`;
+  document.title = `${TITLES[name][0]} — TVIZION`;
   await views[name]($('#view'));
 });
 

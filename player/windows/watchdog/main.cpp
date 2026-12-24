@@ -1,4 +1,4 @@
-// Сторож Signage Player для Windows.
+// Сторож TVIZION Player для Windows.
 //
 // Запускается при входе пользователя (ярлык в автозагрузке) и держит плеер
 // запущенным: если signage_player.exe закрыли, он упал или перестал подавать
@@ -163,7 +163,7 @@ void AddTrayIcon() {
   nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
   nid.uCallbackMessage = WM_TRAY;
   nid.hIcon = g_icon;
-  wcscpy_s(nid.szTip, L"Signage Player — сторож включён");
+  wcscpy_s(nid.szTip, L"TVIZION Player — сторож включён");
   Shell_NotifyIconW(NIM_ADD, &nid);
 }
 
@@ -177,7 +177,7 @@ void RemoveTrayIcon() {
 
 void ShowTrayMenu() {
   HMENU menu = CreatePopupMenu();
-  AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Сторож Signage Player работает");
+  AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Сторож TVIZION Player работает");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kCmdRestart, L"Перезапустить плеер");
   AppendMenuW(menu, MF_STRING, kCmdOpenLog, L"Открыть журнал");
@@ -278,7 +278,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ wchar_t*
   wc.hInstance = instance;
   wc.lpszClassName = kWindowClass;
   RegisterClassW(&wc);
-  g_window = CreateWindowW(kWindowClass, L"Signage Player Watchdog", 0, 0, 0, 0, 0, nullptr,
+  g_window = CreateWindowW(kWindowClass, L"TVIZION Player Watchdog", 0, 0, 0, 0, 0, nullptr,
                            nullptr, instance, nullptr);
   g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
   std::wstring playerPath = g_appDir + L"\\" + kPlayerExe;

@@ -141,6 +141,7 @@ jobs:
           Get-Content install.log -Tail 30
           if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
           Start-Sleep 5
+          if ((Get-Service SignageServer).DisplayName -ne 'TVIZION Server') { throw 'неверное имя службы' }
           Get-Service SignageServer | Format-List Name,Status,StartType
           Invoke-WebRequest http://localhost:8085/ -UseBasicParsing | Out-Null
           $login = { param($l, $p) Invoke-RestMethod http://localhost:8085/api/admin/login -Method Post -ContentType 'application/json' -Body (@{ login = $l; password = $p } | ConvertTo-Json) }
@@ -148,9 +149,12 @@ jobs:
           # Смена в админке, затем обновление без пароля: должны остаться данные из админки.
           Invoke-RestMethod http://localhost:8085/api/admin/account -Method Put -ContentType 'application/json' -Headers @{ Authorization = "Bearer $($r.token)" } `
             -Body (@{ currentPassword = 'ci-test-pass'; login = 'panel-user'; newPassword = 'panel-pass' } | ConvertTo-Json) | Out-Null
+          # Группа «Пуск» от версий до переименования должна уйти при обновлении.
+          New-Item -ItemType Directory -Force "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Signage Server" | Out-Null
           $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PORT=8085','/LOG=upgrade.log' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content upgrade.log -Tail 30; throw "upgrade exit code $($p.ExitCode)" }
           Start-Sleep 5
+          if ((Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Signage Server") -or -not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\TVIZION Server")) { throw 'группа в меню «Пуск» не переименована' }
           & $login 'panel-user' 'panel-pass' | Out-Null
           Write-Host "после обновления действует логин из админки"
           # Новый пароль в установщике сбрасывает забытый.

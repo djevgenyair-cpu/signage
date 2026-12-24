@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Портал лицензий Simple Signage: ключи активации, лицензии серверов, онлайн- и офлайн-активация",
+  "description": "Портал лицензий TVIZION: ключи активации, лицензии серверов, онлайн- и офлайн-активация",
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test"

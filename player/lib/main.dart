@@ -16,7 +16,7 @@ Future<void> main() async {
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     final window = WindowManager.instance.getCurrent();
     if (window != null) {
-      window.title = 'Signage Player';
+      window.title = 'TVIZION Player';
       window.titleBarStyle = TitleBarStyle.hidden;
       window.isFullScreen = true;
       window.show();

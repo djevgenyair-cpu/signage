@@ -63,4 +63,4 @@ Docker: `docker compose up -d` с [docker-compose.yml](docker-compose.yml) (об
 | `DATA_DIR` | `portal/data` | база, ключ подписи |
 | `PORTAL_URL` | из запроса | публичный адрес портала для ссылок, например `https://licenses.example.com` |
 | `SMTP_URL` | — | почта для кодов подтверждения, например `smtps://user%40yandex.ru:пароль@smtp.yandex.ru:465`. Без неё код пишется в журнал контейнера |
-| `MAIL_FROM` | — | отправитель, например `Simple Signage <user@yandex.ru>` |
+| `MAIL_FROM` | — | отправитель, например `TVIZION <user@yandex.ru>` |

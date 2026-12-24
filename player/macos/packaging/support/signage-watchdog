@@ -1,5 +1,5 @@
 #!/bin/sh
-# Управление сторожем Signage Player на macOS.
+# Управление сторожем TVIZION Player на macOS.
 LABEL=com.simplesignage.signage-player
 STOP=/private/tmp/signage-player-watchdog.stopped
 DOMAIN="gui/$(id -u)"

@@ -50,12 +50,12 @@ cat > "$ROOT/DEBIAN/control" <<CTRL
 Package: signage-server
 Version: $VERSION
 Architecture: $ARCH
-Maintainer: Simple Signage <noreply@localhost>
+Maintainer: TVIZION <noreply@localhost>
 Installed-Size: $SIZE
 Depends: adduser, openssl, debconf (>= 0.5) | debconf-2.0
 Section: web
 Priority: optional
-Description: Сервер цифровых вывесок Signage
+Description: Сервер цифровых вывесок TVIZION
  Админ-панель, API для плееров и хранилище медиафайлов.
  Включает Node.js $NODE_VERSION. Работает как служба systemd signage-server.
 CTRL

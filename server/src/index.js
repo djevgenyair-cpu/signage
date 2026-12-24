@@ -27,7 +27,9 @@ const ctx = {
   mediaDir: MEDIA_DIR,
 };
 
-const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' }, trustProxy: true });
+// X-Forwarded-For принимается только от обратного прокси на этой же машине или в локальной сети: иначе
+// из интернета можно подставлять любой адрес и обходить паузу после неверных паролей.
+const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' }, trustProxy: 'loopback,linklocal,uniquelocal' });
 // Обработчик ошибок задаётся до плагинов, чтобы они его унаследовали.
 app.setErrorHandler((err, req, reply) => {
   const status = err.statusCode && err.statusCode < 500 ? err.statusCode : 500;

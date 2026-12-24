@@ -1,4 +1,4 @@
-# Сайт gethelps.ru в Docker / Synology Container Manager. Порядок включения: docs/site-synology.md.
+# Сайт tvizion.ru в Docker / Synology Container Manager. Инструкция: docs/site-synology.md.
 services:
   site:
     image: ghcr.io/djevgenyair-cpu/signage-site:latest
@@ -8,10 +8,3 @@ services:
     restart: unless-stopped
     ports:
       - "8091:80"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    environment:
-      # Портал лицензий: контейнер на этом же NAS, порт 8090.
-      PORTAL_UPSTREAM: "http://host.docker.internal:8090"
-      # Публичный адрес портала, без / в конце.
-      PORTAL_URL: "https://portal.gethelps.ru"

@@ -161,12 +161,23 @@ export default async function adminRoutes(app, { ctx }) {
       license: l && { licenseId: l.licenseId, customer: l.customer, account: l.account, codes: l.codes, issuedAt: l.issuedAt },
       problem: license.problem,
       portalUrl: license.portalUrl || null,
+      check: license.check,
       login: auth.login,
       loginIsEmail: isEmail(auth.login),
       account: license.account,
     };
   };
   app.get('/license', async () => licenseInfo());
+
+  // Сверить лицензию с порталом сейчас (кнопка «Проверить сейчас»). Ошибка связи файл не меняет.
+  app.post('/license/refresh', async () => {
+    try {
+      await license.refresh();
+    } catch (e) {
+      throw bad(e.message);
+    }
+    return licenseInfo();
+  });
 
   // { code, transfer? } — активация кода через портал лицензий. Код с другого сервера → 409 с transfer:
   // админка спрашивает, перенести ли сюда все лицензии того сервера, и повторяет запрос с transfer: true.

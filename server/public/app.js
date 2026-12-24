@@ -2394,6 +2394,7 @@ function licenseCard(lic) {
         : `<p class="muted small">Бесплатный режим: ${lic.maxDisplays} экран без лицензии. Чтобы подключить больше экранов,
           введите код активации.</p>`}
       ${lic.problem ? `<p class="error">Файл лицензии не принят: ${esc(lic.problem)}</p>` : ''}
+      ${l && lic.portalUrl ? licenseCheckLine(lic.check) : ''}
       ${accountBlock(lic)}
       <p class="muted small" style="margin:6px 0 10px">Код активации:</p>
       <form id="license-form" class="row" autocomplete="off">
@@ -2452,8 +2453,35 @@ function accountBlock(lic) {
     ${servers}`;
 }
 
+// Сверка с порталом: раз в час сервер забирает лицензию — так до него доходит отзыв и перенос ключей.
+function licenseCheckLine(c) {
+  const t = (iso) => new Date(iso).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+  const text = !c
+    ? 'Сверка с порталом лицензий ещё не выполнялась: сервер делает её через минуту после запуска и затем раз в час.'
+    : c.ok
+      ? `Сверено с порталом лицензий ${t(c.at)}. Отозванные и перенесённые ключи учитываются при сверке раз в час.`
+      : `<span class="warn-text">Портал лицензий недоступен (${esc(c.error)}), попытка ${t(c.at)}${c.okAt ? `, последняя удачная ${t(c.okAt)}` : ''}.</span>
+        Лицензия и экраны работают по последнему файлу.`;
+  return `<div class="row" style="align-items:center;gap:10px;margin:4px 0 8px">
+    <p class="muted small" style="flex:1;margin:0">${text}</p>
+    <button type="button" class="secondary" id="license-refresh">Проверить сейчас</button></div>`;
+}
+
 function bindLicenseCard(view) {
   const err = $('#license-error', view);
+  const refresh = $('#license-refresh', view);
+  if (refresh) refresh.onclick = async () => {
+    err.textContent = '';
+    refresh.disabled = true;
+    try {
+      const r = await api('/license/refresh', { method: 'POST' });
+      toast(`Лицензия сверена с порталом: экранов ${r.maxDisplays}`);
+      route();
+    } catch (ex) {
+      err.textContent = ex.message;
+      refresh.disabled = false;
+    }
+  };
   const done = (r) => {
     toast(`Лицензия активирована: экранов ${r.maxDisplays}`);
     route();

@@ -16,6 +16,9 @@ perm() { log "разрешение: $(adb shell appops get $PKG SYSTEM_ALERT_WIN
 # Тексты на экране: Flutter отдаёт их службе доступности.
 ui() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"|focused="true"' | sort -u | tr '\n' ' '; echo; }
 key() { adb shell input keyevent "$1"; sleep 2; }
+# На образе с сенсорным экраном первое нажатие стрелки только выключает режим касаний.
+# На ТВ режима касаний нет, а «вверх» здесь ничего не меняет.
+leave_touch_mode() { key KEYCODE_DPAD_UP; }
 open_player() { adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 6; on_top || fail "плеер не открылся"; }
 wait_top() { for _ in $(seq "$1"); do on_top && return 0; sleep 1; done; return 1; }
 wait_boot() {
@@ -33,13 +36,8 @@ adb install -r "$APK"
 log "1. Без разрешения: плеер сам предлагает его выдать"
 open_player; shot 1-ask
 log "на экране: $(ui)"
-dbg() { log "$1 | $(top)"; adb shell dumpsys activity top | grep -E 'Flutter(View|SurfaceView|TextureView)|TouchMode' | head -6; ui; }
-dbg до
-key KEYCODE_DPAD_CENTER; sleep 3; dbg "центр 1"
-key KEYCODE_DPAD_CENTER; sleep 3; dbg "центр 2"
-key KEYCODE_ENTER; sleep 3; dbg "enter"
-key KEYCODE_DPAD_RIGHT; key KEYCODE_DPAD_CENTER; sleep 3; dbg "вправо, центр"
-adb logcat -d | grep -E 'flutter|signage_player' | grep -v nativeloader | tail -20
+leave_touch_mode
+key KEYCODE_DPAD_CENTER; sleep 3; shot 2-permission-screen
 log "экран разрешения: $(top)"
 log "на экране: $(ui)"
 if on_top; then fail "экран разрешения не открылся"; fi
@@ -69,7 +67,7 @@ for _ in $(seq 45); do NEW=$(adb shell pidof $PKG || true); [ -n "$NEW" ] && [ "
 log "5. После перезагрузки открывается"
 # Штатная перезагрузка, как из меню приставки: Android 14 записывает выданное разрешение на диск
 # не сразу, и резкая (adb reboot, выдернутое питание) его теряет.
-adb shell svc power reboot; sleep 15; wait_boot
+adb shell svc power reboot || true; sleep 15; wait_boot
 perm
 wait_top 90 || fail "плеер не открылся после перезагрузки"
 sleep 45
@@ -77,6 +75,7 @@ on_top || fail "плеер не остался на экране"
 shot 3-after-boot
 
 log "6. «Назад» открывает меню, плеер остаётся на экране"
+leave_touch_mode
 key KEYCODE_BACK; shot 4-back-menu
 log "на экране: $(ui)"
 on_top || fail "«Назад» закрыла плеер"

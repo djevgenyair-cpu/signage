@@ -25,8 +25,9 @@ export function createPairing({ db, serverId, fetchImpl = globalThis.fetch }) {
   const clean = () => db.prepare("DELETE FROM pair_tickets WHERE expires_at <= datetime('now')").run();
 
   return {
+    /** Адрес из админки, а пока он не задан — из PUBLIC_URL: его указывают при запуске облачного сервера. */
     get publicUrl() {
-      return db.prepare("SELECT value FROM settings WHERE key = 'public_url'").get()?.value || null;
+      return db.prepare("SELECT value FROM settings WHERE key = 'public_url'").get()?.value || normalizePublicUrl(process.env.PUBLIC_URL);
     },
     setPublicUrl(url) {
       if (url) db.prepare("INSERT INTO settings (key, value) VALUES ('public_url', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(url);

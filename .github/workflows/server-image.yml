@@ -1,0 +1,87 @@
+name: Server image
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['server/**', '.github/workflows/server-image.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    # Образ запускается тем же docker-compose.yml, который ставят на Synology.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t signage-server:ci server
+      - name: Smoke test (compose, login, restart, discovery)
+        run: |
+          set -eu
+          DIR=$(mktemp -d); mkdir "$DIR/data"
+          cp server/docker-compose.yml "$DIR/"
+          cat > "$DIR/docker-compose.override.yml" <<'EOF'
+          services:
+            signage-server:
+              image: signage-server:ci
+              environment:
+                ADMIN_LOGIN: ci@example.com
+                ADMIN_PASSWORD: ci-pass-1
+                PORT: "8085"
+                LICENSE_PORTAL_URL: ""
+          EOF
+          cd "$DIR"
+          fail() { echo "::error::$1"; docker compose logs; exit 1; }
+          up() { for i in $(seq 30); do curl -fsS -o /dev/null http://localhost:8085/ 2>/dev/null && return 0; sleep 1; done; fail 'сервер не отвечает'; }
+          login() { curl -fsS -H 'content-type: application/json' -d "{\"login\":\"$1\",\"password\":\"$2\"}" http://localhost:8085/api/admin/login; }
+          docker compose up -d --pull never; up
+          TOKEN=$(login ci@example.com ci-pass-1 | jq -r .token) || fail 'не входит с данными из compose'
+          curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+            -d '{"currentPassword":"ci-pass-1","login":"ci@example.com","newPassword":"panel-pass"}' \
+            http://localhost:8085/api/admin/account >/dev/null || fail 'пароль не меняется'
+          [ -f data/signage.db ] || fail 'база не в папке data'
+          # Обновление образа = новый контейнер с той же папкой data.
+          docker compose down; docker compose up -d --pull never; up
+          login ci@example.com panel-pass >/dev/null || fail 'после пересоздания контейнера данные потеряны'
+          docker run --rm --network host signage-server:ci node -e '
+            const s = require("dgram").createSocket("udp4");
+            const t = setTimeout(() => { console.error("нет ответа на автопоиск"); process.exit(1); }, 3000);
+            s.on("message", (m) => { const j = JSON.parse(m); if (j.signage !== 1 || j.port !== 8085) process.exit(1);
+              console.log("автопоиск:", m.toString()); clearTimeout(t); s.close(); });
+            s.bind(() => { s.setBroadcast(true); s.send("SIGNAGE_DISCOVER 1", 41980, "255.255.255.255"); });' \
+            || fail 'автопоиск не работает'
+          docker compose down
+          echo "OK: ${{ matrix.arch }}"
+
+  # Образ сервера для Docker и Synology Container Manager: ghcr.io/<владелец>/signage-server:latest.
+  image:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/signage-server" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: server
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.name.outputs.image }}:latest,${{ steps.name.outputs.image }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}

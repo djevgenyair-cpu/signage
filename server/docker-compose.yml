@@ -1,0 +1,20 @@
+# Сервер Signage в Docker / Synology Container Manager: docs/server-synology.md.
+# Данные (база, ролики, лицензия) — в папке ./data рядом с этим файлом: делайте её резервную копию.
+services:
+  signage-server:
+    image: ghcr.io/djevgenyair-cpu/signage-server:latest
+    container_name: signage-server
+    restart: unless-stopped
+    init: true
+    # Сеть NAS напрямую: через проброс портов не проходит автопоиск сервера плеерами (UDP 41980).
+    network_mode: host
+    volumes:
+      - ./data:/data
+    environment:
+      # E-mail и пароль для входа в админку, они же — аккаунт на портале лицензий.
+      ADMIN_LOGIN: "you@example.com"
+      # Знак $ в пароле записывается дважды: $$
+      ADMIN_PASSWORD: "смените-этот-пароль"
+      # Порт админки и плееров. Если 8080 на NAS занят, укажите другой, например 8081.
+      PORT: "8080"
+      TZ: Europe/Moscow

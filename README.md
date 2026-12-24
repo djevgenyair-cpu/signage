@@ -78,6 +78,7 @@ portal/   портал лицензий продавца: ключи актив�
 ## Установка
 
 - **Debian и Ubuntu с нуля, сервер и плеер по шагам:** [docs/install-debian-ubuntu.md](docs/install-debian-ubuntu.md)
+- **Сервер на Synology (Container Manager), готовый образ:** [docs/server-synology.md](docs/server-synology.md)
 - Windows, macOS, Android — разделы ниже и описание выпуска.
 
 ## Версия и выпуски
@@ -107,11 +108,13 @@ npm test        # тесты лицензий и лимита экранов
 Админка: http://localhost:8080. Через Docker:
 
 ```bash
-docker build -t signage-server server
-docker run -d -p 8080:8080 -v signage-data:/data -e ADMIN_LOGIN=you@example.com -e ADMIN_PASSWORD=секрет signage-server
+docker run -d --init --network host -v signage-data:/data -e ADMIN_LOGIN=you@example.com -e ADMIN_PASSWORD=секрет ghcr.io/djevgenyair-cpu/signage-server:latest
 ```
 
-Автопоиск в Docker: широковещательные пакеты не проходят в контейнер через `-p`, запускайте с
+Готовый compose — [server/docker-compose.yml](server/docker-compose.yml). Собрать образ самому:
+`docker build -t signage-server server`.
+
+Автопоиск в Docker: широковещательные пакеты не проходят в контейнер через `-p`, поэтому нужен
 `--network host` (или вводите адрес сервера на плеерах вручную).
 
 | Переменная | По умолчанию | |

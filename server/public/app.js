@@ -2357,9 +2357,11 @@ async function viewSettings(view) {
         <ul class="addr-list">${info.addresses.map((a) => `
           <li><code>${esc(a)}</code><button class="secondary" data-copy="${esc(a)}">Копировать</button></li>`).join('')}
         </ul>
-        <p class="muted small" style="margin:12px 0 0">Введите один из этих адресов на приставке при первом запуске плеера
-        (приставка должна быть в той же сети). В эмуляторе Android — <code>http://10.0.2.2:${info.port}</code>.</p>`
-      : '<p class="muted">Не удалось определить адреса сервера.</p>'}
+        <p class="muted small" style="margin:12px 0 0">${info.cloud
+          ? 'Обычно вводить его не нужно: плеер сам покажет код из 8 символов, введите его в «Экраны → Добавить экран».'
+          : `Введите один из этих адресов на приставке при первом запуске плеера
+        (приставка должна быть в той же сети). В эмуляторе Android — <code>http://10.0.2.2:${info.port}</code>.`}</p>`
+      : `<p class="muted">${info?.cloud ? 'Укажите внешний адрес ниже.' : 'Не удалось определить адреса сервера.'}</p>`}
     </section>
     <section class="card">
       <h2>Внешний адрес</h2>

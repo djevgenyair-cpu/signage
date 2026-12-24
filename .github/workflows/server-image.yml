@@ -58,6 +58,8 @@ jobs:
             || fail 'автопоиск не работает'
           docker compose down
           echo "OK: ${{ matrix.arch }}"
+      - name: Облачные серверы (несколько клиентов, копии, перенос)
+        run: server/cloud/test.sh tvizion-server:ci
 
   # Образ сервера для Docker и Synology Container Manager: ghcr.io/<владелец>/tvizion-server:latest.
   image:

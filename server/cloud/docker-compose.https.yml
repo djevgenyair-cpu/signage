@@ -1,0 +1,11 @@
+# Только для арендованного сервера: HTTPS без DSM. Caddy сам получает и продлевает сертификаты.
+# На Synology этот файл не нужен. Как включить: docs/cloud-synology.md, «Перенос на арендованный сервер».
+services:
+  https:
+    image: caddy:2-alpine
+    container_name: tvizion-https
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/data

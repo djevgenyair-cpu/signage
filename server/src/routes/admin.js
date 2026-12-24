@@ -254,7 +254,9 @@ export default async function adminRoutes(app, { ctx }) {
     return {
       version: JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version,
       port,
-      addresses,
+      // У облачного сервера адреса контейнера плеерам недоступны.
+      addresses: license.cloud ? [pairing.publicUrl].filter(Boolean) : addresses,
+      cloud: license.cloud,
       publicUrl: pairing.publicUrl,
       displays: pairedCount(),
       media: count('media'),
@@ -267,7 +269,7 @@ export default async function adminRoutes(app, { ctx }) {
     const raw = String(req.body?.url ?? '').trim();
     if (!raw) {
       pairing.setPublicUrl(null);
-      return { publicUrl: null, warning: null };
+      return { publicUrl: pairing.publicUrl, warning: null };
     }
     const url = normalizePublicUrl(raw);
     if (!url) throw bad('Введите адрес полностью, например https://tvizion.example.ru');

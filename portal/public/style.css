@@ -21,15 +21,21 @@ button:disabled { opacity: .5; cursor: default; }
 .top nav { display: flex; gap: 4px; flex: 1; }
 .top nav a { color: var(--muted); text-decoration: none; padding: 6px 12px; border-radius: 8px; }
 .top nav a.active { background: var(--surface-2); color: var(--text); font-weight: 600; }
-#view { padding: 20px 24px; max-width: 1200px; }
+#view { padding: 20px 24px; max-width: 1400px; }
 .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .stats > div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; min-width: 170px; display: grid; }
 .stats b { font-size: 22px; }
 .form-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
 .form-row label { min-width: 120px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.table-wrap { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
+td.actions { text-align: right; width: 1%; }
+td.actions button { display: block; width: 100%; margin: 2px 0; white-space: nowrap; }
+td.wrap { overflow-wrap: anywhere; min-width: 120px; }
+.nowrap { white-space: nowrap; }
+button.danger { background: var(--surface); color: var(--danger); border-color: var(--danger); }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-th { font-size: 12px; color: var(--muted); font-weight: 600; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .status { font-size: 12px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
 .status.new { background: #fff3d6; color: #8a5a00; } .status.active { background: #dcf3e4; color: var(--ok); }

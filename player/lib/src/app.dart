@@ -62,12 +62,22 @@ class _SignageAppState extends State<SignageApp> {
   Future<T?> _showDialog<T>(Widget dialog) async {
     final context = _navigator.currentContext;
     if (_dialogOpen || context == null) return null;
-    _dialogOpen = true;
+    setState(() => _dialogOpen = true);
     try {
       return await showDialog<T>(context: context, builder: (_) => dialog);
     } finally {
-      _dialogOpen = false;
+      if (mounted) {
+        setState(() => _dialogOpen = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _restoreFocus());
+      }
     }
+  }
+
+  /// Возвращает фокус кнопке экрана, чтобы «ОК» на пульте снова работала.
+  /// В настройках не нужно: первым там стоит поле ввода, и открылась бы клавиатура.
+  void _restoreFocus() {
+    final focus = FocusManager.instance.primaryFocus;
+    if (!_dialogOpen && focus is FocusScopeNode && controller.phase != Phase.setup) focus.nextFocus();
   }
 
   /// Первый запуск на Android 10+: без разрешения плеер не сможет открываться сам.
@@ -158,7 +168,12 @@ class _SignageAppState extends State<SignageApp> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ListenableBuilder(listenable: controller, builder: (context, _) => _body()),
+                // Пока открыт диалог, экран под ним меняется (сервер нашёлся и т. п.):
+                // его кнопки не должны забирать фокус пульта у диалога.
+                ExcludeFocus(
+                  excluding: _dialogOpen,
+                  child: ListenableBuilder(listenable: controller, builder: (context, _) => _body()),
+                ),
                 if (_tapHint != null)
                   Positioned(
                     left: 0,

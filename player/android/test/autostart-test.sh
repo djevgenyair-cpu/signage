@@ -8,7 +8,7 @@ PKG=com.simplesignage.signage_player
 mkdir -p shots
 
 log() { echo "$(date +%T) $*"; }
-fail() { log "ОШИБКА: $*"; shot fail; perm; adb logcat -d | grep -iE 'Signage(AutoStart|Return)|Background activity|AndroidRuntime|flutter|signage_player: |START u0.*signage|START u0.*HOME' | tail -40; exit 1; }
+fail() { log "ОШИБКА: $*"; shot fail; perm; adb logcat -d | grep -iE 'Signage(AutoStart|Return)|Background activity|FATAL|START u0.*signage|START u0.*HOME' | tail -40; exit 1; }
 shot() { adb exec-out screencap -p > "shots/$1.png" || true; }
 top() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity' || true; }
 on_top() { top | grep -q "$PKG/"; }
@@ -33,13 +33,9 @@ adb install -r "$APK"
 log "1. Без разрешения: плеер сам предлагает его выдать"
 open_player; shot 1-ask
 log "на экране: $(ui)"
-sleep 3
-log "на экране: $(ui)"
 key KEYCODE_DPAD_CENTER; sleep 3; shot 2-permission-screen
 log "экран разрешения: $(top)"
 log "на экране: $(ui)"
-adb shell cmd package query-activities --brief -a android.settings.action.MANAGE_OVERLAY_PERMISSION || true
-adb shell cmd package query-activities --brief -a android.settings.action.MANAGE_OVERLAY_PERMISSION -d package:$PKG || true
 if on_top; then fail "экран разрешения не открылся"; fi
 adb shell am force-stop $PKG
 open_player
@@ -76,6 +72,7 @@ shot 3-after-boot
 
 log "6. «Назад» открывает меню, плеер остаётся на экране"
 key KEYCODE_BACK; shot 4-back-menu
+log "на экране: $(ui)"
 on_top || fail "«Назад» закрыла плеер"
 
 log "7. «Выйти из плеера»: сам не возвращается"

@@ -56,17 +56,17 @@
 
 // Ссылки на скачивание ведут на последний выпуск. Если GitHub не ответил, остаются ссылки из HTML.
 {
-  const REPO = 'djevgenyair-cpu/signage';
-  fetch(`https://api.github.com/repos/${REPO}/releases/latest`)
+  // Номер репозитория, а не имя: он не меняется при переименовании.
+  fetch('https://api.github.com/repositories/1489800380/releases/latest')
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))
     .then(({ tag_name: tag, assets }) => {
       const version = /^v(\d+\.\d+\.\d+)$/.exec(tag)?.[1];
       if (!version) return;
       const links = [...document.querySelectorAll('[data-file]')];
-      const names = new Set(assets.map((a) => a.name));
+      const urls = new Map(assets.map((a) => [a.name, a.browser_download_url]));
       const files = links.map((a) => a.dataset.file.replace('{v}', version));
-      if (!files.every((f) => names.has(f))) return;
-      links.forEach((a, i) => { a.href = `https://github.com/${REPO}/releases/download/${tag}/${files[i]}`; });
+      if (!files.every((f) => urls.has(f))) return;
+      links.forEach((a, i) => { a.href = urls.get(files[i]); });
       document.getElementById('version').textContent = version;
     })
     .catch(() => {});

@@ -251,14 +251,14 @@ jobs:
           t() { s=$1; shift; perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$s" "$@"; }
           echo "$(date +%T) установка"
           PKG=$(ls dist/*.pkg)
-          # Поверх 0.5.1 (TVIZION Player): установщик должен убрать её вместе со сторожем.
-          curl -fsSL -o old.pkg "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.5.1/tvizion-player-0.5.1.pkg"
+          # Поверх 0.5.1 (Signage Player): установщик должен убрать её вместе со сторожем.
+          curl -fsSL -o old.pkg "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.5.1/signage-player-0.5.1.pkg"
           t 300 sudo installer -pkg old.pkg -target /
           sleep 5
           t 300 sudo installer -pkg "$PKG" -target / || { echo "::error::installer не завершился"; exit 1; }
           echo "$(date +%T) установлено"
-          [ -d "/Applications/TVIZION Player.app" ] && [ ! -e "/Applications/TVIZION Player.app" ] || { ls /Applications; echo "::error::приложение не переименовано"; exit 1; }
-          if ls /Library/LaunchAgents/com.simpletvizion.* 2>/dev/null || pgrep -x tvizion_player; then echo "::error::осталась старая версия"; exit 1; fi
+          [ -d "/Applications/TVIZION Player.app" ] && [ ! -e "/Applications/Signage Player.app" ] || { ls /Applications; echo "::error::приложение не переименовано"; exit 1; }
+          if ls /Library/LaunchAgents/com.simplesignage.* 2>/dev/null || pgrep -x signage_player; then echo "::error::осталась старая версия"; exit 1; fi
           ppid() { pgrep -u "$(id -u)" -x tvizion_player | head -1 || true; }
           wait_for() { for i in $(seq "$2"); do P=$(ppid); if [ -n "$P" ] && [ "$P" != "$1" ]; then echo "$P"; return 0; fi; sleep 1; done; return 1; }
           echo "консольный пользователь: $(stat -f %Su /dev/console), я: $(id -un)"

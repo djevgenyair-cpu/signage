@@ -75,7 +75,7 @@ class ReturnService : Service() {
         )
         val notification = builder
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Signage Player")
+            .setContentTitle("TVIZION Player")
             .setContentText("Плеер вернётся на экран автоматически")
             .setContentIntent(open)
             .setOngoing(true)

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Signage Player
+Name=TVIZION Player
 Comment=Плеер цифровых вывесок
 Exec=/opt/signage-player/signage-player-start
-Icon=video-display
+Icon=signage-player
 Terminal=false
 Categories=AudioVideo;

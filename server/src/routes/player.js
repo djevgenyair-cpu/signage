@@ -13,13 +13,31 @@ function newPairCode(db) {
 }
 
 export default async function playerRoutes(app, { ctx }) {
-  const { db, auth, mediaDir } = ctx;
+  const { db, auth, license, pairing, mediaDir } = ctx;
 
-  // Новое устройство получает токен и код привязки.
+  // По этому ответу сервер узнаёт сам себя, когда проверяет внешний адрес из настроек.
+  app.get('/hello', async () => ({ signage: 1, serverId: auth.serverId }));
+
+  // Новое устройство получает токен и код привязки. С ticket от портала (код уже ввели в админке)
+  // экран подключается сразу; если ticket устарел или мест по лицензии нет — ждёт, как обычный.
   app.post('/register', async (req) => {
     const { platform = null, appVersion = null } = req.body || {};
     db.prepare("DELETE FROM displays WHERE paired = 0 AND last_seen < datetime('now', '-1 day')").run();
+    const ticket = pairing.findTicket(req.body?.ticket);
+    if (ticket?.display_id) {
+      const { token } = db.prepare('SELECT token FROM displays WHERE id = ?').get(ticket.display_id);
+      return { token, pairCode: null, serverId: auth.serverId };
+    }
     const token = auth.newDeviceToken();
+    if (ticket && db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n < license.maxDisplays) {
+      const r = db.prepare(
+        `INSERT INTO displays (token, paired, name, group_id, playlist_id, platform, app_version, ip, last_seen)
+         VALUES (?, 1, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      ).run(token, ticket.name, ticket.group_id, ticket.playlist_id, platform, appVersion, req.ip);
+      pairing.useTicket(ticket, Number(r.lastInsertRowid));
+      req.log.info(`Экран «${ticket.name}» подключён по коду ${ticket.code} через портал`);
+      return { token, pairCode: null, serverId: auth.serverId };
+    }
     const pairCode = newPairCode(db);
     db.prepare(
       "INSERT INTO displays (token, pair_code, platform, app_version, ip, last_seen) VALUES (?, ?, ?, ?, ?, datetime('now'))",

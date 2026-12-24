@@ -6,6 +6,7 @@ import 'api.dart';
 import 'cache.dart';
 import 'discovery.dart';
 import 'models.dart';
+import 'portal.dart';
 import 'settings.dart';
 
 enum Phase { loading, searching, setup, connecting, pairing, playing }
@@ -28,6 +29,10 @@ class PlayerController extends ChangeNotifier {
   /// Серверы, найденные автопоиском (экраны «Поиск сервера» и «Адрес сервера»).
   List<FoundServer> found = const [];
 
+  /// Код от портала (экран «Поиск сервера»), если в локальной сети сервера нет.
+  String? portalCode;
+  String? portalError;
+
   late final Settings settings;
   late final MediaCache cache;
   Api? _api;
@@ -36,6 +41,17 @@ class PlayerController extends ChangeNotifier {
   Timer? _searchTimer;
   Timer? _pairingTimer;
   bool _searching = false;
+  final PortalPairing? _portal = PortalPairing.fromEnvironment();
+  Timer? _portalTimer;
+  bool _portalBusy = false;
+
+  /// Сервер уже назван порталом, идёт регистрация: автопоиск не должен увести плеер на другой сервер.
+  bool _joining = false;
+  DateTime? _joinSince;
+  String? _joinError;
+
+  /// Сервер принял код, но не отвечает: столько пробуем, потом показываем новый код.
+  static const _joinPatience = Duration(minutes: 1);
   int _failures = 0;
   DateTime? _lastRediscovery;
   bool _busy = false;
@@ -67,6 +83,7 @@ class PlayerController extends ChangeNotifier {
   void closeSetup() {
     if (phase != Phase.setup || settings.serverUrl == null) return;
     _searchTimer?.cancel();
+    _stopPortal();
     _connect();
   }
 
@@ -80,6 +97,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> setServer(String url, {String? serverId}) async {
     _searchTimer?.cancel();
+    _stopPortal();
     if (url != settings.serverUrl) {
       await settings.setServerUrl(url);
       await settings.setToken(null);
@@ -99,14 +117,87 @@ class PlayerController extends ChangeNotifier {
       _searching = false;
     }
     if (_disposed) return;
-    if (phase == Phase.searching && found.length == 1) {
+    if (phase == Phase.searching && found.length == 1 && !_joining) {
       await setServer(found.single.url, serverId: found.single.id);
       return;
     }
+    if (phase == Phase.searching && found.isEmpty && _portalTimer == null) unawaited(_portalLoop());
     _notify();
     if (phase == Phase.searching || phase == Phase.setup) {
       _searchTimer = Timer(searchInterval, _searchLoop);
     }
+  }
+
+  /// Сервера в сети нет: показываем код от портала и ждём, пока его введут в админке сервера.
+  /// Автопоиск при этом продолжается.
+  Future<void> _portalLoop() async {
+    final portal = _portal;
+    if (portal == null || _portalBusy || _disposed || phase != Phase.searching || found.isNotEmpty) {
+      if (!_portalBusy) _stopPortal();
+      return;
+    }
+    _portalBusy = true;
+    var wait = PortalPairing.pollInterval;
+    try {
+      final claim = await portal.next();
+      portalError = _joinError;
+      if (claim != null && phase == Phase.searching) {
+        _joining = true;
+        final since = _joinSince ??= DateTime.now();
+        if (await _join(claim)) return;
+        portalError = _joinError;
+        if (DateTime.now().difference(since) > _joinPatience) {
+          portal.reset();
+          _joinSince = null;
+          wait = Duration.zero;
+        }
+      }
+    } on ApiException catch (e) {
+      debugPrint('Портал: $e');
+      portalError = 'Портал подключения временно недоступен';
+      wait = const Duration(seconds: 30);
+    } catch (e) {
+      debugPrint('Портал: $e');
+      portalError = 'Нет связи с порталом подключения. Проверьте интернет';
+    } finally {
+      _portalBusy = false;
+      _joining = false;
+    }
+    if (_disposed) return;
+    portalCode = portal.code;
+    _notify();
+    _portalTimer = Timer(wait, _portalLoop);
+  }
+
+  /// Регистрация на сервере, который назвал портал. Адрес сохраняется, только если сервер ответил.
+  Future<bool> _join(PortalClaim claim) async {
+    try {
+      final r = await Api(claim.url).register(ticket: claim.ticket);
+      if (r.serverId != claim.serverId) throw const FormatException('отвечает другой сервер');
+      if (_disposed || (phase != Phase.searching && phase != Phase.setup)) return false;
+      await settings.setServerUrl(claim.url);
+      await settings.setServerId(claim.serverId);
+      await settings.setToken(r.token);
+    } catch (e) {
+      debugPrint('Сервер ${claim.url}: $e');
+      _joinError = 'Сервер принял код, но не отвечает по адресу ${claim.url}. '
+          'Проверьте внешний адрес в его настройках. Если код на экране сменился, введите новый.';
+      return false;
+    }
+    _searchTimer?.cancel();
+    _stopPortal();
+    _connect();
+    return true;
+  }
+
+  void _stopPortal() {
+    _portalTimer?.cancel();
+    _portalTimer = null;
+    _portal?.reset();
+    portalCode = null;
+    portalError = null;
+    _joinSince = null;
+    _joinError = null;
   }
 
   /// Сервер не отвечает: возможно, у него сменился IP. Ищем его в сети по идентификатору.
@@ -230,6 +321,7 @@ class PlayerController extends ChangeNotifier {
     _clockTimer?.cancel();
     _searchTimer?.cancel();
     _pairingTimer?.cancel();
+    _portalTimer?.cancel();
     super.dispose();
   }
 }

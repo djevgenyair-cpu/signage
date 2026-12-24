@@ -74,13 +74,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   padding: 20px 14px; background: var(--sidebar); border-right: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -.01em; padding: 0 8px; }
-.brand-mark {
-  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px;
-  background: linear-gradient(135deg, #6a74ff, #9b5cf6); color: #fff; box-shadow: 0 4px 12px rgba(106, 116, 255, .35);
-}
-.brand-mark svg { width: 16px; height: 16px; fill: #fff; stroke: none; }
+.brand-mark { display: block; width: 32px; height: 32px; }
 .brand-lg { font-size: 22px; padding: 0; justify-content: center; }
-.brand-lg .brand-mark { width: 40px; height: 40px; border-radius: 11px; }
+.brand-lg .brand-mark { width: 40px; height: 40px; }
 .sidebar nav { display: grid; gap: 2px; }
 .sidebar nav a {
   display: flex; align-items: center; gap: 11px; padding: 9px 10px; border-radius: 9px;

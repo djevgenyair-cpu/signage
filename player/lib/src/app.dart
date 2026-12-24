@@ -154,7 +154,7 @@ class _SignageAppState extends State<SignageApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Signage Player',
+      title: 'TVIZION Player',
       navigatorKey: _navigator,
       theme: ThemeData(brightness: Brightness.dark, colorSchemeSeed: Colors.blue, useMaterial3: true),
       home: _handleBack(MouseRegion(
@@ -202,13 +202,19 @@ class _SignageAppState extends State<SignageApp> {
         return const SizedBox.shrink();
       case Phase.searching:
         return _SearchScreen(
-            servers: c.found, onPick: (s) => c.setServer(s.url, serverId: s.id), onManual: c.openSetup);
+          servers: c.found,
+          onPick: (s) => c.setServer(s.url, serverId: s.id),
+          onManual: c.openSetup,
+          code: c.portalCode,
+          error: c.portalError,
+        );
       case Phase.setup:
         return SetupScreen(
           initial: c.serverUrl ?? 'http://',
           onSubmit: c.setServer,
           servers: c.found,
           onPick: (s) => c.setServer(s.url, serverId: s.id),
+          onSearch: c.openSearch,
         );
       case Phase.connecting:
         return _Message(
@@ -279,11 +285,15 @@ class _Message extends StatelessWidget {
 
 /// Первый запуск: поиск сервера в сети. Найден один — контроллер подключается сам.
 class _SearchScreen extends StatelessWidget {
-  const _SearchScreen({required this.servers, required this.onPick, required this.onManual});
+  const _SearchScreen({required this.servers, required this.onPick, required this.onManual, this.code, this.error});
 
   final List<FoundServer> servers;
   final void Function(FoundServer) onPick;
   final VoidCallback onManual;
+
+  /// Код от портала для подключения к серверу в другой сети.
+  final String? code;
+  final String? error;
 
   @override
   Widget build(BuildContext context) {
@@ -297,16 +307,41 @@ class _SearchScreen extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!several) ...[
+            if (!several && code != null) ...[
+              Text('Код для подключения', textAlign: TextAlign.center, style: t.headlineMedium),
+              const SizedBox(height: 16),
+              FittedBox(
+                child: Text(
+                  '${code!.substring(0, 4)}-${code!.substring(4)}',
+                  style: t.displayLarge?.copyWith(fontWeight: FontWeight.bold, letterSpacing: 8),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Введите его в админке вашего сервера: Экраны → Добавить экран',
+                textAlign: TextAlign.center,
+                style: muted,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                error ?? 'Если сервер появится в этой же сети, плеер подключится к нему сам.',
+                textAlign: TextAlign.center,
+                style: error == null ? muted : muted?.copyWith(color: Colors.orangeAccent),
+              ),
+            ] else if (!several) ...[
               const Center(child: SizedBox(width: 48, height: 48, child: CircularProgressIndicator())),
               const SizedBox(height: 32),
               Text('Поиск сервера в сети…', textAlign: TextAlign.center, style: t.headlineMedium),
               const SizedBox(height: 16),
               Text(
-                'Плеер и сервер должны быть в одной сети. Если сервер не находится, введите его адрес вручную.',
+                'Если сервера в этой сети нет, здесь появится код для подключения.',
                 textAlign: TextAlign.center,
                 style: muted,
               ),
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Text(error!, textAlign: TextAlign.center, style: muted?.copyWith(color: Colors.orangeAccent)),
+              ],
             ] else ...[
               Text('Найдено несколько серверов', textAlign: TextAlign.center, style: t.headlineMedium),
               const SizedBox(height: 8),
@@ -362,6 +397,7 @@ class SetupScreen extends StatefulWidget {
     required this.onSubmit,
     this.servers = const [],
     this.onPick,
+    this.onSearch,
   });
 
   final String initial;
@@ -370,6 +406,9 @@ class SetupScreen extends StatefulWidget {
   /// Серверы, найденные в сети: выбрать одним нажатием вместо ввода адреса.
   final List<FoundServer> servers;
   final void Function(FoundServer)? onPick;
+
+  /// Вернуться к автопоиску и коду вместо ввода адреса.
+  final VoidCallback? onSearch;
 
   @override
   State<SetupScreen> createState() => _SetupScreenState();
@@ -516,6 +555,10 @@ class _SetupScreenState extends State<SetupScreen> {
               ),
               const SizedBox(height: 16),
               FilledButton(autofocus: _hasAddress, onPressed: _submit, child: const Text('Подключить')),
+              if (widget.onSearch != null) ...[
+                const SizedBox(height: 8),
+                OutlinedButton(onPressed: widget.onSearch, child: const Text('Найти сервер или получить код')),
+              ],
               const SizedBox(height: 32),
               const AutoStartSection(),
               _kioskSection(context),

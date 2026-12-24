@@ -24,10 +24,10 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
-        android:label="Signage Player"
+        android:label="TVIZION Player"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:banner="@mipmap/ic_launcher"
+        android:banner="@drawable/tv_banner"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
@@ -64,7 +64,7 @@
         <receiver
             android:name=".SignageAdminReceiver"
             android:exported="true"
-            android:label="Signage Player"
+            android:label="TVIZION Player"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data
                 android:name="android.app.device_admin"

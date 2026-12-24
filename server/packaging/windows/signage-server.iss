@@ -1,4 +1,4 @@
-﻿; Установщик сервера Signage для Windows (Inno Setup 6).
+﻿; Установщик сервера TVIZION для Windows (Inno Setup 6).
 ; Ожидает подготовленную папку (см. .github/workflows/server-packages.yml):
 ;   <StageDir>\node.exe, <StageDir>\signage-server.exe (WinSW), <StageDir>\server\...
 ; iscc /DAppVersion=x.y.z /DStageDir=<папка> signage-server.iss
@@ -18,11 +18,14 @@
 
 [Setup]
 AppId={{9F3C1A52-7B4E-4C1D-A8E2-3D5B6F7A9C10}
-AppName=Signage Server
+AppName=TVIZION Server
 AppVersion={#AppVersion}
-AppPublisher=Simple Signage
+AppPublisher=TVIZION
+; Папки программы и данных, id службы и правила брандмауэра сохраняют прежние имена:
+; по ним обновление находит установленный сервер и его данные.
 DefaultDirName={autopf}\Signage Server
-DefaultGroupName=Signage Server
+DefaultGroupName=TVIZION Server
+UsePreviousGroup=no
 DisableProgramGroupPage=yes
 OutputBaseFilename=signage-server-setup-{#AppVersion}
 OutputDir=output
@@ -32,7 +35,9 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 WizardStyle=modern
-UninstallDisplayName=Signage Server
+UninstallDisplayName=TVIZION Server
+UninstallDisplayIcon={app}\signage-server.ico
+SetupIconFile=signage-server.ico
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -40,15 +45,20 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "signage-server.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Dirs]
 Name: "{commonappdata}\Signage Server"
 Name: "{commonappdata}\Signage Server\logs"
 
+[InstallDelete]
+; Группа в меню «Пуск» от версий до переименования (0.5.1 и раньше).
+Type: filesandordirs; Name: "{commonprograms}\Signage Server"
+
 [Icons]
-Name: "{group}\Админ-панель Signage"; Filename: "http://localhost:{code:GetPort}/"
+Name: "{group}\Админ-панель TVIZION"; Filename: "http://localhost:{code:GetPort}/"; IconFilename: "{app}\signage-server.ico"
 Name: "{group}\Папка данных"; Filename: "{commonappdata}\Signage Server"
-Name: "{group}\Удалить Signage Server"; Filename: "{uninstallexe}"
+Name: "{group}\Удалить TVIZION Server"; Filename: "{uninstallexe}"
 
 [Run]
 Filename: "http://localhost:{code:GetPort}/"; Description: "Открыть админ-панель"; Flags: shellexec postinstall nowait skipifsilent
@@ -244,8 +254,8 @@ begin
   Xml :=
     '<service>' + #13#10 +
     '  <id>SignageServer</id>' + #13#10 +
-    '  <name>Signage Server</name>' + #13#10 +
-    '  <description>Signage server: admin panel, player API, media files.</description>' + #13#10 +
+    '  <name>TVIZION Server</name>' + #13#10 +
+    '  <description>TVIZION Server: admin panel, player API, media files.</description>' + #13#10 +
     '  <executable>%BASE%\node.exe</executable>' + #13#10 +
     '  <arguments>"%BASE%\server\src\index.js"</arguments>' + #13#10 +
     '  <workingdirectory>%BASE%\server</workingdirectory>' + #13#10 +
@@ -304,7 +314,7 @@ begin
     RunHidden(ExpandConstant('{sys}\netsh.exe'),
       'advfirewall firewall add rule name="{#DiscoveryRule}" dir=in action=allow protocol=UDP localport={#DiscoveryPort} remoteip=localsubnet');
     if RunHidden(Svc, 'install') <> 0 then
-      MsgBox('Не удалось зарегистрировать службу Signage Server.', mbError, MB_OK)
+      MsgBox('Не удалось зарегистрировать службу TVIZION Server.', mbError, MB_OK)
     else
       RunHidden(Svc, 'start');
   end;

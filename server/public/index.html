@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Signage — админка</title>
+  <title>TVIZION — админка</title>
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки светлого фона.
     (function () {
@@ -12,12 +12,13 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <div id="login" class="login" hidden>
     <form id="login-form" class="login-card">
-      <div class="brand brand-lg"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5v11l9-5.5z"/></svg></span>Signage</div>
+      <div class="brand brand-lg"><img class="brand-mark" src="/favicon.svg" alt="">TVIZION</div>
       <p class="muted">Панель управления экранами</p>
       <input name="login" placeholder="Логин" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required>
       <input type="password" name="password" placeholder="Пароль" autocomplete="current-password" required>
@@ -28,7 +29,7 @@
 
   <div id="app" class="shell" hidden>
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5v11l9-5.5z"/></svg></span>Signage</div>
+      <div class="brand"><img class="brand-mark" src="/favicon.svg" alt="">TVIZION</div>
       <nav>
         <a href="#displays"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>Экраны</span></a>
         <a href="#media"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg><span>Медиа</span></a>

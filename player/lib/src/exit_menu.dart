@@ -53,7 +53,7 @@ class ExitMenu extends StatelessWidget {
     return _TimedDialog(
       timeout: timeout,
       child: AlertDialog(
-        title: const Text('Signage Player'),
+        title: const Text('TVIZION Player'),
         content: SizedBox(
           width: 420,
           child: SingleChildScrollView(
@@ -108,7 +108,7 @@ class AutoStartDialog extends StatelessWidget {
         content: const Text(
           'Чтобы плеер сам открывался после включения приставки, разрешите ему '
           'показ «Поверх других приложений». На следующем экране включите переключатель '
-          'у Signage Player и вернитесь кнопкой «Назад». Потом один раз перезагрузите приставку '
+          'у TVIZION Player и вернитесь кнопкой «Назад». Потом один раз перезагрузите приставку '
           'через её настройки, не выключая из розетки, чтобы разрешение сохранилось.',
         ),
         actions: [

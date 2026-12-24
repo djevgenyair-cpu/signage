@@ -441,9 +441,9 @@ async function viewDisplays(view) {
             <select name="playlistId" title="Плейлист">${playlistOptions(playlists, folders, null, NO_PLAYLIST)}</select>
             <button>Привязать</button>
           </form>
-          <p class="muted">Запустите плеер на приставке в той же сети: он сам найдёт сервер и покажет код из 6 символов,
-          а экран появится выше в «Ожидают подключения». Если плеер не нашёл сервер (другая сеть), введите на нём адрес
-          сервера (Настройки → Адрес сервера для плееров), затем код — в поле «Код с экрана».</p>
+          <p class="muted">Запустите плеер: через несколько секунд он покажет код. В одной сети с сервером экран сам появится
+          выше в «Ожидают подключения». В другой сети код состоит из 8 символов: введите его в поле «Код с экрана».
+          Для таких экранов у сервера должен быть внешний адрес (Настройки → Внешний адрес).</p>
         </section>
         <section class="card">
           <h2>${esc(title)} (${displays.length})</h2>
@@ -522,13 +522,18 @@ async function viewDisplays(view) {
     pendingBox.innerHTML = list.length ? `
       <div class="pending">
         <div class="pending-title"><span class="pulse"></span>Ожидают подключения (${list.length})</div>
-        ${list.map((p) => `
+        ${list.map((p) => p.connecting ? `
+          <div class="pending-row">
+            <code class="pending-code">${esc(p.code)}</code>
+            <span class="muted small grow">«${esc(p.name)}» подключается по внешнему адресу сервера. Если экран не появился
+              за минуту, проверьте этот адрес в Настройках</span>
+          </div>` : `
           <div class="pending-row">
             <code class="pending-code">${esc(p.code)}</code>
             <span class="muted small grow">${esc([p.platform, p.appVersion].filter(Boolean).join(' ') || 'плеер')}${p.ip ? ` · ${esc(p.ip)}` : ''}</span>
             <button data-pending="${esc(p.code)}" title="Привязать с названием, группой и плейлистом из формы ниже">Добавить</button>
           </div>`).join('')}
-        <p class="muted small" style="margin:6px 0 0">Сверьте код с кодом на экране. Название, группу и плейлист берём из формы ниже.</p>
+        ${list.some((p) => !p.connecting) ? '<p class="muted small" style="margin:6px 0 0">Сверьте код с кодом на экране. Название, группу и плейлист берём из формы ниже.</p>' : ''}
       </div>` : '';
     pendingBox.querySelectorAll('[data-pending]').forEach((b) => (b.onclick = safe(async () => {
       const f = Object.fromEntries(new FormData(pairForm));
@@ -538,10 +543,15 @@ async function viewDisplays(view) {
     })));
   };
   let pendingKey = '';
+  let connecting = 0;
   const loadPending = async () => {
     if (!pendingBox.isConnected) return stopPending();
     try {
       const list = await api('/displays/pending');
+      const wasConnecting = connecting;
+      connecting = list.filter((p) => p.connecting).length;
+      // Экран подключился: обновляем список, если в форме ничего не набирают.
+      if (connecting < wasConnecting && !pairForm.contains(document.activeElement) && !pairForm.code.value) return route();
       const key = JSON.stringify(list.map((p) => [p.id, p.code, p.ip]));
       if (key !== pendingKey) {
         pendingKey = key;
@@ -556,8 +566,23 @@ async function viewDisplays(view) {
   $('#pair', view).onsubmit = safe(async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    await api('/displays/pair', { method: 'POST', body: f });
-    toast('Экран привязан');
+    const send = () => api('/displays/pair', { method: 'POST', body: f });
+    let r;
+    try {
+      r = await send();
+    } catch (ex) {
+      if (!ex.data?.askPublicUrl) throw ex;
+      const url = await askDialog({
+        title: 'Внешний адрес сервера',
+        input: { value: suggestPublicUrl(), placeholder: 'https://signage.example.ru' },
+        text: 'Этот экран в другой сети. По какому адресу сервер открывается из интернета?',
+        ok: 'Сохранить и подключить',
+      });
+      if (!url) return;
+      await api('/public-url', { method: 'PUT', body: { url } });
+      r = await send();
+    }
+    toast(r.connecting ? 'Код принят, экран подключается' : 'Экран привязан');
     route();
   });
 
@@ -2153,6 +2178,9 @@ $('#theme-toggle').onclick = () => {
   if (location.hash === '#settings') route();
 };
 
+/** Админка открыта по домену — скорее всего, это и есть внешний адрес сервера. */
+const suggestPublicUrl = () => (/\.[a-z][a-z0-9-]*$/i.test(location.hostname) && !/\.(local|lan|home)$/i.test(location.hostname) ? location.origin : 'https://');
+
 async function viewSettings(view) {
   const [info, account, lic] = await Promise.all([
     api('/info').catch(() => null),
@@ -2208,14 +2236,41 @@ async function viewSettings(view) {
       : '<p class="muted">Не удалось определить адреса сервера.</p>'}
     </section>
     <section class="card">
+      <h2>Внешний адрес</h2>
+      <p class="muted small">Нужен для экранов в других сетях. Плеер там показывает код из 8 символов, вы вводите его
+        в «Экраны → Добавить экран», и портал сообщает плееру этот адрес. Экранам в сети сервера он не нужен.</p>
+      ${isOwner ? `
+      <form id="public-url" class="row">
+        <input name="url" value="${esc(info?.publicUrl ?? '')}" placeholder="https://signage.example.ru" autocapitalize="none" spellcheck="false" maxlength="200" style="flex:1;min-width:220px">
+        <button>Сохранить</button>
+      </form>
+      <p class="muted small" id="public-url-note" style="margin:12px 0 0"></p>`
+      : `<p style="margin:0">${info?.publicUrl ? `<code>${esc(info.publicUrl)}</code>` : 'Не указан. Его задаёт главный администратор.'}</p>`}
+    </section>
+    <section class="card">
       <h2>О системе</h2>
-      <p class="muted" style="margin:0">Signage ${esc(info?.version ?? '')} · экранов: ${info?.displays ?? '—'} · файлов: ${info?.media ?? '—'} · плейлистов: ${info?.playlists ?? '—'}</p>
+      <p class="muted" style="margin:0">TVIZION ${esc(info?.version ?? '')} · экранов: ${info?.displays ?? '—'} · файлов: ${info?.media ?? '—'} · плейлистов: ${info?.playlists ?? '—'}</p>
     </section>`;
   view.querySelectorAll('[data-theme-opt]').forEach((b) => (b.onclick = () => {
     setTheme(b.dataset.themeOpt);
     view.querySelectorAll('[data-theme-opt]').forEach((x) => x.classList.toggle('selected', x === b));
     toast(`Тема: ${THEMES[b.dataset.themeOpt].label.toLowerCase()}`);
   }));
+  const urlForm = $('#public-url', view);
+  if (urlForm) urlForm.onsubmit = safe(async (e) => {
+    e.preventDefault();
+    const note = $('#public-url-note', view);
+    note.textContent = 'Проверяем адрес…';
+    try {
+      const r = await api('/public-url', { method: 'PUT', body: { url: urlForm.url.value } });
+      urlForm.url.value = r.publicUrl ?? '';
+      note.textContent = r.warning ?? (r.publicUrl ? 'Адрес сохранён и отвечает.' : '');
+      toast(r.publicUrl ? 'Внешний адрес сохранён' : 'Внешний адрес убран');
+    } catch (ex) {
+      note.textContent = '';
+      throw ex;
+    }
+  });
   $('#account-form', view).onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;
@@ -2511,7 +2566,7 @@ const route = safe(async () => {
   markNav(`#${name}`);
   $('#page-title').textContent = TITLES[name][0];
   $('#page-sub').textContent = TITLES[name][1];
-  document.title = `${TITLES[name][0]} — Signage`;
+  document.title = `${TITLES[name][0]} — TVIZION`;
   await views[name]($('#view'));
 });
 

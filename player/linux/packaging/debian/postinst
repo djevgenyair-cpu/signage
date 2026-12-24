@@ -4,7 +4,7 @@ if [ "$1" = "configure" ]; then
   # Включаем автозапуск для всех пользователей (при следующем входе в сеанс).
   systemctl --global enable signage-player.service >/dev/null 2>&1 || true
   echo ""
-  echo "  Signage Player установлен."
+  echo "  TVIZION Player установлен."
   echo "  Плеер запустится при следующем входе в графический сеанс и будет"
   echo "  перезапускаться при закрытии, сбое или зависании."
   echo "  Запустить сейчас:  /opt/signage-player/signage-player-start"

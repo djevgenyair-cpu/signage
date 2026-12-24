@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { bearer, loginError, passwordError } from '../auth.js';
 import { tx } from '../db.js';
 import { nowIso, removeExpired } from '../expiry.js';
+import { PORTAL_CODE_LENGTH, normalizePublicUrl } from '../pairing.js';
 
 const TIME_RE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
 
@@ -25,7 +26,7 @@ const norm = (s) => String(s ?? '').trim().toLocaleLowerCase('ru');
 const nameTaken = (rows, name, exceptId = null) => rows.some((r) => r.id !== exceptId && norm(r.name) === norm(name));
 
 export default async function adminRoutes(app, { ctx }) {
-  const { db, auth, license, mediaDir } = ctx;
+  const { db, auth, license, pairing, mediaDir } = ctx;
   const pairedCount = () => db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n;
   const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s ?? '').trim());
 
@@ -50,9 +51,9 @@ export default async function adminRoutes(app, { ctx }) {
     if (req.routeOptions.url === '/api/admin/login') return;
     req.admin = auth.adminFor(bearer(req));
     if (!req.admin) return reply.code(401).send({ error: 'Требуется вход' });
-    // Лицензия и администраторы — только у главного администратора.
+    // Лицензия, администраторы и внешний адрес — только у главного администратора.
     const url = req.routeOptions.url || '';
-    if (!req.admin.owner && (url.startsWith('/api/admin/license/') || url.startsWith('/api/admin/admins'))) {
+    if (!req.admin.owner && (url.startsWith('/api/admin/license/') || url.startsWith('/api/admin/admins') || url === '/api/admin/public-url')) {
       return reply.code(403).send({ error: 'Это может только главный администратор' });
     }
   });
@@ -235,9 +236,30 @@ export default async function adminRoutes(app, { ctx }) {
       version: JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version,
       port,
       addresses,
+      publicUrl: pairing.publicUrl,
       displays: pairedCount(),
       media: count('media'),
       playlists: count('playlists'),
+    };
+  });
+
+  // { url } — внешний адрес сервера: его получают плееры из других сетей. Пустой — убрать.
+  app.put('/public-url', async (req) => {
+    const raw = String(req.body?.url ?? '').trim();
+    if (!raw) {
+      pairing.setPublicUrl(null);
+      return { publicUrl: null, warning: null };
+    }
+    const url = normalizePublicUrl(raw);
+    if (!url) throw bad('Введите адрес полностью, например https://signage.example.ru');
+    const check = await pairing.checkPublicUrl(url);
+    if (check === 'other') throw bad('По этому адресу отвечает другой сервер TVIZION');
+    pairing.setPublicUrl(url);
+    req.log.info(`Внешний адрес сервера: ${url} (проверка: ${check})`);
+    return {
+      publicUrl: url,
+      warning: check === 'ok' ? null
+        : 'Адрес сохранён, но изнутри сети его не удалось проверить. Откройте его с телефона через мобильный интернет: должна появиться админка',
     };
   });
 
@@ -588,8 +610,10 @@ export default async function adminRoutes(app, { ctx }) {
 
   // Ожидающие подключения: плееры, которые нашли сервер и показывают код, но ещё не добавлены.
   // Плеер в ожидании опрашивает сервер раз в несколько секунд; молчащие дольше 2 минут не показываем.
-  app.get('/displays/pending', async () =>
-    db
+  // connecting — код уже принят порталом, плеер из другой сети вот-вот подключится сам.
+  app.get('/displays/pending', async () => [
+    ...pairing.waiting().map((w) => ({ connecting: true, code: w.code, name: w.name })),
+    ...db
       .prepare(
         `SELECT id, pair_code AS code, platform, app_version AS appVersion, ip, last_seen AS lastSeen,
                 CAST(strftime('%s', 'now') - strftime('%s', created_at) AS INTEGER) AS waiting
@@ -597,21 +621,45 @@ export default async function adminRoutes(app, { ctx }) {
          ORDER BY created_at DESC LIMIT 50`,
       )
       .all(),
-  );
+  ]);
 
-  app.post('/displays/pair', async (req) => {
+  // Код из 6 символов выдал этот сервер, из 8 — портал (плеер в другой сети).
+  app.post('/displays/pair', async (req, reply) => {
     const code = String(req.body?.code ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     const name = String(req.body?.name ?? '').trim() || `Экран ${code}`;
     const groupId = checkGroup(req.body?.groupId);
     const playlistId = checkPlaylist(req.body?.playlistId);
-    const d = db.prepare('SELECT id FROM displays WHERE paired = 0 AND pair_code = ?').get(code);
-    if (!d) throw bad('Код не найден. Проверьте код на экране устройства.');
+    const viaPortal = code.length === PORTAL_CODE_LENGTH;
+    const d = viaPortal ? null : db.prepare('SELECT id FROM displays WHERE paired = 0 AND pair_code = ?').get(code);
+    if (!viaPortal && !d) throw bad('Код не найден. Проверьте код на экране устройства.');
     const used = pairedCount();
     if (used >= license.maxDisplays) {
       throw new HttpError(
         402,
         `Лицензий на экраны: ${license.maxDisplays}, все заняты. Удалите ненужный экран или добавьте лицензии в Настройках → Лицензия.`,
       );
+    }
+    if (viaPortal) {
+      const url = pairing.publicUrl;
+      if (!url) {
+        return reply.code(409).send({
+          needPublicUrl: true,
+          askPublicUrl: req.admin.owner, // админка сразу спросит адрес и повторит запрос
+          error: req.admin.owner
+            ? 'Этот экран в другой сети. Сначала укажите внешний адрес сервера в Настройках'
+            : 'Этот экран в другой сети. Попросите главного администратора указать внешний адрес сервера в Настройках',
+        });
+      }
+      const ticket = pairing.createTicket({ code, name, groupId, playlistId });
+      try {
+        await license.claimPlayer({ code, url, ticket });
+      } catch (e) {
+        // Связь пропала, но портал мог принять код — тогда плеер придёт, и место для него остаётся.
+        if (e.rejected) pairing.dropTicket(ticket);
+        throw bad(e.message);
+      }
+      req.log.info(`Код ${code} принят порталом, ждём экран по адресу ${url}`);
+      return { connecting: true };
     }
     db.prepare('UPDATE displays SET paired = 1, pair_code = NULL, name = ?, group_id = ?, playlist_id = ? WHERE id = ?').run(
       name,

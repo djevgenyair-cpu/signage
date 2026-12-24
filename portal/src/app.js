@@ -6,6 +6,8 @@ import Fastify from 'fastify';
 import formbody from '@fastify/formbody';
 import fastifyStatic from '@fastify/static';
 import { createMailer } from './mail.js';
+import { rateLimiter, trustProxy } from './net.js';
+import { registerPairing } from './pairing.js';
 import { loadSigningKey, newCode, normalizeCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -16,25 +18,9 @@ const eq = (a, b) => {
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 };
 
-/** Ограничение частоты запросов с одного адреса: limit за windowMs. */
-function rateLimiter(limit, windowMs) {
-  const hits = new Map();
-  return (ip) => {
-    const now = Date.now();
-    const h = hits.get(ip);
-    if (!h || now - h.at > windowMs) {
-      hits.set(ip, { at: now, n: 1 });
-      if (hits.size > 10_000) hits.clear();
-      return true;
-    }
-    h.n += 1;
-    return h.n <= limit;
-  };
-}
-
 export async function buildPortal({ dataDir, adminLogin, adminPassword, logger = false, sendCode = null, publicUrl = '' }) {
   fs.mkdirSync(dataDir, { recursive: true });
-  const app = Fastify({ logger, trustProxy: true });
+  const app = Fastify({ logger, trustProxy });
   const signingKey = loadSigningKey(dataDir, logger ? app.log : {});
   const store = openStore(path.join(dataDir, 'portal.db'), signingKey);
   const { db, log, PortalError } = store;
@@ -76,7 +62,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   // Офлайн-активация: сервер без интернета показывает ссылку, её открывают на телефоне или другом компьютере.
   const page = (title, body) => `<!doctype html><html lang="ru"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-    <link rel="stylesheet" href="/style.css"></head><body class="public"><main class="card narrow">${body}</main></body></html>`;
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"></head><body class="public"><main class="card narrow">${body}</main></body></html>`;
   const activateForm = (code, server, error, transfer) => page('Активация лицензии', `
     <h1>Активация лицензии</h1>
     <p class="muted">Для сервера без интернета. Введите код и номер сервера (он показан в админке сервера:
@@ -134,7 +120,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   const inviteForm = (token, c, error) => page('Пароль для входа', `
     <h1>Пароль для входа</h1>
     <p class="muted">Аккаунт лицензий <b>${esc(c.email)}</b>${c.name && c.name !== c.email ? ` (${esc(c.name)})` : ''}. Задайте тот же пароль,
-      что и для входа в админку вашего сервера Signage: сервер входит в аккаунт с логином и паролем админки.</p>
+      что и для входа в админку вашего сервера TVIZION: сервер входит в аккаунт с логином и паролем админки.</p>
     <form method="post" action="/invite/${esc(token)}" class="grid">
       <label>Пароль<input type="password" name="password" autocomplete="new-password" minlength="4" required></label>
       <label>Ещё раз<input type="password" name="password2" autocomplete="new-password" minlength="4" required></label>
@@ -157,9 +143,12 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       return reply.code(e.statusCode).type('text/html').send(inviteForm(req.params.token, c, e.message));
     }
     return reply.type('text/html').send(page('Пароль сохранён', `<h1>Пароль сохранён</h1>
-      <p class="muted">Войдите в админку своего сервера Signage с логином <b>${esc(c.email)}</b> и этим паролем —
+      <p class="muted">Войдите в админку своего сервера TVIZION с логином <b>${esc(c.email)}</b> и этим паролем —
       сервер подключится к аккаунту лицензий сам.</p>`));
   });
+
+  // Подключение плееров по коду, когда плеер и сервер в разных сетях.
+  registerPairing(app, store);
 
   // ---------- Кабинет продавца ----------
   const loginLimit = rateLimiter(5, 60_000);

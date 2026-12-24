@@ -9,6 +9,7 @@ import { createAuth } from './auth.js';
 import { createLicense } from './license.js';
 import { removeExpired } from './expiry.js';
 import { startDiscovery } from './discovery.js';
+import { createPairing } from './pairing.js';
 import adminRoutes from './routes/admin.js';
 import playerRoutes from './routes/player.js';
 
@@ -24,6 +25,7 @@ const ctx = {
   db,
   auth,
   license: createLicense({ dataDir: DATA_DIR, serverId: auth.serverId }),
+  pairing: createPairing({ db, serverId: auth.serverId }),
   mediaDir: MEDIA_DIR,
 };
 

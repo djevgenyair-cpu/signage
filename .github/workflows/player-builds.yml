@@ -131,6 +131,7 @@ jobs:
           flutter config --no-analytics --no-cli-animations
           flutter --version
           flutter pub get
+      - run: flutter test test/portal_test.dart
       - run: flutter build linux --release
       - name: Pack
         run: |
@@ -250,8 +251,11 @@ jobs:
           t() { s=$1; shift; perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$s" "$@"; }
           echo "$(date +%T) установка"
           PKG=$(ls dist/*.pkg)
+          # приложение под прежним именем установщик должен убрать
+          sudo mkdir -p "/Applications/Signage Player.app"
           t 300 sudo installer -pkg "$PKG" -target / || { echo "::error::installer не завершился"; exit 1; }
           echo "$(date +%T) установлено"
+          [ -d "/Applications/TVIZION Player.app" ] && [ ! -e "/Applications/Signage Player.app" ] || { ls /Applications; echo "::error::приложение не переименовано"; exit 1; }
           ppid() { pgrep -u "$(id -u)" -x signage_player | head -1 || true; }
           wait_for() { for i in $(seq "$2"); do P=$(ppid); if [ -n "$P" ] && [ "$P" != "$1" ]; then echo "$P"; return 0; fi; sleep 1; done; return 1; }
           echo "консольный пользователь: $(stat -f %Su /dev/console), я: $(id -un)"

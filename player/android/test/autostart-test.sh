@@ -8,11 +8,13 @@ PKG=com.simplesignage.signage_player
 mkdir -p shots
 
 log() { echo "$(date +%T) $*"; }
-fail() { log "ОШИБКА: $*"; shot fail; perm; adb logcat -d | grep -iE 'Signage(AutoStart|Return)|Background activity|AndroidRuntime|START u0.*signage|START u0.*HOME' | tail -40; exit 1; }
+fail() { log "ОШИБКА: $*"; shot fail; perm; adb logcat -d | grep -iE 'Signage(AutoStart|Return)|Background activity|AndroidRuntime|flutter|signage_player: |START u0.*signage|START u0.*HOME' | tail -40; exit 1; }
 shot() { adb exec-out screencap -p > "shots/$1.png" || true; }
 top() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity' || true; }
 on_top() { top | grep -q "$PKG/"; }
 perm() { log "разрешение: $(adb shell appops get $PKG SYSTEM_ALERT_WINDOW | tr '\r\n' '  ')"; }
+# Тексты на экране: Flutter отдаёт их службе доступности.
+ui() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"|focused="true"' | sort -u | tr '\n' ' '; echo; }
 key() { adb shell input keyevent "$1"; sleep 2; }
 open_player() { adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 6; on_top || fail "плеер не открылся"; }
 wait_top() { for _ in $(seq "$1"); do on_top && return 0; sleep 1; done; return 1; }
@@ -30,8 +32,14 @@ adb install -r "$APK"
 
 log "1. Без разрешения: плеер сам предлагает его выдать"
 open_player; shot 1-ask
+log "на экране: $(ui)"
+sleep 3
+log "на экране: $(ui)"
 key KEYCODE_DPAD_CENTER; sleep 3; shot 2-permission-screen
 log "экран разрешения: $(top)"
+log "на экране: $(ui)"
+adb shell cmd package query-activities --brief -a android.settings.action.MANAGE_OVERLAY_PERMISSION || true
+adb shell cmd package query-activities --brief -a android.settings.action.MANAGE_OVERLAY_PERMISSION -d package:$PKG || true
 if on_top; then fail "экран разрешения не открылся"; fi
 adb shell am force-stop $PKG
 open_player

@@ -253,7 +253,7 @@ export default async function adminRoutes(app, { ctx }) {
     const url = normalizePublicUrl(raw);
     if (!url) throw bad('Введите адрес полностью, например https://signage.example.ru');
     const check = await pairing.checkPublicUrl(url);
-    if (check === 'other') throw bad('По этому адресу отвечает другой сервер Signage');
+    if (check === 'other') throw bad('По этому адресу отвечает другой сервер TVIZION');
     pairing.setPublicUrl(url);
     req.log.info(`Внешний адрес сервера: ${url} (проверка: ${check})`);
     return {

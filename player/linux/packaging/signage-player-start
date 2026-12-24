@@ -1,5 +1,5 @@
 #!/bin/sh
-# Запуск Signage Player под присмотром systemd (сторожа) из любого рабочего стола.
+# Запуск TVIZION Player под присмотром systemd (сторожа) из любого рабочего стола.
 # Передаёт службе переменные графического сеанса: GNOME и KDE делают это сами,
 # а Xfce, LXQt, LXDE и Raspberry Pi OS — нет.
 systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_RUNTIME_DIR \

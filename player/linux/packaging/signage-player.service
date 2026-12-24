@@ -4,7 +4,7 @@
 #   Остановить для обслуживания:  systemctl --user stop signage-player
 #   Журнал:                       journalctl --user -u signage-player -f
 [Unit]
-Description=Signage Player
+Description=TVIZION Player
 PartOf=graphical-session.target
 After=graphical-session.target
 StartLimitIntervalSec=0

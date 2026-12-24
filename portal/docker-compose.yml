@@ -18,5 +18,5 @@ services:
       PORTAL_URL: "https://licenses.example.com"
       # Почта для кодов подтверждения. Пример для Яндекса (пароль приложения, @ в логине — %40):
       SMTP_URL: "smtps://you%40yandex.ru:пароль-приложения@smtp.yandex.ru:465"
-      MAIL_FROM: "Simple Signage <you@yandex.ru>"
+      MAIL_FROM: "TVIZION <you@yandex.ru>"
       TZ: Europe/Moscow

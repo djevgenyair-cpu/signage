@@ -1,4 +1,4 @@
-# Сервер Signage на Synology (Container Manager)
+# Сервер TVIZION на Synology (Container Manager)
 
 Нужно: DSM 7.2 и новее, пакет **Container Manager** и постоянный IP-адрес NAS в локальной сети.
 Готовый образ `ghcr.io/djevgenyair-cpu/signage-server:latest` (amd64 и arm64) собирается в GitHub Actions

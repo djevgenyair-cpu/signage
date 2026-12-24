@@ -1,4 +1,4 @@
-# Сервер Signage в Docker / Synology Container Manager: docs/server-synology.md.
+# Сервер TVIZION в Docker / Synology Container Manager: docs/server-synology.md.
 # Данные (база, ролики, лицензия) — в папке ./data рядом с этим файлом: делайте её резервную копию.
 services:
   signage-server:

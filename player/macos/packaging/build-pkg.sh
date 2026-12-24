@@ -1,5 +1,5 @@
 #!/bin/sh
-# Сборка установщика Signage Player для macOS (на Mac, после `flutter build macos --release`).
+# Сборка установщика TVIZION Player для macOS (на Mac, после `flutter build macos --release`).
 # Результат: player/dist/signage-player-<версия>.pkg
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -13,7 +13,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 ROOT="$WORK/root"
 mkdir -p "$ROOT/Applications" "$ROOT/Library/LaunchAgents" "$ROOT/Library/Application Support/SignagePlayer"
-ditto "$APP" "$ROOT/Applications/Signage Player.app"
+ditto "$APP" "$ROOT/Applications/TVIZION Player.app"
 cp "$HERE"/com.simplesignage.signage-player*.plist "$ROOT/Library/LaunchAgents/"
 cp "$HERE"/support/* "$ROOT/Library/Application Support/SignagePlayer/"
 chmod 755 "$ROOT/Library/Application Support/SignagePlayer/"*

@@ -71,7 +71,7 @@ if [ "$1" = "configure" ]; then
   PORT="$(sed -n 's/^PORT=//p' "$ENV" | tail -1)"
   IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
   echo ""
-  echo "  Signage server установлен."
+  echo "  TVIZION Server установлен."
   echo "  Админка:  http://${IP:-localhost}:${PORT:-8080}"
   echo "  Логин:    $LOGIN"
   case "$LOGIN" in *@*) echo "  Лицензии: при первом входе в админку на $LOGIN придёт код подтверждения" ;; esac

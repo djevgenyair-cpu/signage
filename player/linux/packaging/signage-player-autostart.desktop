@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Signage Player
+Name=TVIZION Player
 Comment=Автозапуск плеера цифровых вывесок под присмотром systemd
 Exec=/opt/signage-player/signage-player-start
 Terminal=false

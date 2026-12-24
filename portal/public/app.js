@@ -266,7 +266,7 @@ async function viewSettings(view) {
   view.innerHTML = `
     <section class="card">
       <h2>Открытый ключ проверки лицензий</h2>
-      <p class="muted small">Этот ключ нужно вписать в сервер Signage (<code>server/src/license-keys.js</code>), иначе сервер не примет лицензии
+      <p class="muted small">Этот ключ нужно вписать в сервер TVIZION (<code>server/src/license-keys.js</code>), иначе сервер не примет лицензии
         с этого портала. Закрытый ключ лежит в папке данных портала (<code>signing-key.pem</code>): сделайте его резервную копию
         и никому не передавайте.</p>
       <div class="key-box mono">${esc(s.publicKey)}</div>

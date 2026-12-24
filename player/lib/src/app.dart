@@ -78,7 +78,7 @@ class _SignageAppState extends State<SignageApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Signage Player',
+      title: 'TVIZION Player',
       theme: ThemeData(brightness: Brightness.dark, colorSchemeSeed: Colors.blue, useMaterial3: true),
       home: MouseRegion(
         cursor: SystemMouseCursors.none,

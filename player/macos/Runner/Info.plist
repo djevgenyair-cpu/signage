@@ -13,9 +13,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
+	<string>TVIZION Player</string>
 	<key>CFBundleDisplayName</key>
-	<string>Signage Player</string>
+	<string>TVIZION Player</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- Сервер в локальной сети часто работает по HTTP. -->

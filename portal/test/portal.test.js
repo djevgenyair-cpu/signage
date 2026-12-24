@@ -135,7 +135,7 @@ test('портал: ключи, активация, повтор, чужой с�
   assert.ok(logRows.some((x) => x.action === 'revoke'));
 });
 
-test('сервер Signage активирует код на портале и подключает купленные экраны', async (t) => {
+test('сервер TVIZION активирует код на портале и подключает купленные экраны', async (t) => {
   const { app, base, call, token, signingKey, lastCode } = await startPortal();
   t.after(() => app.close());
   const dir = tmp();

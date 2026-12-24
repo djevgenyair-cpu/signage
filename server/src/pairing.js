@@ -34,7 +34,7 @@ export function createPairing({ db, serverId, fetchImpl = globalThis.fetch }) {
     },
 
     /**
-     * Отвечает ли по адресу этот сервер. 'ok', 'other' — там другой сервер Signage, 'unknown' — проверить
+     * Отвечает ли по адресу этот сервер. 'ok', 'other' — там другой сервер TVIZION, 'unknown' — проверить
      * не удалось. Последнее не всегда ошибка: многие роутеры не пускают на внешний адрес изнутри сети.
      */
     async checkPublicUrl(url) {

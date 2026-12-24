@@ -8,13 +8,13 @@ import nodemailer from 'nodemailer';
 export function createMailer({ smtpUrl = process.env.SMTP_URL, from = process.env.MAIL_FROM, log = console } = {}) {
   const transport = smtpUrl ? nodemailer.createTransport(smtpUrl) : null;
   return async function sendCode(email, code) {
-    const text = `Код подтверждения почты для лицензий Simple Signage: ${code}\n\n` +
-      'Введите его в админке сервера Signage, в «Настройки → Лицензия». Код действует 30 минут.\n' +
-      'Если вы не устанавливали сервер Signage, просто удалите это письмо.';
+    const text = `Код подтверждения почты для лицензий TVIZION: ${code}\n\n` +
+      'Введите его в админке сервера TVIZION, в «Настройки → Лицензия». Код действует 30 минут.\n' +
+      'Если вы не устанавливали сервер TVIZION, просто удалите это письмо.';
     if (!transport) {
       log.warn?.(`SMTP_URL не задан, письмо не отправлено. Код для ${email}: ${code}`);
       return;
     }
-    await transport.sendMail({ from: from || 'Simple Signage <no-reply@localhost>', to: email, subject: `Код подтверждения: ${code}`, text });
+    await transport.sendMail({ from: from || 'TVIZION <no-reply@localhost>', to: email, subject: `Код подтверждения: ${code}`, text });
   };
 }

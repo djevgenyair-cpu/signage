@@ -1,5 +1,5 @@
 [Unit]
-Description=Signage server (админка и API цифровых вывесок)
+Description=TVIZION Server (админка и API цифровых вывесок)
 After=network-online.target
 Wants=network-online.target
 

@@ -39,9 +39,19 @@ const safe = (fn) => async (...args) => {
   }
 };
 
-const fmtSize = (b) => (b > 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} ГБ` : b > 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} МБ` : `${Math.ceil(b / 1024)} КБ`);
+const fmtSize = (b) => (b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} ГБ` : b > 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} МБ` : `${Math.ceil(b / 1024)} КБ`);
 const fmtDays = (d) => (d === '1234567' ? 'ежедневно' : d === '12345' ? 'будни' : d === '67' ? 'выходные' : d.split('').map((x) => DAY_NAMES[x]).join(', '));
 const fileUrl = (id) => `/api/admin/media/${id}/file?t=${encodeURIComponent(token)}`;
+/** Скачивает сам браузер: виден его прогресс, большие видео не держатся в памяти страницы. */
+function startDownload(url) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+const downloadFile = (id) => startDownload(`${fileUrl(id)}&download=1`);
 const options = (list, selected, empty) =>
   (empty ? `<option value="">${esc(empty)}</option>` : '') +
   list.map((x) => `<option value="${x.id}" ${x.id === selected ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
@@ -89,6 +99,7 @@ const ICONS = {
   none: '<path d="M4 13.5 6.4 6.3a1.6 1.6 0 0 1 1.5-1.1h8.2a1.6 1.6 0 0 1 1.5 1.1L20 13.5v4.3a1.7 1.7 0 0 1-1.7 1.7H5.7A1.7 1.7 0 0 1 4 17.8z"/><path d="M4 13.5h4.4l1.3 2.2h4.6l1.3-2.2H20"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
   edit: '<path d="M14.5 5.5l4 4M4.5 19.5l1-4.2 10.8-10.8a1.4 1.4 0 0 1 2 0l1.2 1.2a1.4 1.4 0 0 1 0 2L8.7 18.5z"/>',
+  download: '<path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M4.5 19.5h15"/>',
   trash: '<path d="M4.5 7h15M9.5 7V4.8h5V7m-7.8 0 .9 12.2h8.8L17.3 7"/>',
   plus: '<path d="M12 5.5v13M5.5 12h13"/>',
   folderPlus: '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>',
@@ -840,7 +851,7 @@ function uploadMedia(fd, onProgress, onSent) {
         logout();
         reject(new Error('Требуется вход'));
       } else if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-      else reject(new Error(data?.error || xhr.statusText || 'Ошибка загрузки'));
+      else reject(Object.assign(new Error(data?.error || xhr.statusText || 'Ошибка загрузки'), { data }));
     };
     xhr.onerror = () => reject(new Error('Нет связи с сервером'));
     xhr.send(fd);
@@ -914,13 +925,97 @@ function upPaintTotal(panel, entries, { final = false, queued = false } = {}) {
   if (bar) bar.style.width = `${final ? 100 : t.pct}%`;
 }
 
+// ---------------- Место на сервере ----------------
+/** Занято и свободно: s — ответ /storage. Лимит есть только у облачного сервера. */
+function storageBar(s) {
+  if (s.limit == null) return '';
+  const pct = s.limit ? Math.min(100, (s.used / s.limit) * 100) : 100;
+  return `<div class="bar bar-lg storage-bar ${pct >= 90 ? 'full' : ''}" role="img" aria-label="Занято ${Math.round(pct)}%"><div class="bar-fill" style="width:${pct}%"></div></div>`;
+}
+function storageCard(s, isOwner) {
+  const over = s.limit != null && s.used > s.limit;
+  const until = s.until ? new Date(`${s.until}T00:00:00`).toLocaleDateString('ru-RU') : null;
+  const demo = s.demoUntil && !until ? new Date(s.demoUntil) : null;
+  const demoText = demo && `${demo > new Date() ? 'Бесплатное демо до' : 'Демо закончилось'} ${demo.toLocaleDateString('ru-RU')}. Чтобы сервер работал дальше, оплатите тариф. `;
+  return `
+    <section class="card" id="storage-card">
+      <h2>Место для файлов</h2>
+      <div class="license-stats">
+        <div><span class="muted small">Занято</span><b>${fmtSize(s.used)}${s.limit != null ? ` из ${fmtSize(s.limit)}` : ''}</b></div>
+        ${s.free != null ? `<div><span class="muted small">${s.limit != null ? 'Свободно' : 'Свободно на диске'}</span><b>${fmtSize(s.free)}</b></div>` : ''}
+      </div>
+      ${storageBar(s)}
+      ${over ? `<p class="warn-text">Файлов больше, чем места. Показ на экранах продолжается, но новые файлы не загрузить,
+        пока вы не удалите лишние или не добавите место.</p>` : ''}
+      <p class="muted small">${s.limit == null ? 'Сервер работает на вашем оборудовании: лимита нет, место ограничено только диском.'
+        : `${until ? `Тариф оплачен до ${esc(until)}. ` : demoText || 'Облачный тариф не оплачен. '}${isOwner ? 'Добавить место можно ключом: введите его в карточке «Лицензия».' : 'Добавить место может главный администратор.'}`}</p>
+      ${s.used ? '<div class="row"><button class="secondary" id="storage-clean">Выбрать файлы для удаления</button></div>' : ''}
+    </section>`;
+}
+/**
+ * Выбор файлов для удаления. need — сколько байт не хватает (0 — просто освободить место), name — файл,
+ * который не поместился. Заранее ничего не отмечено: что удалить, решает пользователь.
+ * → true, если файлы удалены.
+ */
+async function askCleanup({ need = 0, name = '' } = {}) {
+  const files = await api('/storage/candidates');
+  if (!files.length) {
+    toast('Удалять нечего: файлов на сервере нет');
+    return false;
+  }
+  const dlg = $('#ask');
+  const why = (m) => (m.expired ? 'срок показа истёк' : m.playlists ? `в плейлистах: ${m.playlists}` : 'нет ни в одном плейлисте');
+  dlg.innerHTML = `<form method="dialog" class="ask">
+    <div class="ask-body">
+      <h3>${need ? 'Не хватает места' : 'Освободить место'}</h3>
+      <p class="ask-text">${need ? `${name ? `Файл «${esc(name)}» не помещается: ` : ''}нужно освободить ещё ${fmtSize(need)}. ` : ''}Отметьте файлы,
+        которые можно удалить. Сначала идут файлы с истёкшим сроком и те, что не используются, затем самые старые.</p>
+      <ul class="clean-list">${files.map((m) => `<li><label><input type="checkbox" value="${m.id}" data-size="${m.size}">
+        <span class="clean-name">${esc(m.name)}<small class="muted">${why(m)} · загружен ${esc(new Date(fromSqlUtc(m.createdAt)).toLocaleDateString('ru-RU'))}</small></span>
+        <span class="muted small">${fmtSize(m.size)}</span></label></li>`).join('')}</ul>
+      <p class="small" data-sum></p>
+    </div>
+    <div class="ask-actions">
+      <button type="button" class="secondary" data-cancel>Отмена</button>
+      <button value="ok" class="danger-solid" data-ok>Удалить</button>
+    </div>
+  </form>`;
+  dlg.classList.add('wide');
+  const chosen = () => [...dlg.querySelectorAll('.clean-list input:checked')];
+  const paint = () => {
+    const c = chosen();
+    const sum = c.reduce((a, x) => a + Number(x.dataset.size), 0);
+    $('[data-ok]', dlg).disabled = !c.length;
+    $('[data-sum]', dlg).innerHTML = `Выбрано: <b>${c.length}</b>, освободится <b>${c.length ? fmtSize(sum) : '0'}</b>${need ? (sum >= need ? '. Этого хватит' : `. Нужно ещё ${fmtSize(need - sum)}`) : ''}.`;
+  };
+  $('.clean-list', dlg).onchange = paint;
+  paint();
+  const ok = await new Promise((resolve) => {
+    $('[data-cancel]', dlg).onclick = () => dlg.close('');
+    dlg.onclose = () => {
+      dlg.onclose = null;
+      resolve(dlg.returnValue === 'ok');
+    };
+    dlg.returnValue = '';
+    dlg.showModal();
+  });
+  const ids = chosen().map((x) => Number(x.value));
+  dlg.classList.remove('wide');
+  if (!ok || !ids.length) return false;
+  const used = files.filter((m) => ids.includes(m.id) && m.playlists).length;
+  if (used && !(await askConfirm(`Удалить файлы (${ids.length})?`, { text: `Из них ${used} ${plural(used, 'стоит', 'стоят', 'стоят')} в плейлистах и ${plural(used, 'пропадёт', 'пропадут', 'пропадут')} с экранов. Отменить это нельзя.` }))) return false;
+  const r = await api('/media/delete', { method: 'POST', body: { ids } });
+  toast(`Удалено файлов: ${r.deleted}${r.playlistsAffected ? ` · изменено плейлистов: ${r.playlistsAffected}` : ''}`);
+  return true;
+}
+
 let mediaFolder = localStorage.getItem('mediaFolder') || 'all'; // 'all' | 'none' | id папки
 const mediaSelected = new Set(); // выбранные галочками файлы (id)
 let mediaOnlyExpired = false; // фильтр «только с истёкшим сроком»
 const MEDIA_DND = 'application/x-media';
 
 async function viewMedia(view) {
-  const [all, folders] = await Promise.all([api('/media'), api('/media-folders')]);
+  const [all, folders, space] = await Promise.all([api('/media'), api('/media-folders'), api('/storage').catch(() => null)]);
   if (!['all', 'none'].includes(mediaFolder) && !folders.some((f) => String(f.id) === mediaFolder)) mediaFolder = 'all';
   const curFolder = folders.find((f) => String(f.id) === mediaFolder) || null;
   const tree = folderTree(folders);
@@ -976,6 +1071,7 @@ async function viewMedia(view) {
             <input type="file" id="files" multiple accept="image/*,video/*" class="grow">
             <button id="upload">Загрузить</button>
           </div>
+          ${space?.limit != null ? `<p class="muted small" style="margin:10px 0 6px">Занято ${fmtSize(space.used)} из ${fmtSize(space.limit)}, свободно ${fmtSize(space.free)}</p>${storageBar(space)}` : ''}
           <div id="upload-list">${uploadReport ? upPanelHtml(uploadReport, { final: true }) : ''}</div>
         </section>
         <section class="card">
@@ -993,8 +1089,9 @@ async function viewMedia(view) {
           ${media.length === 0 ? '<p class="muted">Здесь пока пусто.</p>' : `
           <div class="bulk-bar" id="bulk">
             <span class="grow" id="bulk-text"></span>
+            <button class="secondary" id="bulk-dl" title="Скачать выбранные файлы: несколько — одним архивом ZIP">${ic('download')} Скачать</button>
             <button class="secondary" id="bulk-exp" title="Задать срок показа выбранным файлам">${ic('calendar')} Срок…</button>
-            <button class="danger" id="bulk-del"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg> Удалить выбранные</button>
+            <button class="danger" id="bulk-del" title="Удалить выбранные файлы"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg> Удалить</button>
             <button class="link" id="bulk-clear">Снять выбор</button>
             ${folders.length ? `<div class="move-chips">
               <span class="muted small">Переместить в:</span>
@@ -1020,7 +1117,8 @@ async function viewMedia(view) {
                   ${m.expired ? '<div class="expired-note">срок действия истёк</div>' : ''}
                 </td>
                 <td class="exp-cell">${expiryChip(m)}</td>
-                <td style="text-align:right"><button class="danger icon" data-del title="Удалить файл"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button></td>
+                <td class="row-actions"><button class="secondary icon" data-dl title="Скачать файл">${ic('download')}</button>
+                  <button class="danger icon" data-del title="Удалить файл"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button></td>
               </tr>`).join('')}
           </table></div>
           <p class="muted">Когда срок действия истекает, файл автоматически убирается из всех плейлистов и помечается красной точкой.
@@ -1174,6 +1272,11 @@ async function viewMedia(view) {
           Object.assign(e, { status: 'upload', progress: 0 });
           paint(i);
           try {
+            // Проверяем место до отправки, чтобы не ждать загрузку большого файла впустую.
+            const now = space?.limit != null ? await api('/storage') : null;
+            if (now && f.size > now.free) {
+              throw Object.assign(new Error('Не хватает места'), { data: { shortage: now.used + f.size - now.limit } });
+            }
             await uploadMedia(
               fd,
               (p) => { e.progress = p; paint(i); },
@@ -1188,6 +1291,11 @@ async function viewMedia(view) {
               error = err.message;
               e.status = 'wait';
               continue;
+            }
+            if (err.data?.shortage) {
+              e.status = 'wait';
+              paint(i);
+              if (await askCleanup({ need: err.data.shortage, name: e.name })) continue;
             }
             Object.assign(e, { status: 'error', note: err.message });
             break;
@@ -1231,7 +1339,7 @@ async function viewMedia(view) {
       bar.classList.toggle('active', n > 0);
       $('#bulk-text', view).innerHTML = n
         ? `Выбрано: <b>${n}</b>`
-        : '<span class="muted" title="Shift+клик по галочке — выбрать диапазон">Отметьте файлы галочками</span>';
+        : '<span class="muted" title="Shift+клик по галочке — выбрать диапазон">Отметьте файлы</span>';
       bar.querySelectorAll('button, select').forEach((el) => (el.disabled = n === 0));
     }
   };
@@ -1272,6 +1380,14 @@ async function viewMedia(view) {
       mediaSelected.clear();
       toast(`Удалено файлов: ${r.deleted}${r.playlistsAffected ? ` · изменено плейлистов: ${r.playlistsAffected}` : ''}`);
       route();
+    });
+    $('#bulk-dl', view).onclick = safe(async () => {
+      const chosen = ids.filter((x) => mediaSelected.has(x));
+      if (chosen.length === 1) return downloadFile(chosen[0]);
+      const r = await api('/media/zip', { method: 'POST', body: { ids: chosen } });
+      startDownload(`/api/admin/media/zip/${r.key}?t=${encodeURIComponent(token)}`);
+      const lost = chosen.length - r.files;
+      toast(`Скачивается архив · файлов: ${r.files} · ${fmtSize(r.size)}${lost ? ` · не найдено на сервере: ${lost}` : ''}`);
     });
     const bulkExp = $('#bulk-exp', view);
     bulkExp.onclick = safe(async () => {
@@ -1322,6 +1438,7 @@ async function viewMedia(view) {
       rowsById.forEach((r) => r.classList.remove('dragging'));
       $('#mfolders', view).classList.remove('drop-hint');
     };
+    $('[data-dl]', tr).onclick = () => downloadFile(m.id);
     $('[data-del]', tr).onclick = safe(async () => {
       if (!(await askConfirm('Удалить файл?', { text: 'Он пропадёт из всех плейлистов.' }))) return;
       await api(`/media/${tr.dataset.id}`, { method: 'DELETE' });
@@ -1407,8 +1524,10 @@ const fmtLong = (sec) => {
 };
 
 let pickerFolder = localStorage.getItem('pickerFolder') || 'all';
+const PICKER_SORTS = ['date-desc', 'date-asc', 'name-asc', 'name-desc'];
+let pickerSort = PICKER_SORTS.includes(localStorage.getItem('pickerSort')) ? localStorage.getItem('pickerSort') : 'date-desc';
 /**
- * Окно выбора файлов: папки, поиск, выбор нескольких кликом (номер — порядок добавления).
+ * Окно выбора файлов: папки, поиск, сортировка (сначала новые), выбор нескольких кликом (номер — порядок добавления).
  * Возвращает { ids, imageDuration } или null при отмене.
  */
 function pickMedia({ media, folders, title }) {
@@ -1438,6 +1557,7 @@ function pickMedia({ media, folders, title }) {
         <option value="none">Без папки</option>
       </select>
       <input type="search" class="grow" placeholder="Поиск по имени" data-search>
+      <select data-sort title="Сортировка">${PICKER_SORTS.map((k) => `<option value="${k}" ${k === pickerSort ? 'selected' : ''}>${MEDIA_SORTS[k].label}</option>`).join('')}</select>
       <button class="secondary" data-all>Выбрать все</button>
       <button class="secondary" data-none>Снять выбор</button>
     </div>
@@ -1457,7 +1577,7 @@ function pickMedia({ media, folders, title }) {
 
   const visible = () => media.filter((m) =>
     (pickerFolder === 'all' || (pickerFolder === 'none' ? m.folderId == null : pickerIds.has(m.folderId))) &&
-    (!search || m.name.toLocaleLowerCase('ru').includes(search)));
+    (!search || m.name.toLocaleLowerCase('ru').includes(search))).sort(MEDIA_SORTS[pickerSort].cmp);
   const lenLabel = (m) => (m.type === 'image' ? 'картинка' : videoDurations.has(m.id) ? `видео · ${fmtClock(videoDurations.get(m.id))}` : 'видео');
   const summary = () => {
     const n = selected.length;
@@ -1485,7 +1605,7 @@ function pickMedia({ media, folders, title }) {
   const render = () => {
     const list = visible();
     grid.innerHTML = list.length ? list.map((m) => `
-      <div class="pick" data-id="${m.id}" title="${esc(m.name)}">
+      <div class="pick" data-id="${m.id}" title="${esc(m.name)} · добавлен ${fmtDateTime(fromSqlUtc(m.createdAt))}">
         <div class="pick-thumb">
           ${m.type === 'image' ? `<img loading="lazy" src="${fileUrl(m.id)}" draggable="false">` : `<video preload="metadata" muted src="${fileUrl(m.id)}#t=1"></video>`}
           <span class="pick-num"></span>
@@ -1518,6 +1638,12 @@ function pickMedia({ media, folders, title }) {
       localStorage.setItem('pickerFolder', pickerFolder);
       render();
     };
+    $('[data-sort]', dlg).onchange = (e) => {
+      pickerSort = e.target.value;
+      localStorage.setItem('pickerSort', pickerSort);
+      render();
+      grid.scrollTop = 0;
+    };
     $('[data-search]', dlg).oninput = (e) => { search = e.target.value.trim().toLocaleLowerCase('ru'); render(); };
     $('[data-imgdur]', dlg).oninput = summary;
     $('[data-all]', dlg).onclick = () => { visible().forEach((m) => !selected.includes(m.id) && selected.push(m.id)); marks(); };
@@ -1541,7 +1667,7 @@ const PLAYLIST_DND = 'application/x-playlist';
 
 async function viewPlaylists(view) {
   const [playlists, allMedia, folders, mediaFolders] = await Promise.all([api('/playlists'), api('/media'), api('/folders'), api('/media-folders')]);
-  const media = allMedia.filter((m) => !m.expired).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }));
+  const media = allMedia.filter((m) => !m.expired);
   if (!playlists.some((p) => p.id === currentPlaylist)) currentPlaylist = playlists[0]?.id ?? null;
   const pl = currentPlaylist ? await api(`/playlists/${currentPlaylist}`) : null;
   const items = pl ? pl.items.map((i) => ({ ...i })) : [];
@@ -2182,10 +2308,11 @@ $('#theme-toggle').onclick = () => {
 const suggestPublicUrl = () => (/\.[a-z][a-z0-9-]*$/i.test(location.hostname) && !/\.(local|lan|home)$/i.test(location.hostname) ? location.origin : 'https://');
 
 async function viewSettings(view) {
-  const [info, account, lic] = await Promise.all([
+  const [info, account, lic, space] = await Promise.all([
     api('/info').catch(() => null),
     api('/account').catch(() => null),
     api('/license').catch(() => null),
+    api('/storage').catch(() => null),
   ]);
   const isOwner = account?.owner !== false;
   const admins = isOwner ? await api('/admins').catch(() => null) : null;
@@ -2197,6 +2324,7 @@ async function viewSettings(view) {
        <div class="tp-main"><i style="width:60%"></i><div class="tp-card"></div><div class="tp-card"></div></div></div>`;
   view.innerHTML = `
     ${lic && isOwner ? licenseCard(lic) : ''}
+    ${space ? storageCard(space, isOwner) : ''}
     ${admins ? adminsCard(admins) : ''}
     <section class="card">
       <h2>Оформление</h2>
@@ -2231,9 +2359,11 @@ async function viewSettings(view) {
         <ul class="addr-list">${info.addresses.map((a) => `
           <li><code>${esc(a)}</code><button class="secondary" data-copy="${esc(a)}">Копировать</button></li>`).join('')}
         </ul>
-        <p class="muted small" style="margin:12px 0 0">Введите один из этих адресов на приставке при первом запуске плеера
-        (приставка должна быть в той же сети). В эмуляторе Android — <code>http://10.0.2.2:${info.port}</code>.</p>`
-      : '<p class="muted">Не удалось определить адреса сервера.</p>'}
+        <p class="muted small" style="margin:12px 0 0">${info.cloud
+          ? 'Обычно вводить его не нужно: плеер сам покажет код из 8 символов, введите его в «Экраны → Добавить экран».'
+          : `Введите один из этих адресов на приставке при первом запуске плеера
+        (приставка должна быть в той же сети). В эмуляторе Android — <code>http://10.0.2.2:${info.port}</code>.`}</p>`
+      : `<p class="muted">${info?.cloud ? 'Укажите внешний адрес ниже.' : 'Не удалось определить адреса сервера.'}</p>`}
     </section>
     <section class="card">
       <h2>Внешний адрес</h2>
@@ -2299,6 +2429,10 @@ async function viewSettings(view) {
     }
   };
   if (lic && isOwner) bindLicenseCard(view);
+  const clean = $('#storage-clean', view);
+  if (clean) clean.onclick = safe(async () => {
+    if (await askCleanup({ need: space.limit == null ? 0 : Math.max(0, space.used - space.limit) })) route();
+  });
   if (admins) bindAdminsCard(view);
   view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = async () => {
     try {
@@ -2394,6 +2528,7 @@ function licenseCard(lic) {
         : `<p class="muted small">Бесплатный режим: ${lic.maxDisplays} экран без лицензии. Чтобы подключить больше экранов,
           введите код активации.</p>`}
       ${lic.problem ? `<p class="error">Файл лицензии не принят: ${esc(lic.problem)}</p>` : ''}
+      ${l && lic.portalUrl ? licenseCheckLine(lic.check) : ''}
       ${accountBlock(lic)}
       <p class="muted small" style="margin:6px 0 10px">Код активации:</p>
       <form id="license-form" class="row" autocomplete="off">
@@ -2443,7 +2578,7 @@ function accountBlock(lic) {
   const servers = a?.ok && a.servers.length
     ? `<div class="pending"><div class="pending-title">Другие серверы этого аккаунта</div>
       ${a.servers.map((s) => `<div class="pending-row"><code>${esc(s.serverId)}</code>
-        <span class="muted small" style="flex:1">экранов: ${s.displays}, аккаунтов: ${s.users}${s.lastSeen ? `, был на связи ${esc(s.lastSeen.slice(0, 10))}` : ''}</span>
+        <span class="muted small" style="flex:1">экранов: ${s.displays}, аккаунтов: ${s.users}${s.storageGb ? `, места: ${s.storageGb} ГБ` : ''}${s.lastSeen ? `, был на связи ${esc(s.lastSeen.slice(0, 10))}` : ''}</span>
         <button class="secondary" data-move="${esc(s.serverId)}">Перенести сюда</button></div>`).join('')}</div>`
     : '';
   return `<ul class="addr-list"><li><span class="muted small">Аккаунт лицензий</span><code>${esc(lic.login)}</code>
@@ -2452,10 +2587,37 @@ function accountBlock(lic) {
     ${servers}`;
 }
 
+// Сверка с порталом: раз в час сервер забирает лицензию — так до него доходит отзыв и перенос ключей.
+function licenseCheckLine(c) {
+  const t = (iso) => new Date(iso).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+  const text = !c
+    ? 'Сверка с порталом лицензий ещё не выполнялась: сервер делает её через минуту после запуска и затем раз в час.'
+    : c.ok
+      ? `Сверено с порталом лицензий ${t(c.at)}. Отозванные и перенесённые ключи учитываются при сверке раз в час.`
+      : `<span class="warn-text">Портал лицензий недоступен (${esc(c.error)}), попытка ${t(c.at)}${c.okAt ? `, последняя удачная ${t(c.okAt)}` : ''}.</span>
+        Лицензия и экраны работают по последнему файлу.`;
+  return `<div class="row" style="align-items:center;gap:10px;margin:4px 0 8px">
+    <p class="muted small" style="flex:1;margin:0">${text}</p>
+    <button type="button" class="secondary" id="license-refresh">Проверить сейчас</button></div>`;
+}
+
 function bindLicenseCard(view) {
   const err = $('#license-error', view);
+  const refresh = $('#license-refresh', view);
+  if (refresh) refresh.onclick = async () => {
+    err.textContent = '';
+    refresh.disabled = true;
+    try {
+      const r = await api('/license/refresh', { method: 'POST' });
+      toast(`Лицензия сверена с порталом: экранов ${r.maxDisplays}`);
+      route();
+    } catch (ex) {
+      err.textContent = ex.message;
+      refresh.disabled = false;
+    }
+  };
   const done = (r) => {
-    toast(`Лицензия активирована: экранов ${r.maxDisplays}`);
+    toast(`Лицензия активирована: экранов ${r.maxDisplays}${r.cloud ? `, места ${r.maxStorageGb} ГБ` : ''}`);
     route();
   };
   $('#license-form', view).onsubmit = async (e) => {
@@ -2474,7 +2636,7 @@ function bindLicenseCard(view) {
       }
       const ok = await askDialog({
         title: 'Перенести лицензии на этот сервер?',
-        text: `Код уже активирован на сервере ${t.fromServer}. На этот сервер перейдут все его лицензии: ключей ${t.codes}, экранов ${t.displays}. Старый сервер потеряет их при ближайшем обновлении лицензии.`,
+        text: `Код уже активирован на сервере ${t.fromServer}. На этот сервер перейдут все его лицензии: ключей ${t.codes}, экранов ${t.displays}${t.storageGb ? `, места ${t.storageGb} ГБ` : ''}. Старый сервер потеряет их при ближайшем обновлении лицензии.`,
         ok: 'Перенести',
       });
       if (!ok) return;

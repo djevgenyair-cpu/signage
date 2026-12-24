@@ -1,0 +1,45 @@
+# Помощник TVIZION: сам создаёт, останавливает и удаляет облачные серверы демо по списку с портала.
+# Инструкция: docs/cloud-demo.md. Клиентов из проекта tvizion-cloud он не видит и не трогает.
+#
+# Помощник управляет Docker, то есть имеет полные права на этом устройстве. Поэтому к нему нельзя подключиться
+# снаружи: порты не публикуются, он сам обращается к порталу и принимает от него только имя сервера, логин,
+# хеш пароля и одно из трёх состояний (работает, остановлен, удалён).
+
+x-image: &image
+  image: ghcr.io/djevgenyair-cpu/tvizion-server:latest
+  pull_policy: always # «Собрать» скачивает новую версию: помощник переведёт на неё и все серверы демо
+  restart: unless-stopped
+  init: true
+  mem_limit: 512m
+
+services:
+  helper:
+    <<: *image
+    container_name: tvizion-helper
+    command: ["node", "src/cloud-helper.js"]
+    volumes:
+      - ./:/cloud
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      PORTAL_URL: "http://192.168.1.10:8090" # адрес портала
+      HELPER_TOKEN: "вставьте-код-с-портала" # портал → Демо → Получить код для помощника
+      LAN_HOST: "192.168.1.10" # IP этого NAS: адреса демо будут вида http://192.168.1.10:8201
+      DOMAIN: "" # на арендованном сервере: tvizion.ru, тогда адреса будут https://<имя>.tvizion.ru
+      BIND: "${BIND:-0.0.0.0}" # на арендованном сервере: 127.0.0.1
+      PORT_FROM: "8201"
+      PORT_TO: "8299"
+      MAX_SERVERS: "20" # предел помощника, что бы ни попросил портал
+      MIN_FREE_GB: "20" # новые серверы не создаются, если на диске меньше места
+      TZ: Europe/Moscow
+
+  # Копии данных демо: каждую ночь и при каждом запуске этого контейнера.
+  backup:
+    <<: *image
+    container_name: tvizion-demo-backup
+    command: ["node", "src/cloud-backup.js"]
+    volumes:
+      - ./:/cloud
+    environment:
+      BACKUP_AT: "04:00"
+      BACKUP_KEEP_DAYS: "7"
+      TZ: Europe/Moscow

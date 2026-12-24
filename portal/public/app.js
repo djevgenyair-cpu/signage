@@ -3,6 +3,9 @@
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const date = (s) => (s ? new Date(`${s.replace(' ', 'T')}${s.includes('T') ? '' : 'Z'}`).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+const gb = (n) => (n ? `${n} ГБ` : '—');
+/** Что даёт ключ: «5 экр. · 2 акк. · 10 ГБ». */
+const contents = (r) => [r.displays && `${r.displays} экр.`, r.users && `${r.users} акк.`, r.storageGb && `${r.storageGb} ГБ`].filter(Boolean).join(' · ');
 const STATUS = { new: 'Не активирован', active: 'Активирован', revoked: 'Отозван' };
 let token = localStorage.getItem('portalToken');
 
@@ -47,16 +50,17 @@ function download(name, text) {
   URL.revokeObjectURL(a.href);
 }
 const csv = (rows) =>
-  ['Ключ;Клиент;Экраны;Аккаунты;Основание', ...rows.map((r) => [r.code, r.customer ?? '', r.displays, r.users, r.basis ?? ''].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'))].join('\r\n');
+  ['Ключ;Клиент;Экраны;Аккаунты;Место, ГБ;Основание', ...rows.map((r) => [r.code, r.customer ?? '', r.displays, r.users, r.storageGb, r.basis ?? ''].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'))].join('\r\n');
 
 // ---------- Ключи ----------
 async function viewKeys(view) {
-  const customers = await api('/customers');
+  const [customers, { storageKeys }] = await Promise.all([api('/customers'), api('/settings')]);
   const loadStats = safe(async () => {
     const sum = await api('/summary');
     $('#stats', view).innerHTML = `
       <div><span class="muted small">Продано экранов</span><b>${sum.sold.displays}</b><span class="muted small">за месяц: ${sum.month.displays}</span></div>
       <div><span class="muted small">Продано аккаунтов</span><b>${sum.sold.users}</b><span class="muted small">за месяц: ${sum.month.users}</span></div>
+      <div><span class="muted small">Продано места</span><b>${sum.sold.storageGb} ГБ</b><span class="muted small">за месяц: ${sum.month.storageGb} ГБ</span></div>
       <div><span class="muted small">Ключей не активировано</span><b>${sum.notActivated}</b><span class="muted small">всего ключей: ${sum.sold.codes}</span></div>
       <div><span class="muted small">Серверов с лицензией</span><b>${sum.servers}</b><span class="muted small">клиентов: ${sum.customers}</span></div>`;
   });
@@ -70,12 +74,14 @@ async function viewKeys(view) {
           <datalist id="customer-list">${customers.map((c) => `<option value="${esc(c.name)}">`).join('')}</datalist></label>
         <label>Экраны<input name="displays" type="number" min="0" value="1" style="width:100px"></label>
         <label>Аккаунты<input name="users" type="number" min="0" value="0" style="width:100px"></label>
+        <label title="Расширение места для файлов на облачном сервере">Место<select name="storage" style="width:110px"><option value="0">нет</option>${storageKeys.map((n) => `<option value="${n}">${n} ГБ</option>`).join('')}</select></label>
         <label>Ключей<input name="count" type="number" min="1" max="500" value="1" style="width:90px"></label>
         <label style="flex:1;min-width:200px">Основание<input name="basis" placeholder="счёт № 42, оплата картой, подарок"></label>
         <button>Создать</button>
       </form>
       <p class="muted small" style="margin:10px 0 0">Каждый ключ добавляет к серверу клиента указанное число экранов и аккаунтов.
-        Ключи складываются; 1 экран и 1 аккаунт сервер даёт бесплатно.</p>
+        Ключи складываются; 1 экран и 1 аккаунт сервер даёт бесплатно. Ключ на место выпускается отдельно и действует только
+        на облачном сервере с оплаченным тарифом: на своём сервере клиента лимита нет.</p>
       <div id="created"></div>
     </section>
     <section class="card">
@@ -87,6 +93,13 @@ async function viewKeys(view) {
     </section>`;
 
   const form = $('#new-form', view);
+  // Ключ на место не содержит экранов и аккаунтов.
+  form.storage.onchange = () => {
+    const on = form.storage.value !== '0';
+    form.displays.disabled = form.users.disabled = on;
+    form.displays.value = on ? 0 : 1;
+    form.users.value = 0;
+  };
   form.onsubmit = safe(async (e) => {
     e.preventDefault();
     const name = form.customer.value.trim();
@@ -95,13 +108,13 @@ async function viewKeys(view) {
       method: 'POST',
       body: {
         customerId: existing?.id, customerName: existing ? undefined : name,
-        displays: Number(form.displays.value), users: Number(form.users.value), count: Number(form.count.value), basis: form.basis.value,
+        displays: Number(form.displays.value), users: Number(form.users.value), storageGb: Number(form.storage.value), count: Number(form.count.value), basis: form.basis.value,
       },
     });
     const text = rows.map((r) => r.code).join('\n');
     $('#created', view).innerHTML = `
       <div class="created">
-        <b>Создано ключей: ${rows.length}</b> (${rows[0].displays} экр., ${rows[0].users} акк. каждый)
+        <b>Создано ключей: ${rows.length}</b> (в каждом: ${contents(rows[0])})
         <textarea readonly>${esc(text)}</textarea>
         <div class="toolbar" style="margin:8px 0 0">
           <button class="secondary" id="c-copy">Копировать</button>
@@ -119,12 +132,12 @@ async function viewKeys(view) {
     const st = $('#status', view).value;
     const rows = await api(`/codes?q=${encodeURIComponent(q)}&status=${st}`);
     $('#codes', view).innerHTML = rows.length
-      ? `<div class="table-wrap"><table><thead><tr><th>Ключ</th><th>Клиент</th><th title="Экраны · аккаунты">Экр. · акк.</th><th>Статус</th><th>Сервер</th><th>Основание</th><th></th></tr></thead><tbody>
+      ? `<div class="table-wrap"><table><thead><tr><th>Ключ</th><th>Клиент</th><th>Что даёт</th><th>Статус</th><th>Сервер</th><th>Основание</th><th></th></tr></thead><tbody>
         ${rows.map((r) => `<tr>
           <td class="nowrap"><code>${esc(r.code)}</code> <button class="secondary small" data-copy="${esc(r.code)}">⧉</button>
             <div class="muted small">создан ${date(r.createdAt)}</div></td>
           <td class="wrap">${r.customerId ? `<a href="#customers/${r.customerId}">${esc(r.customer)}</a>` : '<span class="muted">—</span>'}</td>
-          <td class="nowrap">${r.displays} · ${r.users}</td>
+          <td class="nowrap">${contents(r)}</td>
           <td><span class="status ${r.status}">${STATUS[r.status]}</span>${r.activatedAt ? `<div class="muted small nowrap">${date(r.activatedAt)}</div>` : ''}</td>
           <td>${r.serverId ? `<code>${esc(r.serverId)}</code>` : '—'}</td>
           <td class="small wrap">${esc(r.basis ?? '')}</td>
@@ -135,7 +148,7 @@ async function viewKeys(view) {
       : '<p class="muted">Ключей нет.</p>';
     view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copy(b.dataset.copy, 'Ключ скопирован')));
     view.querySelectorAll('[data-unbind]').forEach((b) => (b.onclick = safe(async () => {
-      if (!confirm('Отвязать ключ от сервера? Его можно будет активировать на другом сервере. Старый сервер потеряет эти экраны при ближайшем обновлении лицензии (раз в сутки, если у него есть интернет).')) return;
+      if (!confirm('Отвязать ключ от сервера? Его можно будет активировать на другом сервере. Старый сервер потеряет эти экраны при ближайшем обновлении лицензии (в течение часа, если у него есть интернет).')) return;
       await api(`/codes/${b.dataset.unbind}/unbind`, { method: 'POST' });
       toast('Ключ отвязан');
       loadCodes();
@@ -147,7 +160,7 @@ async function viewKeys(view) {
       loadCodes();
     })));
     view.querySelectorAll('[data-revoke]').forEach((b) => (b.onclick = safe(async () => {
-      if (!confirm('Отозвать ключ? Его больше нельзя будет активировать. Сервер, где он уже активирован, потеряет эти экраны при ближайшем обновлении лицензии (раз в сутки, если у сервера есть интернет).')) return;
+      if (!confirm('Отозвать ключ? Его больше нельзя будет активировать. Сервер, где он уже активирован, потеряет эти экраны при ближайшем обновлении лицензии (в течение часа, если у сервера есть интернет).')) return;
       await api(`/codes/${b.dataset.revoke}/revoke`, { method: 'POST' });
       toast('Ключ отозван');
       loadCodes();
@@ -190,7 +203,7 @@ async function viewCustomers(view, id) {
 }
 
 async function viewCustomer(view, id) {
-  const [c, codes] = await Promise.all([api(`/customers/${id}`), api('/codes')]);
+  const [c, codes, { tariffs, freeStorageGb, graceDays }] = await Promise.all([api(`/customers/${id}`), api('/codes'), api('/settings')]);
   const mine = codes.filter((r) => r.customerId === c.id);
   view.innerHTML = `
     <p><a href="#customers">← Клиенты</a></p>
@@ -213,14 +226,22 @@ async function viewCustomer(view, id) {
           на портале и в админке разошёлся (например, после сброса забытого пароля): по ней клиент задаёт пароль заново, ссылка действует 7 дней.</p>` : ''}
       </div>
       <h2 style="margin-top:16px">Серверы</h2>
-      ${c.servers.length ? `<div class="table-wrap"><table><thead><tr><th>Номер сервера</th><th>Куплено экранов</th><th>Аккаунтов</th><th>Итого в лицензии</th><th>Последняя активация</th><th></th></tr></thead><tbody>
-        ${c.servers.map((s) => `<tr><td><code>${esc(s.serverId)}</code></td><td>${s.displays}</td><td>${s.users}</td>
-          <td>${s.maxDisplays} экр. · ${s.maxUsers} акк.</td><td class="small">${date(s.lastSeen)}</td>
+      ${c.servers.length ? `<div class="table-wrap"><table><thead><tr><th>Номер сервера</th><th>Куплено экранов</th><th>Аккаунтов</th><th>Место</th><th>Итого в лицензии</th><th>Последняя активация</th><th></th></tr></thead><tbody>
+        ${c.servers.map((s) => `<tr><td><code>${esc(s.serverId)}</code><div class="muted small">${s.cloud ? 'облачный' : 'свой сервер клиента'}</div></td><td>${s.displays}</td><td>${s.users}</td><td>${s.cloud ? `
+            <form class="toolbar" data-tariff="${esc(s.serverId)}" style="margin:0;align-items:center">
+              <select name="gb"><option value="0">без тарифа, ${freeStorageGb} ГБ</option>${tariffs.map((t) => `<option value="${t.gb}" ${t.gb === s.tariffGb ? 'selected' : ''}>${t.gb} ГБ · ${t.price} ₽/мес</option>`).join('')}</select>
+              <label class="small tariff-until">до <input name="until" type="date" value="${esc(s.tariffUntil ?? '')}"></label>
+              <button class="secondary small">Сохранить</button>
+            </form>
+            <div class="muted small">${s.storageGb ? `ключами: +${s.storageGb} ГБ` : ''}${s.tariffGb && !s.tariffPaid ? ' <span class="error">оплата закончилась</span>' : ''}</div>` : '<span class="muted small">лимита нет</span>'}</td>
+          <td>${s.maxDisplays} экр. · ${s.maxUsers} акк.${s.cloud ? ` · ${s.maxStorageGb} ГБ` : ''}</td><td class="small">${date(s.lastSeen)}</td>
           <td><button class="secondary small" data-lic="${esc(s.serverId)}">Скачать файл лицензии</button></td></tr>`).join('')}
-      </tbody></table></div>` : '<p class="muted">Ключи клиента ещё не активированы.</p>'}
+      </tbody></table></div>` : '<p class="muted">Клиент ещё не подключал серверы.</p>'}
+      ${c.servers.some((s) => s.cloud) ? `<p class="muted small">Тариф действует до указанного дня и ещё ${graceDays} дн. Затем остаётся ${freeStorageGb} ГБ: файлы и показ
+        сохраняются, но новые файлы не загрузить, пока вы не продлите тариф.</p>` : ''}
       <h2 style="margin-top:16px">Ключи</h2>
-      ${mine.length ? `<div class="table-wrap"><table><thead><tr><th>Ключ</th><th>Экраны</th><th>Аккаунты</th><th>Статус</th><th>Сервер</th><th>Основание</th></tr></thead><tbody>
-        ${mine.map((r) => `<tr><td><code>${esc(r.code)}</code></td><td>${r.displays}</td><td>${r.users}</td>
+      ${mine.length ? `<div class="table-wrap"><table><thead><tr><th>Ключ</th><th>Экраны</th><th>Аккаунты</th><th>Место</th><th>Статус</th><th>Сервер</th><th>Основание</th></tr></thead><tbody>
+        ${mine.map((r) => `<tr><td><code>${esc(r.code)}</code></td><td>${r.displays}</td><td>${r.users}</td><td>${gb(r.storageGb)}</td>
           <td><span class="status ${r.status}">${STATUS[r.status]}</span></td><td>${r.serverId ? `<code>${esc(r.serverId)}</code>` : '—'}</td>
           <td class="small">${esc(r.basis ?? '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Ключей нет.</p>'}
     </section>`;
@@ -245,6 +266,12 @@ async function viewCustomer(view, id) {
       <button class="secondary small" id="copy-inv">Копировать</button>`;
     $('#copy-inv', view).onclick = () => copy(url, 'Ссылка скопирована');
   });
+  view.querySelectorAll('[data-tariff]').forEach((f) => (f.onsubmit = safe(async (e) => {
+    e.preventDefault();
+    await api(`/servers/${f.dataset.tariff}/tariff`, { method: 'PUT', body: { gb: Number(f.gb.value), until: f.until.value } });
+    toast('Тариф сохранён: сервер получит его при ближайшей сверке лицензии');
+    route();
+  })));
   view.querySelectorAll('[data-lic]').forEach((b) => (b.onclick = safe(async () => {
     const r = await fetch(`/api/admin/servers/${b.dataset.lic}/license`, { headers: { Authorization: `Bearer ${token}` } });
     if (!r.ok) throw new Error('Не удалось получить файл');
@@ -252,12 +279,129 @@ async function viewCustomer(view, id) {
   })));
 }
 
+// ---------- Демо облачных серверов ----------
+const PHASES = { new: 'Создаётся', demo: 'Демо', grace: 'Демо закончилось', over: 'Остановлен по сроку', paid: 'Платный', stopped: 'Остановлен вами', deleting: 'В корзине' };
+const day = (s) => new Date(s).toLocaleDateString('ru-RU');
+let demoTimer;
+async function viewDemo(view) {
+  const s = await api('/demos');
+  const { settings: o, rules, helper } = s;
+  const what = (d) => {
+    if (d.phase === 'deleting') return d.state === 'trash' ? `данные сотрутся через ${rules.trashDays} дн. после ${day(d.deletedAt)}` : 'удаляется…';
+    if (d.phase === 'paid') return 'сроки демо не действуют';
+    if (!d.expiresAt) return 'срок пойдёт, когда сервер заработает';
+    const lines = d.phase === 'demo' || (d.phase === 'stopped' && new Date(d.expiresAt) > new Date()) ? [`демо до ${day(d.expiresAt)}`] : d.phase === 'over' ? [] : [`показ до ${day(d.stopsAt)}`];
+    if (d.phase === 'over' || d.phase === 'grace') {
+      lines.push(d.deletesAt ? (s.mailReady ? `данные до ${day(d.deletesAt)}` : 'данные не удаляются: почта не настроена') : d.keep ? 'данные не удаляются' : 'данные не удаляются: куплены ключи');
+    } else if (d.keep) lines.push('данные не удаляются');
+    return lines.join('<br>');
+  };
+  view.innerHTML = `
+    <section class="card">
+      <h2>Помощник</h2>
+      <p style="margin:0 0 10px">${!helper.token ? 'Не подключён. Помощник работает рядом с Docker и сам создаёт серверы по списку с портала.'
+        : helper.online ? '<span class="status paid">На связи</span>' : `<span class="status over">Нет связи</span> ${helper.id ? `последний раз ${date(helper.seenAt)}. Созданные серверы работают и без него.` : 'Впишите код в docker-compose.yml помощника и запустите его.'}`}</p>
+      <button class="secondary" id="helper-code">${helper.token ? 'Новый код (заменить помощника)' : 'Получить код для помощника'}</button>
+      <div id="helper-token"></div>
+    </section>
+    <section class="card">
+      <h2>Создать демо</h2>
+      <form id="demo-form" class="form-row">
+        <label style="flex:1">Клиент<input name="company" required placeholder="Ромашка"></label>
+        <label style="flex:1">E-mail (логин)<input name="email" type="email" required></label>
+        <label style="flex:1">Первый пароль<input name="password" minlength="8" placeholder="пусто — придумать"></label>
+        <button ${helper.token ? '' : 'disabled title="Сначала подключите помощника"'}>Создать</button>
+      </form>
+      <div id="demo-made"></div>
+      <p class="muted small" style="margin:10px 0 0">${rules.days} дней, ${rules.gb} ГБ и ${rules.displays} экрана. Потом ещё ${rules.showDays} дней идёт показ, сервер останавливается, а через ${rules.keepDays} дней
+        данные удаляются, но только после письма клиенту. Чтобы демо стало платным, задайте тариф в карточке клиента: после этого сроки демо на сервер не действуют.</p>
+    </section>
+    <section class="card">
+      <h2>Серверы</h2>
+      ${s.demos.length ? `<div class="table-wrap"><table><thead><tr><th>Сервер</th><th>Клиент</th><th>Состояние</th><th>Сроки</th><th></th></tr></thead><tbody>
+        ${s.demos.map((d) => `<tr data-id="${d.id}" data-name="${esc(d.name)}"><td class="wrap"><b>${esc(d.name)}</b>${d.url ? `<div class="small"><a href="${esc(d.url)}" target="_blank" rel="noreferrer">${esc(d.url)}</a></div>` : ''}</td>
+          <td class="wrap">${d.customerId ? `<a href="#customers/${d.customerId}">${esc(d.customer)}</a>` : '—'}<div class="muted small">${esc(d.login)}${d.source === 'site' ? ' · с сайта' : ''}</div></td>
+          <td class="wrap"><span class="status ${d.phase === 'new' ? 'new-server' : d.phase}">${PHASES[d.phase]}</span>${d.state === 'error' ? `<div class="error small">${esc(d.error)}</div>` : ''}</td>
+          <td class="small">${what(d)}</td>
+          <td class="actions">${d.phase === 'deleting' ? '<button class="secondary small" data-do="restore">Вернуть</button>' : `
+            ${d.expiresAt && d.phase !== 'paid' && !d.paidAt ? '<button class="secondary small" data-do="extend">Продлить</button>' : ''}
+            ${d.phase === 'stopped' ? '<button class="secondary small" data-do="start">Запустить</button>' : d.phase !== 'over' ? '<button class="secondary small" data-do="stop">Остановить</button>' : ''}
+            ${!d.paidAt && (d.phase === 'over' || d.phase === 'grace' || d.keep) ? `<button class="secondary small" data-do="keep" data-keep="${d.keep ? '' : 1}">${d.keep ? 'Удалить по сроку' : 'Не удалять'}</button>` : ''}
+            <button class="danger small" data-do="delete">Удалить</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Серверов пока нет.</p>'}
+    </section>
+    <section class="card">
+      <h2>Регистрация на сайте</h2>
+      <p style="margin:0 0 12px">${s.open ? '<span class="status paid">Открыта</span>' : `<span class="status stopped">Закрыта</span>${o.signup && !s.blockers.length ? ' достигнут предел демо или писем за сутки' : ''}`}</p>
+      ${s.blockers.length ? `<p class="muted small">Открыть пока нельзя: ${s.blockers.map(esc).join('; ')}.</p>` : ''}
+      <form id="set-form" class="grid" style="max-width:640px">
+        <label>Кто обрабатывает данные: ИП или организация<input name="op_name" value="${esc(o.operator.name)}" placeholder="ИП Иванов Иван Иванович"></label>
+        <label>ИНН<input name="op_inn" value="${esc(o.operator.inn)}"></label>
+        <label>Адрес<input name="op_address" value="${esc(o.operator.address)}"></label>
+        <label>Почта для обращений<input name="op_email" type="email" value="${esc(o.operator.email)}"></label>
+        ${o.operator.name ? '<p class="small" style="margin:0">Тексты: <a href="/legal/consent" target="_blank">согласие</a>, <a href="/legal/privacy" target="_blank">политика</a>, <a href="/legal/terms" target="_blank">условия</a></p>' : ''}
+        <label>Не больше демо одновременно<input name="max" type="number" min="0" max="500" value="${o.maxDemos}" style="width:120px"></label>
+        <label>Занятые имена (клиенты, заведённые вручную)<input name="names" value="${esc(o.reservedNames)}" placeholder="romashka, vasilek"></label>
+        <label class="check"><input type="checkbox" name="legal" ${o.legalOk ? 'checked' : ''}><span>Юрист проверил согласие, политику и условия</span></label>
+        <label class="check"><input type="checkbox" name="signup" ${o.signup ? 'checked' : ''}><span>Открыть регистрацию на сайте</span></label>
+        <div><button>Сохранить</button></div>
+      </form>
+    </section>`;
+
+  $('#helper-code', view).onclick = safe(async () => {
+    if (helper.token && !confirm('Создать новый код? Прежний помощник отключится. Его серверы продолжат работать, но управлять ими с портала будет нельзя, пока в него не вписан новый код.')) return;
+    const { token: code } = await api('/demo-helper', { method: 'POST' });
+    clearTimeout(demoTimer);
+    $('#helper-token', view).innerHTML = `<div class="created"><b>Код показывается один раз.</b> Впишите его в <code>HELPER_TOKEN</code> в docker-compose.yml помощника.
+      <div class="key-box mono" style="margin:8px 0">${esc(code)}</div><button class="secondary small" id="copy-helper">Копировать</button></div>`;
+    $('#copy-helper', view).onclick = () => copy(code, 'Код скопирован');
+  });
+  $('#demo-form', view).onsubmit = safe(async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const r = await api('/demos', { method: 'POST', body: { company: f.company.value, email: f.email.value, password: f.password.value } });
+    await viewDemo(view);
+    clearTimeout(demoTimer);
+    $('#demo-made', view).innerHTML = `<div class="created"><b>Сервер ${esc(r.name)} создаётся</b>, это займёт минуту или две.
+      Логин: <code>${esc(r.login)}</code>, пароль: ${r.password ? `<code>${esc(r.password)}</code> (показывается один раз)` : 'тот же, что у аккаунта клиента'}.</div>`;
+  });
+  view.querySelectorAll('[data-do]').forEach((b) => (b.onclick = safe(async () => {
+    const { id, name } = b.closest('tr').dataset;
+    const post = (p, body = {}) => api(`/demos/${id}/${p}`, { method: 'POST', body });
+    if (b.dataset.do === 'delete') {
+      const typed = prompt(`Сервер ${name} остановится, а данные через ${rules.trashDays} дн. сотрутся без возможности вернуть. Введите имя сервера, чтобы удалить:`);
+      if (typed === null) return;
+      await api(`/demos/${id}`, { method: 'DELETE', body: { confirm: typed.trim() } });
+    } else if (b.dataset.do === 'extend') {
+      const days = prompt('На сколько дней продлить демо?', '30');
+      if (days === null) return;
+      await post('extend', { days: Number(days) });
+    } else if (b.dataset.do === 'stop') {
+      if (!confirm(`Остановить ${name}? Уже скачанное экраны показывают дальше, управлять ими будет нельзя.`)) return;
+      await post('stop');
+    } else await post(b.dataset.do, { keep: !!b.dataset.keep });
+    toast('Готово, помощник выполнит это при ближайшей сверке');
+    route();
+  })));
+  $('#set-form', view).onsubmit = safe(async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    await api('/demo-settings', { method: 'PUT', body: { signup: f.signup.checked, legalOk: f.legal.checked, maxDemos: Number(f.max.value), reservedNames: f.names.value,
+      operator: { name: f.op_name.value, inn: f.op_inn.value, address: f.op_address.value, email: f.op_email.value } } });
+    toast('Сохранено');
+    route();
+  });
+  // Пока сервер создаётся или удаляется, страница обновляется сама, если в ней ничего не вводят.
+  clearTimeout(demoTimer);
+  const busy = s.demos.some((d) => d.phase === 'new' || d.state === 'starting' || (d.phase === 'deleting' && d.state !== 'trash'));
+  if (busy) demoTimer = setTimeout(() => location.hash === '#demo' && !view.contains(document.activeElement) && route(), 5000);
+}
+
 // ---------- Журнал и настройки ----------
-const ACTIONS = { login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', pair: 'Подключение экрана' };
+const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', pair: 'Подключение экрана' };
 async function viewLog(view) {
   const rows = await api('/log');
   view.innerHTML = `<section class="card"><div class="table-wrap"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td class="small">${date(r.at)}</td><td class="small">${esc(r.actor === 'admin' ? 'вы' : r.actor.replace(/^account:/, '').replace(/^server:/, 'сервер '))}</td>
+    ${rows.map((r) => `<tr><td class="small">${date(r.at)}</td><td class="small">${esc(r.actor === 'admin' ? 'вы' : r.actor === 'system' ? 'портал' : r.actor.replace(/^account:/, '').replace(/^server:/, 'сервер '))}</td>
       <td>${esc(ACTIONS[r.action] ?? r.action)}</td><td class="small">${esc(r.details ?? '')}</td></tr>`).join('')}
   </tbody></table></div></section>`;
 }
@@ -281,7 +425,7 @@ async function viewSettings(view) {
 }
 
 // ---------- Каркас ----------
-const views = { keys: viewKeys, customers: viewCustomers, log: viewLog, settings: viewSettings };
+const views = { keys: viewKeys, customers: viewCustomers, demo: viewDemo, log: viewLog, settings: viewSettings };
 const route = safe(async () => {
   const [name, arg] = location.hash.slice(1).split('/');
   const v = views[name] ? name : 'keys';

@@ -3,7 +3,7 @@ name: Server image
 on:
   push:
     branches: [main, 'claude/**']
-    paths: ['server/**', '.github/workflows/server-image.yml']
+    paths: ['server/**', 'portal/src/**', '.github/workflows/server-image.yml']
   workflow_dispatch:
 
 jobs:
@@ -58,6 +58,12 @@ jobs:
             || fail 'автопоиск не работает'
           docker compose down
           echo "OK: ${{ matrix.arch }}"
+      - name: Облачные серверы (несколько клиентов, копии, перенос)
+        run: server/cloud/test.sh tvizion-server:ci
+      - name: Демо (портал, помощник, HTTPS)
+        run: |
+          docker build -t tvizion-portal:ci portal
+          server/cloud/demo/test.sh tvizion-server:ci tvizion-portal:ci
 
   # Образ сервера для Docker и Synology Container Manager: ghcr.io/<владелец>/tvizion-server:latest.
   image:

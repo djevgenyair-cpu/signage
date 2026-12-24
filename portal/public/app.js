@@ -228,9 +228,9 @@ async function viewCustomer(view, id) {
       <h2 style="margin-top:16px">Серверы</h2>
       ${c.servers.length ? `<div class="table-wrap"><table><thead><tr><th>Номер сервера</th><th>Куплено экранов</th><th>Аккаунтов</th><th>Место</th><th>Итого в лицензии</th><th>Последняя активация</th><th></th></tr></thead><tbody>
         ${c.servers.map((s) => `<tr><td><code>${esc(s.serverId)}</code><div class="muted small">${s.cloud ? 'облачный' : 'свой сервер клиента'}</div></td><td>${s.displays}</td><td>${s.users}</td><td>${s.cloud ? `
-            <form class="toolbar" data-tariff="${esc(s.serverId)}" style="margin:0">
+            <form class="toolbar" data-tariff="${esc(s.serverId)}" style="margin:0;align-items:center">
               <select name="gb"><option value="0">без тарифа, ${freeStorageGb} ГБ</option>${tariffs.map((t) => `<option value="${t.gb}" ${t.gb === s.tariffGb ? 'selected' : ''}>${t.gb} ГБ · ${t.price} ₽/мес</option>`).join('')}</select>
-              <label class="small">до <input name="until" type="date" value="${esc(s.tariffUntil ?? '')}"></label>
+              <label class="small tariff-until">до <input name="until" type="date" value="${esc(s.tariffUntil ?? '')}"></label>
               <button class="secondary small">Сохранить</button>
             </form>
             <div class="muted small">${s.storageGb ? `ключами: +${s.storageGb} ГБ` : ''}${s.tariffGb && !s.tariffPaid ? ' <span class="error">оплата закончилась</span>' : ''}</div>` : '<span class="muted small">лимита нет</span>'}</td>

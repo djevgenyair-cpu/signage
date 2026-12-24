@@ -73,6 +73,7 @@ export function loadSigningKey(dataDir, log = console) {
   return { privateKey, publicKey };
 }
 
+/** demos — см. demos.js; подключается после открытия базы: store.demos = openDemos(…). */
 export function openStore(file, signingKey) {
   const db = new DatabaseSync(file);
   db.exec(`
@@ -158,17 +159,19 @@ export function openStore(file, signingKey) {
                 WHERE c.server_id = ? AND c.status = 'active' ORDER BY c.activated_at, c.id`)
       .all(serverId);
     const cl = cloudOf(serverId);
+    const demo = store.demos?.bonus(serverId) ?? null;
     const lic = {
       licenseId: `L-${serverId}`,
       customer: rows.findLast((r) => r.customer)?.customer ?? '',
       account: rows.findLast((r) => r.email)?.email ?? '',
       serverId,
-      maxDisplays: FREE_DISPLAYS + rows.reduce((a, r) => a + r.displays, 0),
+      maxDisplays: Math.max(FREE_DISPLAYS + rows.reduce((a, r) => a + r.displays, 0), demo?.displays ?? 0),
       maxUsers: FREE_USERS + rows.reduce((a, r) => a + r.users, 0),
       // Место есть только у облачных серверов; ключи на место действуют, пока оплачен тариф.
       ...(cl.cloud && {
-        maxStorageGb: cl.paid ? cl.gb + rows.reduce((a, r) => a + r.storage_gb, 0) : FREE_STORAGE_GB,
+        maxStorageGb: Math.max(cl.paid ? cl.gb + rows.reduce((a, r) => a + r.storage_gb, 0) : FREE_STORAGE_GB, demo?.gb ?? 0),
         storageUntil: cl.gb ? cl.until : null,
+        demoUntil: demo?.until ?? null,
       }),
       codes: rows.map((r) => r.code),
       issuedAt: new Date().toISOString(),
@@ -256,7 +259,8 @@ export function openStore(file, signingKey) {
     return db.prepare('SELECT * FROM customers WHERE id = ?').get(o.id);
   }
 
-  return {
+  const store = {
+    demos: null,
     db,
     log,
     licenseFor,
@@ -318,7 +322,9 @@ export function openStore(file, signingKey) {
       const c = this.inviteCustomer(token);
       if (!c) throw new PortalError(410, 'Ссылка устарела. Попросите продавца прислать новую');
       if (String(password ?? '').length < 4) throw new PortalError(400, 'Пароль должен быть не короче 4 символов');
-      db.prepare('UPDATE customers SET pass_hash = ?, invite_token = NULL, invite_expires = NULL WHERE id = ?').run(hashPassword(password), c.id);
+      const hash = hashPassword(password);
+      db.prepare('UPDATE customers SET pass_hash = ?, invite_token = NULL, invite_expires = NULL WHERE id = ?').run(hash, c.id);
+      store.demos?.resetPassword(c.id, c.email, hash);
       log(`account:${c.email}`, 'password', c.email);
       return c;
     },
@@ -393,4 +399,5 @@ export function openStore(file, signingKey) {
       return licenseFor(serverId);
     },
   };
+  return store;
 }

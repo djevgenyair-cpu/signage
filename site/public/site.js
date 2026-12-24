@@ -71,3 +71,14 @@
     })
     .catch(() => {});
 }
+
+// Демо облака: кнопка появляется, только когда регистрация на портале открыта. Иначе остаётся заявка.
+{
+  fetch('https://portal.tvizion.ru/api/demo/status')
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))
+    .then(({ open }) => {
+      if (open !== true) return;
+      for (const el of document.querySelectorAll('[data-demo]')) el.hidden = el.dataset.demo !== 'open';
+    })
+    .catch(() => {});
+}

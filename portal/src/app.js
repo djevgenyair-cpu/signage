@@ -7,6 +7,7 @@ import formbody from '@fastify/formbody';
 import fastifyStatic from '@fastify/static';
 import { createMailer } from './mail.js';
 import { rateLimiter, trustProxy } from './net.js';
+import { registerDemo } from './demo-routes.js';
 import { registerPairing } from './pairing.js';
 import { CLOUD_TARIFFS, FREE_STORAGE_GB, STORAGE_KEYS, TARIFF_GRACE_DAYS, keyContents, loadSigningKey, newCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
 
@@ -18,13 +19,14 @@ const eq = (a, b) => {
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 };
 
-export async function buildPortal({ dataDir, adminLogin, adminPassword, logger = false, sendCode = null, publicUrl = '' }) {
+export async function buildPortal({ dataDir, adminLogin, adminPassword, logger = false, sendCode = null, sendMail = null, publicUrl = '', clock = () => Date.now() }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const app = Fastify({ logger, trustProxy });
   const signingKey = loadSigningKey(dataDir, logger ? app.log : {});
   const store = openStore(path.join(dataDir, 'portal.db'), signingKey);
   const { db, log, PortalError } = store;
-  const mail = sendCode || createMailer({ log: app.log });
+  const mailer = createMailer({ log: app.log });
+  const mail = sendCode || mailer.sendCode;
 
   const secretFile = path.join(dataDir, 'secret');
   if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
@@ -167,6 +169,9 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     if (!t || !eq(t, adminToken)) return reply.code(401).send({ error: 'Требуется вход' });
   });
 
+  // Демо облачных серверов: регистрация с сайта, сроки, помощник, который создаёт серверы.
+  registerDemo(app, store, { page, esc, secret, clock, publicUrl, notify: sendMail || mailer.send, mailReady: !!sendMail || mailer.enabled });
+
   const bad = (m) => new PortalError(400, m);
   /** E-mail клиента из формы: пусто → null, неверный или занятый → ошибка. */
   const emailOf = (input, exceptId = 0) => {
@@ -231,6 +236,8 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     if (!c) throw new PortalError(404, 'Клиент не найден');
     const active = db.prepare("SELECT count(*) AS n FROM codes WHERE customer_id = ? AND status = 'active'").get(c.id).n;
     if (active) throw new PortalError(409, `У клиента активированных ключей: ${active}. Сначала отвяжите или отзовите их`);
+    const cloud = db.prepare('SELECT name FROM demos WHERE customer_id = ? AND gone_at IS NULL').get(c.id);
+    if (cloud) throw new PortalError(409, `У клиента есть облачный сервер ${cloud.name}. Сначала удалите его в разделе «Демо»`);
     const keys = db.prepare('SELECT count(*) AS n FROM codes WHERE customer_id = ?').get(c.id).n;
     db.prepare('DELETE FROM customers WHERE id = ?').run(c.id);
     log('admin', 'customer-delete', `${c.name}${c.email ? ` (${c.email})` : ''}${keys ? `, ключей без клиента: ${keys}` : ''}`);
@@ -374,6 +381,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     if (gb && !CLOUD_TARIFFS.some((t) => t.gb === gb)) throw bad('Такого тарифа нет');
     if (gb && (!/^\d{4}-\d\d-\d\d$/.test(until) || Number.isNaN(Date.parse(until)) || new Date(until).toISOString().slice(0, 10) !== until)) throw bad('Укажите, до какого дня оплачен тариф');
     db.prepare('UPDATE servers SET tariff_gb = ?, tariff_until = ? WHERE server_id = ?').run(gb || null, gb ? until : null, serverId);
+    if (gb) store.demos.markPaid(serverId);
     log('admin', 'tariff', `сервер ${serverId}: ${gb ? `${gb} ГБ до ${until}` : 'без тарифа'}`);
     return { ok: true };
   });

@@ -17,10 +17,10 @@ const addMedia = (db, name, size, expiresAt = null) =>
 test('лимит: только в облаке, по лицензии, с учётом идущих загрузок', async () => {
   const dir = tmp();
   const db = openDb(path.join(dir, 'signage.db'));
-  const license = { cloud: true, maxStorageGb: 5, storageUntil: '2027-01-31' };
+  const license = { cloud: true, maxStorageGb: 5, storageUntil: '2027-01-31', demoUntil: null };
   const storage = createStorage({ db, license, mediaDir: dir });
   addMedia(db, 'a.png', 4 * GB);
-  assert.deepEqual(await storage.info(), { used: 4 * GB, limit: 5 * GB, free: GB, until: '2027-01-31' });
+  assert.deepEqual(await storage.info(), { used: 4 * GB, limit: 5 * GB, free: GB, until: '2027-01-31', demoUntil: null });
   assert.equal(storage.shortage(GB), 0, 'ровно до лимита помещается');
   assert.equal(storage.shortage(GB + 1), 1);
 

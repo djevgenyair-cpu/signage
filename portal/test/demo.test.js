@@ -1,0 +1,260 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildPortal } from '../src/app.js';
+import { mailboxOf, slug } from '../src/demos.js';
+
+const DAY = 86_400_000;
+const HELPER = 'aaaaaaaaaaaaaaaa';
+
+async function start(t, { mailWorks = true } = {}) {
+  let now = Date.now();
+  const mail = [];
+  const state = { mailWorks };
+  const { app, store } = await buildPortal({
+    dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'demo-')), adminLogin: 'owner', adminPassword: 'pw', publicUrl: 'https://portal.example.ru',
+    clock: () => now,
+    sendCode: async () => {},
+    sendMail: async (to, subject, text) => {
+      if (!state.mailWorks) return false;
+      mail.push({ to, subject, text });
+      return true;
+    },
+  });
+  t.after(() => app.close());
+  const call = async (method, url, body, headers = {}) => {
+    const r = await app.inject({ method, url, payload: body, headers });
+    let data = r.body;
+    try { data = JSON.parse(r.body); } catch { /* страница */ }
+    return { status: r.statusCode, data, headers: r.headers };
+  };
+  const { data: { token } } = await call('POST', '/api/admin/login', { login: 'owner', password: 'pw' });
+  const admin = (method, url, body) => call(method, `/api/admin${url}`, body, { authorization: `Bearer ${token}` });
+  const { data: { token: helperToken } } = await admin('POST', '/demo-helper');
+  const sync = (servers = [], helperId = HELPER, tok = helperToken) => call('POST', '/api/helper/sync', { helperId, servers }, { authorization: `Bearer ${tok}` });
+  const demo = async (name) => (await admin('GET', '/demos')).data.demos.find((d) => d.name === name);
+  const want = async (name) => (await sync()).data.servers.find((d) => d.name === name)?.want;
+  const post = (url, form) => call('POST', url, new URLSearchParams(form).toString(), { 'content-type': 'application/x-www-form-urlencoded' });
+  /** Создаёт демо и «запускает» его от имени помощника. */
+  const ready = async (company, email, serverId) => {
+    const { data } = await admin('POST', '/demos', { company, email });
+    await sync([{ id: data.id, state: 'running', url: `http://10.0.0.5:8201`, serverId }]);
+    return data;
+  };
+  const license = async (serverId) => (await call('POST', '/api/license', { serverId, cloud: true })).data;
+  const storage = async (serverId) => JSON.parse(Buffer.from(JSON.parse((await license(serverId)).licenseFile).license, 'base64url'));
+  return { app, store, call, admin, sync, demo, want, post, ready, license, storage, mail, state, pass: (ms) => (now += ms), tick: () => store.demos.tick(), now: () => now };
+}
+
+const openSignup = (p, extra = {}) => p.admin('PUT', '/demo-settings', { signup: true, legalOk: true, maxDemos: 10, operator: { name: 'ИП Тест', inn: '1234567890', address: 'Москва', email: 'op@example.ru' }, ...extra });
+
+test('имена серверов и почтовые ящики', () => {
+  assert.equal(slug('ООО «Ромашка»'), 'romashka');
+  assert.equal(slug('Кофейня «Щегол & Ко»'), 'kofeynya-schegol-ko');
+  assert.equal(slug('12 стульев'), 'stulev');
+  assert.equal(slug('日本'), 'client');
+  assert.match(slug('Очень длинное название компании'), /^[a-z][a-z0-9-]*[a-z0-9]$/);
+  assert.equal(mailboxOf('A.b+x@gmail.com'), mailboxOf('ab@googlemail.com'));
+  assert.equal(mailboxOf('a.b@ya.ru'), mailboxOf('a-b@yandex.ru'));
+  assert.notEqual(mailboxOf('a@mail.ru'), mailboxOf('b@mail.ru'));
+});
+
+test('раздел «Демо» и помощник закрыты без входа', async (t) => {
+  const p = await start(t);
+  for (const [m, u] of [['GET', '/demos'], ['POST', '/demos'], ['POST', '/demo-helper'], ['PUT', '/demo-settings'], ['DELETE', '/demos/x'], ['POST', '/demos/x/extend']]) {
+    assert.equal((await p.call(m, `/api/admin${u}`, m === 'GET' ? undefined : {})).status, 401, u);
+  }
+  assert.equal((await p.sync([], HELPER, 'TVH-нет')).status, 401);
+  assert.equal((await p.sync()).status, 200);
+  assert.equal((await p.sync([], 'bbbbbbbbbbbbbbbb')).status, 409, 'второй помощник с тем же кодом');
+});
+
+test('демо от продавца: лицензия, сроки, письма, остановка и удаление', async (t) => {
+  const p = await start(t);
+  const made = await p.admin('POST', '/demos', { company: 'ООО «Ромашка»', email: 'r@example.ru' });
+  assert.equal(made.data.name, 'romashka');
+  assert.ok(made.data.password.length >= 8);
+  const { data: { servers: [w] } } = await p.sync();
+  assert.equal(w.want, 'running');
+  assert.equal(w.fresh, true);
+  assert.match(w.passHash, /^scrypt\$16384\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
+  assert.ok(!JSON.stringify(w).includes(made.data.password));
+
+  const srv = '1111111111111111';
+  p.pass(DAY); // пока сервер создавался, срок не шёл
+  await p.sync([{ id: w.id, state: 'running', url: 'http://10.0.0.5:8201', serverId: srv }]);
+  await p.tick();
+  assert.equal((await p.sync()).data.servers[0].fresh, false);
+  assert.deepEqual(p.mail.map((m) => m.subject), ['Ваш сервер TVIZION готов']);
+  let l = await p.storage(srv);
+  assert.deepEqual([l.maxDisplays, l.maxStorageGb], [3, 5]);
+  assert.ok(l.demoUntil);
+
+  const subjects = async () => { await p.tick(); await p.tick(); return p.mail.splice(0).map((m) => m.subject.replace(/ \d.*/, '')); };
+  await subjects();
+  p.pass(23 * DAY + 1000);
+  assert.deepEqual(await subjects(), ['Демо TVIZION закончится']);
+  p.pass(6 * DAY);
+  assert.deepEqual(await subjects(), ['Демо TVIZION закончится']);
+  p.pass(DAY);
+  assert.deepEqual(await subjects(), ['Демо TVIZION закончилось']);
+  l = await p.storage(srv);
+  assert.deepEqual([l.maxDisplays, l.maxStorageGb], [3, 1], 'показ идёт, новое место закрыто');
+  assert.equal(await p.want('romashka'), 'running');
+  p.pass(7 * DAY);
+  assert.equal(await p.want('romashka'), 'stopped');
+  assert.equal((await p.storage(srv)).maxDisplays, 1);
+  assert.deepEqual(await subjects(), ['Сервер TVIZION остановлен']);
+  p.pass(23 * DAY);
+  assert.deepEqual(await subjects(), ['Данные сервера TVIZION будут удалены']);
+  p.pass(7 * DAY - 5000);
+  await p.tick();
+  assert.equal(await p.want('romashka'), 'stopped');
+  p.pass(10_000);
+  await p.tick();
+  assert.equal(await p.want('romashka'), 'deleted');
+
+  // Передумали: из корзины возвращается и сам больше не удаляется.
+  await p.admin('POST', `/demos/${w.id}/restore`, {});
+  p.pass(100 * DAY);
+  await p.tick();
+  assert.equal(await p.want('romashka'), 'stopped');
+  await p.admin('POST', `/demos/${w.id}/extend`, { days: 10 });
+  assert.equal(await p.want('romashka'), 'running');
+  assert.equal((await p.storage(srv)).maxStorageGb, 5);
+
+  // Удаление вручную — только с именем сервера; личные данные стираются, когда помощник закончил.
+  assert.equal((await p.admin('DELETE', `/demos/${w.id}`, { confirm: 'другое' })).status, 400);
+  await p.sync([{ id: w.id, state: 'gone' }]);
+  assert.ok(await p.demo('romashka'), '«удалён» без команды не принимается');
+  assert.equal((await p.admin('DELETE', `/demos/${w.id}`, { confirm: 'romashka' })).status, 200);
+  await p.sync([{ id: w.id, state: 'gone' }]);
+  assert.equal(await p.demo('romashka'), undefined);
+  assert.equal(p.store.db.prepare('SELECT login, pass_hash FROM demos').get().login, '');
+});
+
+test('без ушедшего письма данные не удаляются', async (t) => {
+  const p = await start(t, { mailWorks: false });
+  await p.ready('Ромашка', 'r@example.ru', '2222222222222222');
+  p.pass(400 * DAY);
+  await p.tick();
+  p.pass(400 * DAY);
+  await p.tick();
+  assert.equal(await p.want('romashka'), 'stopped');
+  p.state.mailWorks = true;
+  await p.tick();
+  assert.equal(await p.want('romashka'), 'stopped', 'письмо ушло только что');
+  p.pass(7 * DAY + 1000);
+  await p.tick();
+  assert.equal(await p.want('romashka'), 'deleted');
+});
+
+test('оплаченный сервер, сервер с купленными экранами и ручные клиенты автоматикой не удаляются', async (t) => {
+  const p = await start(t);
+  const paid = '3333333333333333';
+  const keys = '4444444444444444';
+  const manual = '5555555555555555';
+  await p.ready('Платный', 'paid@example.ru', paid);
+  await p.ready('Ключи', 'keys@example.ru', keys);
+  await p.license(manual); // клиент, заведённый вручную: облачный сервер без записи в demos
+  assert.equal((await p.admin('PUT', `/servers/${paid}/tariff`, { gb: 15, until: new Date(p.now() + 30 * DAY).toISOString().slice(0, 10) })).status, 200);
+  const l = await p.storage(paid);
+  assert.deepEqual([l.maxStorageGb, l.maxDisplays, l.demoUntil], [15, 3, null]);
+  const { data: [k] } = await p.admin('POST', '/codes', { customerName: 'Ключи', displays: 1 });
+  await p.call('POST', '/api/activate', { code: k.code, serverId: keys, cloud: true });
+
+  for (let i = 0; i < 20; i++) { p.pass(10 * DAY); await p.tick(); }
+  assert.equal(await p.want('platnyy'), 'running');
+  assert.equal((await p.demo('platnyy')).phase, 'paid');
+  assert.equal(await p.want('klyuchi'), 'stopped');
+  assert.deepEqual((await p.sync()).data.servers.map((s) => s.name).sort(), ['klyuchi', 'platnyy']);
+  assert.ok(!p.mail.some((m) => /удалены/.test(m.subject)));
+
+  // Оплата остановленного сервера снова его запускает.
+  await p.admin('PUT', `/servers/${keys}/tariff`, { gb: 5, until: '2099-01-01' });
+  assert.equal(await p.want('klyuchi'), 'running');
+});
+
+test('новый пароль по ссылке доходит до облачного сервера', async (t) => {
+  const p = await start(t);
+  await p.ready('Ромашка', 'r@example.ru', '6666666666666666');
+  const before = (await p.sync()).data.servers[0].passHash;
+  const { customerId } = await p.demo('romashka');
+  const { data: { url } } = await p.admin('POST', `/customers/${customerId}/invite`, {});
+  await p.post(new URL(url).pathname, { password: 'novyi-parol', password2: 'novyi-parol' });
+  assert.notEqual((await p.sync()).data.servers[0].passHash, before);
+  assert.equal((await p.admin('DELETE', `/customers/${customerId}`, {})).status, 409, 'у клиента есть сервер');
+});
+
+test('регистрация: закрыта по умолчанию и не включается без условий', async (t) => {
+  const p = await start(t);
+  assert.deepEqual((await p.call('GET', '/api/demo/status')).data, { open: false });
+  assert.equal((await p.call('GET', '/demo')).status, 403);
+  assert.equal((await p.post('/demo', { email: 'a@b.ru' })).status, 403);
+  assert.equal((await p.call('GET', '/legal/consent')).status, 404);
+  assert.equal((await openSignup(p, { legalOk: false })).status, 409);
+  assert.equal((await openSignup(p, { operator: {} })).status, 409);
+  assert.deepEqual((await p.call('GET', '/api/demo/status')).data, { open: false });
+  assert.equal((await openSignup(p)).status, 200);
+  assert.deepEqual((await p.call('GET', '/api/demo/status')).data, { open: true });
+  assert.match((await p.call('GET', '/legal/consent')).data, /ИП Тест/);
+});
+
+test('регистрация: форма, код из письма, сервер, одно демо на почту', async (t) => {
+  const p = await start(t);
+  await openSignup(p);
+  const fill = async (over = {}) => {
+    const at = /name="at" value="([^"]+)"/.exec((await p.call('GET', '/demo')).data)?.[1];
+    p.pass(61_000);
+    return p.post('/demo', { company: 'Кафе <b>Уют</b>', email: 'Uyut@Example.ru', password: 'parol-123', website: '', at, consent: '1', terms: '1', ...over });
+  };
+  assert.equal((await fill({ consent: '' })).status, 400);
+  assert.equal((await fill({ website: 'http://spam' })).status, 400);
+  assert.equal((await fill({ at: '1.x' })).status, 400);
+  assert.equal((await fill({ password: 'корот' })).status, 400);
+  assert.equal(p.mail.length, 0);
+
+  let r = await fill();
+  assert.equal(r.status, 303);
+  const page = r.headers.location;
+  const code = /\d{6}/.exec(p.mail.at(-1).text)[0];
+  assert.ok(!p.mail.at(-1).text.includes('Уют'), 'чужой текст в письме не рассылаем');
+  assert.equal((await p.admin('GET', '/customers')).data.length, 0, 'до подтверждения клиента нет');
+  assert.equal((await p.post(page, { code: code === '000000' ? '111111' : '000000' })).status, 400);
+  assert.equal((await p.post(page, { code })).status, 303);
+  assert.equal((await p.post(page, { code })).status, 303, 'повтор второго сервера не создаёт');
+  assert.match((await p.call('GET', page)).data, /Создаём сервер/);
+  const { data: { servers } } = await p.sync();
+  assert.equal(servers.length, 1);
+  assert.equal(servers[0].login, 'uyut@example.ru');
+  await p.sync([{ id: servers[0].id, state: 'running', url: 'https://kafe-b-uyut-b.tvizion.ru', serverId: '7777777777777777' }]);
+  assert.match((await p.call('GET', page)).data, /Сервер готов/);
+  assert.ok(JSON.parse(p.store.db.prepare('SELECT consent FROM demos').get().consent).version);
+  // Клиент входит в админку: аккаунт уже подтверждён, код второй раз не нужен.
+  assert.equal((await p.call('POST', '/api/account/attach', { email: 'uyut@example.ru', password: 'parol-123', serverId: '7777777777777777', cloud: true })).status, 200);
+
+  // Второе демо на тот же ящик и чужой пароль аккаунта: отказ, но только после кода из письма.
+  r = await fill({ password: 'drugoy-parol' });
+  assert.equal(r.status, 303);
+  r = await p.post(r.headers.location, { code: /\d{6}/.exec(p.mail.at(-1).text)[0] });
+  assert.equal(r.status, 409);
+  assert.equal((await p.sync()).data.servers.length, 1);
+
+  // Предел одновременных демо закрывает регистрацию.
+  await openSignup(p, { maxDemos: 1 });
+  assert.deepEqual((await p.call('GET', '/api/demo/status')).data, { open: false });
+});
+
+test('код из письма нельзя подобрать', async (t) => {
+  const p = await start(t);
+  await openSignup(p);
+  const at = /name="at" value="([^"]+)"/.exec((await p.call('GET', '/demo')).data)[1];
+  p.pass(5000);
+  const { headers: { location } } = await p.post('/demo', { company: 'Уют', email: 'a@example.ru', password: 'parol-123', at, consent: '1', terms: '1' });
+  const code = /\d{6}/.exec(p.mail.at(-1).text)[0];
+  for (let i = 0; i < 5; i++) await p.post(location, { code: String((Number(code) + 1 + i) % 1_000_000).padStart(6, '0') });
+  assert.equal((await p.post(location, { code })).status, 400);
+  assert.equal((await p.sync()).data.servers.length, 0);
+});

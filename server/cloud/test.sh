@@ -55,8 +55,8 @@ sleep 1
 docker compose down
 cp docker-compose.yml "$VPS/"; cp -r backups/latest/. "$VPS/clients/"
 cp "$HERE/docker-compose.https.yml" "$HERE/Caddyfile" "$VPS/"
-sed 's/demo/romashka/g' "$HERE/Caddyfile" >> "$VPS/Caddyfile"
-sed -i 's/reverse_proxy/tls internal\n\treverse_proxy/' "$VPS/Caddyfile" # в проверке сертификаты свои, а не Let's Encrypt
+sed -n '/^demo\./,/^}/p' "$HERE/Caddyfile" | sed 's/demo/romashka/g' >> "$VPS/Caddyfile"
+sed -i 's/^\treverse_proxy \(demo\|romashka\):/\ttls internal\n&/' "$VPS/Caddyfile" # в проверке сертификаты свои, а не Let's Encrypt
 printf 'BIND=127.0.0.1\nCOMPOSE_FILE=docker-compose.yml:docker-compose.https.yml\n' > "$VPS/.env"
 cd "$VPS"; docker compose up -d
 R=(--resolve romashka.tvizion.ru:443:127.0.0.1)

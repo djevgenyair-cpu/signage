@@ -11,9 +11,10 @@ import { DEFAULT_LICENSE_PORTAL_URL, TRUSTED_LICENSE_KEYS } from './license-keys
  *
  *   { "license": "<base64url JSON>", "sig": "<base64url подпись Ed25519>" }
  *
- * JSON внутри: { licenseId, customer, account, serverId, maxDisplays, maxUsers, maxStorageGb, storageUntil, codes, issuedAt }
+ * JSON внутри: { licenseId, customer, account, serverId, maxDisplays, maxUsers, maxStorageGb, storageUntil, demoUntil, codes, issuedAt }
  * (account — e-mail аккаунта клиента на портале, maxStorageGb — место на облачном
- * сервере, storageUntil — до какого дня оплачен его тариф: см. storage.js).
+ * сервере, storageUntil — до какого дня оплачен его тариф, demoUntil — конец
+ * бесплатного демо: см. storage.js).
  * Подпись проверяется открытыми ключами из license-keys.js (и LICENSE_PUBLIC_KEY, если задан).
  * Файл действует только на сервере с тем же serverId. Лицензия бессрочная: срока у неё нет.
  *
@@ -85,6 +86,7 @@ export function verifyLicense(text, serverId, keys = publicKeys()) {
       maxUsers: n(lic.maxUsers),
       maxStorageGb: n(lic.maxStorageGb),
       storageUntil: lic.storageUntil ? String(lic.storageUntil) : null,
+      demoUntil: lic.demoUntil ? String(lic.demoUntil) : null,
       codes: Array.isArray(lic.codes) ? lic.codes.map(String) : [],
       issuedAt: String(lic.issuedAt ?? ''),
     },
@@ -182,6 +184,10 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
     get storageUntil() {
       return current?.storageUntil ?? null;
     },
+    /** До какого времени действует бесплатное демо облачного сервера (ISO) или null. */
+    get demoUntil() {
+      return current?.demoUntil ?? null;
+    },
     get license() {
       return current;
     },
@@ -267,11 +273,12 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
 
     /**
      * Обновление лицензии с портала (раз в час): так до сервера доходят перенос ключей на другой
-     * сервер и отзыв. Без лицензии или без адреса портала ничего не делает. Ошибки связи не меняют файл.
+     * сервер и отзыв. Без адреса портала ничего не делает, без лицензии — только на своём сервере
+     * клиента: облачный забирает и первую, чтобы демо действовало до первого входа. Ошибки связи не меняют файл.
      */
     async refresh() {
-      if (!current || !portalUrl()) return false;
-      const before = current.maxDisplays;
+      if ((!current && !cloud) || !portalUrl()) return false;
+      const before = this.maxDisplays;
       try {
         const data = await post('/api/license', { serverId, cloud });
         install(data.licenseFile);

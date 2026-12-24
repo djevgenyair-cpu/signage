@@ -105,10 +105,11 @@ class ReturnService : Service() {
 
         /** Запускает службу или, если возврат не нужен, останавливает. */
         fun update(ctx: Context) {
-            val intent = Intent(ctx, ReturnService::class.java)
             try {
                 if (!AutoStart.shouldReturn(ctx)) {
-                    ctx.stopService(intent)
+                    // Не stopService: если служба ещё запускается, остановка до startForeground
+                    // роняет приложение. Такая служба остановится сама в onStartCommand.
+                    running?.stopSelf()
                     return
                 }
                 // Экран уже скрыт — новый запуск службы из фона система может не разрешить.
@@ -116,6 +117,7 @@ class ReturnService : Service() {
                     it.schedule(RETURN_DELAY_MS)
                     return
                 }
+                val intent = Intent(ctx, ReturnService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     ctx.startForegroundService(intent)
                 } else {

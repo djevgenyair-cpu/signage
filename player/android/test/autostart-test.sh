@@ -8,7 +8,7 @@ PKG=com.simplesignage.signage_player
 mkdir -p shots
 
 log() { echo "$(date +%T) $*"; }
-fail() { log "ОШИБКА: $*"; shot fail; perm; adb logcat -d | grep -iE 'Signage(AutoStart|Return)|Background activity|FATAL|START u0.*signage|START u0.*HOME' | tail -40; exit 1; }
+fail() { log "ОШИБКА: $*"; shot fail; perm; adb logcat -d | grep -iE 'Signage(AutoStart|Return)|Background activity|FATAL|START u0.*signage|START u0.*HOME' | tail -40; adb logcat -d -b crash | tail -40; exit 1; }
 shot() { adb exec-out screencap -p > "shots/$1.png" || true; }
 top() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity' || true; }
 on_top() { top | grep -q "$PKG/"; }

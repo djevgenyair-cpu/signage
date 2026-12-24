@@ -147,6 +147,7 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
     }
     if (!res.ok) {
       const err = new Error(data?.error || `Портал лицензий ответил ошибкой ${res.status}`);
+      err.status = res.status;
       if (data?.transfer) err.transfer = data.transfer;
       if (data?.needCode) err.needCode = true;
       throw err;
@@ -261,6 +262,21 @@ export function createLicense({ dataDir, serverId, log = console, fetchImpl = gl
       install(data.licenseFile);
       if (current.maxDisplays !== before) log.info?.(`Лицензия обновлена с портала: экранов ${before} → ${current.maxDisplays}`);
       return true;
+    },
+
+    /**
+     * Код с экрана плеера из другой сети: портал передаст плееру адрес этого сервера и ticket.
+     * У ошибки есть .rejected, если портал точно не принял код (а не просто пропала связь).
+     */
+    async claimPlayer({ code, url, ticket }) {
+      if (!portalUrl()) throw Object.assign(new Error('Связь с порталом отключена (LICENSE_PORTAL_URL)'), { rejected: true });
+      try {
+        await post('/api/pair/claim', { code, url, serverId, ticket });
+      } catch (e) {
+        e.rejected = e.status >= 400 && e.status < 500;
+        if (e.message === 'Not Found') e.message = 'Портал ещё не умеет подключать экраны по коду: его нужно обновить';
+        throw e;
+      }
     },
 
     /** Ссылка для активации с другого устройства, когда у сервера нет интернета. */

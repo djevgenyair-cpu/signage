@@ -6,6 +6,7 @@
 server/   Node.js + Fastify + SQLite: API, веб-админка, раздача медиа
 player/   Flutter-плеер для Android TV, Windows и Linux
 portal/   портал лицензий продавца: ключи активации экранов и аккаунтов (см. portal/README.md)
+site/     сайт tvizion.ru: страница о Плеере и Сервере (см. docs/site-synology.md)
 ```
 
 ## Как это работает

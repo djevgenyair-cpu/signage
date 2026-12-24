@@ -49,7 +49,9 @@ test('createLicense: бесплатный режим, файл, активаци
   process.env.LICENSE_PORTAL_URL = 'https://portal.example/';
   let sent;
   let portalDisplays = 11;
+  let portalDown = false;
   const fetchImpl = async (url, init) => {
+    if (portalDown) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
     sent = { url, body: JSON.parse(init.body) };
     if (sent.body.code === 'SSG-AAAA-AAAA-AAAA-AAAA' && !sent.body.transfer) {
       return new Response(JSON.stringify({ error: 'Код уже активирован на другом сервере', transfer: { fromServer: 'old', codes: 2, displays: 7 } }), { status: 409 });
@@ -91,6 +93,22 @@ test('createLicense: бесплатный режим, файл, активаци
   assert.equal(sent.url, 'https://portal.example/api/license');
   assert.deepEqual(sent.body, { serverId: 'srv1', cloud: false });
   assert.equal(lic.maxDisplays, 11);
+  assert.equal(lic.check.ok, true);
+
+  // Отзыв ключа на портале: при сверке лимит уменьшается.
+  portalDisplays = 6;
+  await lic.refresh();
+  assert.equal(lic.maxDisplays, 6);
+  // Портал недоступен: последний файл действует, ошибка видна в check.
+  portalDown = true;
+  await assert.rejects(lic.refresh(), /Нет связи с порталом/);
+  assert.equal(lic.maxDisplays, 6);
+  assert.equal(lic.check.ok, false);
+  assert.match(lic.check.error, /ENOTFOUND/);
+  assert.ok(lic.check.okAt);
+  portalDown = false;
+  portalDisplays = 11;
+  await lic.refresh();
 
   // После перезапуска лицензия читается из файла.
   const again = createLicense({ dataDir: dir, serverId: 'srv1', fetchImpl, keys: [publicKey], log: {} });

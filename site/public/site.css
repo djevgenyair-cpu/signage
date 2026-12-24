@@ -90,6 +90,19 @@ nav a:hover { text-decoration: underline; }
 .big span { font-size: clamp(22px, 2.2vw, 30px); font-weight: 700; line-height: 1.1; }
 .license p { margin-top: 18px; }
 
+/* Облако: длина полосы — доля от самого большого объёма */
+.cloud { background: var(--plum); color: #fff; }
+.cloud p { color: #dcd8ee; }
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; margin-bottom: 36px; }
+.plans li { display: grid; gap: 18px; }
+.plans b { font-size: clamp(44px, 5.6vw, 76px); font-weight: 900; line-height: 1; letter-spacing: -.03em; }
+.plans i { height: 14px; border-radius: 7px; background: var(--yellow); }
+.plans span { color: #dcd8ee; }
+.plans strong { color: #fff; font-size: 26px; }
+.cloud .actions { margin-top: 28px; }
+.cloud .btn { background: var(--yellow); color: var(--ink); }
+.cloud .btn:hover { background: #ffd661; }
+
 /* Скачать */
 .files { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 64px; }
 .files h3 { padding-bottom: 14px; border-bottom: 3px solid var(--ink); font-size: 26px; }
@@ -114,7 +127,7 @@ nav a:hover { text-decoration: underline; }
   .facts { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 760px) {
-  .head, .caption, .pair, .license, .files, .contacts, .connect ol { grid-template-columns: minmax(0, 1fr); }
+  .head, .caption, .pair, .license, .files, .contacts, .connect ol, .plans { grid-template-columns: minmax(0, 1fr); }
   .top { flex-wrap: wrap; gap: 0 20px; padding-block: 6px 0; }
   nav { width: 100%; justify-content: space-between; gap: 0 10px; }
   nav a { font-size: 15px; }

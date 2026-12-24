@@ -148,7 +148,7 @@ async function viewKeys(view) {
       : '<p class="muted">Ключей нет.</p>';
     view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copy(b.dataset.copy, 'Ключ скопирован')));
     view.querySelectorAll('[data-unbind]').forEach((b) => (b.onclick = safe(async () => {
-      if (!confirm('Отвязать ключ от сервера? Его можно будет активировать на другом сервере. Старый сервер потеряет эти экраны при ближайшем обновлении лицензии (раз в сутки, если у него есть интернет).')) return;
+      if (!confirm('Отвязать ключ от сервера? Его можно будет активировать на другом сервере. Старый сервер потеряет эти экраны при ближайшем обновлении лицензии (в течение часа, если у него есть интернет).')) return;
       await api(`/codes/${b.dataset.unbind}/unbind`, { method: 'POST' });
       toast('Ключ отвязан');
       loadCodes();
@@ -160,7 +160,7 @@ async function viewKeys(view) {
       loadCodes();
     })));
     view.querySelectorAll('[data-revoke]').forEach((b) => (b.onclick = safe(async () => {
-      if (!confirm('Отозвать ключ? Его больше нельзя будет активировать. Сервер, где он уже активирован, потеряет эти экраны при ближайшем обновлении лицензии (раз в сутки, если у сервера есть интернет).')) return;
+      if (!confirm('Отозвать ключ? Его больше нельзя будет активировать. Сервер, где он уже активирован, потеряет эти экраны при ближайшем обновлении лицензии (в течение часа, если у сервера есть интернет).')) return;
       await api(`/codes/${b.dataset.revoke}/revoke`, { method: 'POST' });
       toast('Ключ отозван');
       loadCodes();

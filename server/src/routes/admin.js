@@ -2,12 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Transform } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { bearer, loginError, passwordError } from '../auth.js';
 import { tx } from '../db.js';
 import { nowIso, removeExpired } from '../expiry.js';
 import { PORTAL_CODE_LENGTH, normalizePublicUrl } from '../pairing.js';
+import { createZip, safeNames } from '../zip.js';
 
 const FORM_OVERHEAD = 4096;
 const TIME_RE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
@@ -21,6 +22,10 @@ class HttpError extends Error {
 const bad = (msg) => new HttpError(400, msg);
 const notFound = () => new HttpError(404, 'Не найдено');
 const id = (req) => Number(req.params.id);
+
+/** Заголовок «сохранить как файл»: имя с кириллицей — по RFC 5987. */
+const attachment = (name) =>
+  `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 
 /** Сравнение имён без учёта регистра (в т. ч. кириллицы) и пробелов по краям. */
 const norm = (s) => String(s ?? '').trim().toLocaleLowerCase('ru');
@@ -164,12 +169,23 @@ export default async function adminRoutes(app, { ctx }) {
       license: l && { licenseId: l.licenseId, customer: l.customer, account: l.account, codes: l.codes, issuedAt: l.issuedAt },
       problem: license.problem,
       portalUrl: license.portalUrl || null,
+      check: license.check,
       login: auth.login,
       loginIsEmail: isEmail(auth.login),
       account: license.account,
     };
   };
   app.get('/license', async () => licenseInfo());
+
+  // Сверить лицензию с порталом сейчас (кнопка «Проверить сейчас»). Ошибка связи файл не меняет.
+  app.post('/license/refresh', async () => {
+    try {
+      await license.refresh();
+    } catch (e) {
+      throw bad(e.message);
+    }
+    return licenseInfo();
+  });
 
   // { code, transfer? } — активация кода через портал лицензий. Код с другого сервера → 409 с transfer:
   // админка спрашивает, перенести ли сюда все лицензии того сервера, и повторяет запрос с transfer: true.
@@ -395,9 +411,51 @@ export default async function adminRoutes(app, { ctx }) {
   }
 
   app.get('/media/:id/file', async (req, reply) => {
-    const m = db.prepare('SELECT filename FROM media WHERE id = ?').get(id(req));
+    const m = db.prepare('SELECT name, filename FROM media WHERE id = ?').get(id(req));
     if (!m) throw notFound();
+    if (req.query.download) reply.header('content-disposition', attachment(safeNames([m.name])[0])); // ?download=1 — сохранить под именем из библиотеки
     return reply.sendFile(m.filename, mediaDir);
+  });
+
+  // Скачивание нескольких файлов одним ZIP. { ids: [..] } → { key, files, size }, затем GET /media/zip/:key:
+  // длинный список номеров не поместился бы в адрес, а скачивать должен сам браузер.
+  const zips = new Map(); // key → { ids, until }
+  const ZIP_TTL = 10 * 60_000;
+  const zipEntries = (ids) => {
+    const get = db.prepare('SELECT name, filename, created_at AS createdAt FROM media WHERE id = ?');
+    const rows = ids.map((i) => get.get(i)).filter(Boolean).flatMap((m) => {
+      const file = path.join(mediaDir, m.filename);
+      const stat = fs.statSync(file, { throwIfNoEntry: false });
+      return stat ? [{ name: m.name, path: file, size: stat.size, date: new Date(`${m.createdAt.replace(' ', 'T')}Z`) }] : [];
+    });
+    const names = safeNames(rows.map((r) => r.name));
+    return rows.map((r, i) => ({ ...r, name: names[i] }));
+  };
+
+  app.post('/media/zip', async (req) => {
+    const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number))].filter(Number.isInteger);
+    if (!ids.length) throw bad('Не выбраны файлы');
+    const entries = zipEntries(ids);
+    if (!entries.length) throw new HttpError(404, 'Выбранных файлов уже нет на сервере');
+    for (const [k, z] of zips) if (z.until < Date.now()) zips.delete(k);
+    const key = crypto.randomUUID();
+    zips.set(key, { ids, until: Date.now() + ZIP_TTL });
+    return { key, files: entries.length, size: createZip(entries).size };
+  });
+
+  app.get('/media/zip/:key', async (req, reply) => {
+    const z = zips.get(req.params.key);
+    const entries = z && z.until >= Date.now() ? zipEntries(z.ids) : [];
+    if (!entries.length) throw new HttpError(404, 'Ссылка на архив устарела, скачайте файлы ещё раз');
+    const zip = createZip(entries);
+    const d = new Date();
+    const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    reply
+      .type('application/zip')
+      .header('content-length', zip.size)
+      .header('cache-control', 'no-store')
+      .header('content-disposition', attachment(`tvizion-media-${day}.zip`));
+    return reply.send(Readable.from(zip.content(), { objectMode: false }));
   });
 
   // Удаление нескольких файлов: { ids: [..] }. Файлы пропадают и из всех плейлистов.

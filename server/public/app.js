@@ -42,6 +42,16 @@ const safe = (fn) => async (...args) => {
 const fmtSize = (b) => (b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} ГБ` : b > 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} МБ` : `${Math.ceil(b / 1024)} КБ`);
 const fmtDays = (d) => (d === '1234567' ? 'ежедневно' : d === '12345' ? 'будни' : d === '67' ? 'выходные' : d.split('').map((x) => DAY_NAMES[x]).join(', '));
 const fileUrl = (id) => `/api/admin/media/${id}/file?t=${encodeURIComponent(token)}`;
+/** Скачивает сам браузер: виден его прогресс, большие видео не держатся в памяти страницы. */
+function startDownload(url) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+const downloadFile = (id) => startDownload(`${fileUrl(id)}&download=1`);
 const options = (list, selected, empty) =>
   (empty ? `<option value="">${esc(empty)}</option>` : '') +
   list.map((x) => `<option value="${x.id}" ${x.id === selected ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
@@ -89,6 +99,7 @@ const ICONS = {
   none: '<path d="M4 13.5 6.4 6.3a1.6 1.6 0 0 1 1.5-1.1h8.2a1.6 1.6 0 0 1 1.5 1.1L20 13.5v4.3a1.7 1.7 0 0 1-1.7 1.7H5.7A1.7 1.7 0 0 1 4 17.8z"/><path d="M4 13.5h4.4l1.3 2.2h4.6l1.3-2.2H20"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
   edit: '<path d="M14.5 5.5l4 4M4.5 19.5l1-4.2 10.8-10.8a1.4 1.4 0 0 1 2 0l1.2 1.2a1.4 1.4 0 0 1 0 2L8.7 18.5z"/>',
+  download: '<path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M4.5 19.5h15"/>',
   trash: '<path d="M4.5 7h15M9.5 7V4.8h5V7m-7.8 0 .9 12.2h8.8L17.3 7"/>',
   plus: '<path d="M12 5.5v13M5.5 12h13"/>',
   folderPlus: '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>',
@@ -1076,8 +1087,9 @@ async function viewMedia(view) {
           ${media.length === 0 ? '<p class="muted">Здесь пока пусто.</p>' : `
           <div class="bulk-bar" id="bulk">
             <span class="grow" id="bulk-text"></span>
+            <button class="secondary" id="bulk-dl" title="Скачать выбранные файлы: несколько — одним архивом ZIP">${ic('download')} Скачать</button>
             <button class="secondary" id="bulk-exp" title="Задать срок показа выбранным файлам">${ic('calendar')} Срок…</button>
-            <button class="danger" id="bulk-del"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg> Удалить выбранные</button>
+            <button class="danger" id="bulk-del" title="Удалить выбранные файлы"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg> Удалить</button>
             <button class="link" id="bulk-clear">Снять выбор</button>
             ${folders.length ? `<div class="move-chips">
               <span class="muted small">Переместить в:</span>
@@ -1103,7 +1115,8 @@ async function viewMedia(view) {
                   ${m.expired ? '<div class="expired-note">срок действия истёк</div>' : ''}
                 </td>
                 <td class="exp-cell">${expiryChip(m)}</td>
-                <td style="text-align:right"><button class="danger icon" data-del title="Удалить файл"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button></td>
+                <td class="row-actions"><button class="secondary icon" data-dl title="Скачать файл">${ic('download')}</button>
+                  <button class="danger icon" data-del title="Удалить файл"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button></td>
               </tr>`).join('')}
           </table></div>
           <p class="muted">Когда срок действия истекает, файл автоматически убирается из всех плейлистов и помечается красной точкой.
@@ -1324,7 +1337,7 @@ async function viewMedia(view) {
       bar.classList.toggle('active', n > 0);
       $('#bulk-text', view).innerHTML = n
         ? `Выбрано: <b>${n}</b>`
-        : '<span class="muted" title="Shift+клик по галочке — выбрать диапазон">Отметьте файлы галочками</span>';
+        : '<span class="muted" title="Shift+клик по галочке — выбрать диапазон">Отметьте файлы</span>';
       bar.querySelectorAll('button, select').forEach((el) => (el.disabled = n === 0));
     }
   };
@@ -1365,6 +1378,14 @@ async function viewMedia(view) {
       mediaSelected.clear();
       toast(`Удалено файлов: ${r.deleted}${r.playlistsAffected ? ` · изменено плейлистов: ${r.playlistsAffected}` : ''}`);
       route();
+    });
+    $('#bulk-dl', view).onclick = safe(async () => {
+      const chosen = ids.filter((x) => mediaSelected.has(x));
+      if (chosen.length === 1) return downloadFile(chosen[0]);
+      const r = await api('/media/zip', { method: 'POST', body: { ids: chosen } });
+      startDownload(`/api/admin/media/zip/${r.key}?t=${encodeURIComponent(token)}`);
+      const lost = chosen.length - r.files;
+      toast(`Скачивается архив · файлов: ${r.files} · ${fmtSize(r.size)}${lost ? ` · не найдено на сервере: ${lost}` : ''}`);
     });
     const bulkExp = $('#bulk-exp', view);
     bulkExp.onclick = safe(async () => {
@@ -1415,6 +1436,7 @@ async function viewMedia(view) {
       rowsById.forEach((r) => r.classList.remove('dragging'));
       $('#mfolders', view).classList.remove('drop-hint');
     };
+    $('[data-dl]', tr).onclick = () => downloadFile(m.id);
     $('[data-del]', tr).onclick = safe(async () => {
       if (!(await askConfirm('Удалить файл?', { text: 'Он пропадёт из всех плейлистов.' }))) return;
       await api(`/media/${tr.dataset.id}`, { method: 'DELETE' });
@@ -1500,8 +1522,10 @@ const fmtLong = (sec) => {
 };
 
 let pickerFolder = localStorage.getItem('pickerFolder') || 'all';
+const PICKER_SORTS = ['date-desc', 'date-asc', 'name-asc', 'name-desc'];
+let pickerSort = PICKER_SORTS.includes(localStorage.getItem('pickerSort')) ? localStorage.getItem('pickerSort') : 'date-desc';
 /**
- * Окно выбора файлов: папки, поиск, выбор нескольких кликом (номер — порядок добавления).
+ * Окно выбора файлов: папки, поиск, сортировка (сначала новые), выбор нескольких кликом (номер — порядок добавления).
  * Возвращает { ids, imageDuration } или null при отмене.
  */
 function pickMedia({ media, folders, title }) {
@@ -1531,6 +1555,7 @@ function pickMedia({ media, folders, title }) {
         <option value="none">Без папки</option>
       </select>
       <input type="search" class="grow" placeholder="Поиск по имени" data-search>
+      <select data-sort title="Сортировка">${PICKER_SORTS.map((k) => `<option value="${k}" ${k === pickerSort ? 'selected' : ''}>${MEDIA_SORTS[k].label}</option>`).join('')}</select>
       <button class="secondary" data-all>Выбрать все</button>
       <button class="secondary" data-none>Снять выбор</button>
     </div>
@@ -1550,7 +1575,7 @@ function pickMedia({ media, folders, title }) {
 
   const visible = () => media.filter((m) =>
     (pickerFolder === 'all' || (pickerFolder === 'none' ? m.folderId == null : pickerIds.has(m.folderId))) &&
-    (!search || m.name.toLocaleLowerCase('ru').includes(search)));
+    (!search || m.name.toLocaleLowerCase('ru').includes(search))).sort(MEDIA_SORTS[pickerSort].cmp);
   const lenLabel = (m) => (m.type === 'image' ? 'картинка' : videoDurations.has(m.id) ? `видео · ${fmtClock(videoDurations.get(m.id))}` : 'видео');
   const summary = () => {
     const n = selected.length;
@@ -1578,7 +1603,7 @@ function pickMedia({ media, folders, title }) {
   const render = () => {
     const list = visible();
     grid.innerHTML = list.length ? list.map((m) => `
-      <div class="pick" data-id="${m.id}" title="${esc(m.name)}">
+      <div class="pick" data-id="${m.id}" title="${esc(m.name)} · добавлен ${fmtDateTime(fromSqlUtc(m.createdAt))}">
         <div class="pick-thumb">
           ${m.type === 'image' ? `<img loading="lazy" src="${fileUrl(m.id)}" draggable="false">` : `<video preload="metadata" muted src="${fileUrl(m.id)}#t=1"></video>`}
           <span class="pick-num"></span>
@@ -1611,6 +1636,12 @@ function pickMedia({ media, folders, title }) {
       localStorage.setItem('pickerFolder', pickerFolder);
       render();
     };
+    $('[data-sort]', dlg).onchange = (e) => {
+      pickerSort = e.target.value;
+      localStorage.setItem('pickerSort', pickerSort);
+      render();
+      grid.scrollTop = 0;
+    };
     $('[data-search]', dlg).oninput = (e) => { search = e.target.value.trim().toLocaleLowerCase('ru'); render(); };
     $('[data-imgdur]', dlg).oninput = summary;
     $('[data-all]', dlg).onclick = () => { visible().forEach((m) => !selected.includes(m.id) && selected.push(m.id)); marks(); };
@@ -1634,7 +1665,7 @@ const PLAYLIST_DND = 'application/x-playlist';
 
 async function viewPlaylists(view) {
   const [playlists, allMedia, folders, mediaFolders] = await Promise.all([api('/playlists'), api('/media'), api('/folders'), api('/media-folders')]);
-  const media = allMedia.filter((m) => !m.expired).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }));
+  const media = allMedia.filter((m) => !m.expired);
   if (!playlists.some((p) => p.id === currentPlaylist)) currentPlaylist = playlists[0]?.id ?? null;
   const pl = currentPlaylist ? await api(`/playlists/${currentPlaylist}`) : null;
   const items = pl ? pl.items.map((i) => ({ ...i })) : [];
@@ -2493,6 +2524,7 @@ function licenseCard(lic) {
         : `<p class="muted small">Бесплатный режим: ${lic.maxDisplays} экран без лицензии. Чтобы подключить больше экранов,
           введите код активации.</p>`}
       ${lic.problem ? `<p class="error">Файл лицензии не принят: ${esc(lic.problem)}</p>` : ''}
+      ${l && lic.portalUrl ? licenseCheckLine(lic.check) : ''}
       ${accountBlock(lic)}
       <p class="muted small" style="margin:6px 0 10px">Код активации:</p>
       <form id="license-form" class="row" autocomplete="off">
@@ -2551,8 +2583,35 @@ function accountBlock(lic) {
     ${servers}`;
 }
 
+// Сверка с порталом: раз в час сервер забирает лицензию — так до него доходит отзыв и перенос ключей.
+function licenseCheckLine(c) {
+  const t = (iso) => new Date(iso).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+  const text = !c
+    ? 'Сверка с порталом лицензий ещё не выполнялась: сервер делает её через минуту после запуска и затем раз в час.'
+    : c.ok
+      ? `Сверено с порталом лицензий ${t(c.at)}. Отозванные и перенесённые ключи учитываются при сверке раз в час.`
+      : `<span class="warn-text">Портал лицензий недоступен (${esc(c.error)}), попытка ${t(c.at)}${c.okAt ? `, последняя удачная ${t(c.okAt)}` : ''}.</span>
+        Лицензия и экраны работают по последнему файлу.`;
+  return `<div class="row" style="align-items:center;gap:10px;margin:4px 0 8px">
+    <p class="muted small" style="flex:1;margin:0">${text}</p>
+    <button type="button" class="secondary" id="license-refresh">Проверить сейчас</button></div>`;
+}
+
 function bindLicenseCard(view) {
   const err = $('#license-error', view);
+  const refresh = $('#license-refresh', view);
+  if (refresh) refresh.onclick = async () => {
+    err.textContent = '';
+    refresh.disabled = true;
+    try {
+      const r = await api('/license/refresh', { method: 'POST' });
+      toast(`Лицензия сверена с порталом: экранов ${r.maxDisplays}`);
+      route();
+    } catch (ex) {
+      err.textContent = ex.message;
+      refresh.disabled = false;
+    }
+  };
   const done = (r) => {
     toast(`Лицензия активирована: экранов ${r.maxDisplays}${r.cloud ? `, места ${r.maxStorageGb} ГБ` : ''}`);
     route();

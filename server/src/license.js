@@ -165,6 +165,7 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
   // только пока почта ждёт подтверждения, он держится в памяти (30 минут), чтобы для подтверждения хватило кода.
   let account = null;
   let pending = null; // { email, password, until }
+  let lastCheck = null; // последняя сверка лицензии с порталом
 
   return {
     get maxDisplays() {
@@ -271,10 +272,23 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
     async refresh() {
       if (!current || !portalUrl()) return false;
       const before = current.maxDisplays;
-      const data = await post('/api/license', { serverId, cloud });
-      install(data.licenseFile);
+      try {
+        const data = await post('/api/license', { serverId, cloud });
+        install(data.licenseFile);
+      } catch (e) {
+        // Портал недоступен или ответил ошибкой: действует последний файл, экраны работают дальше.
+        lastCheck = { at: new Date().toISOString(), ok: false, error: e.message, okAt: lastCheck?.okAt ?? null };
+        throw e;
+      }
+      const at = new Date().toISOString();
+      lastCheck = { at, ok: true, error: null, okAt: at };
       if (current.maxDisplays !== before) log.info?.(`Лицензия обновлена с портала: экранов ${before} → ${current.maxDisplays}`);
       return true;
+    },
+
+    /** Последняя сверка с порталом: { at, ok, error, okAt } или null, если её ещё не было. */
+    get check() {
+      return lastCheck;
     },
 
     /**

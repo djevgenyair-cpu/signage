@@ -6,6 +6,8 @@ import Fastify from 'fastify';
 import formbody from '@fastify/formbody';
 import fastifyStatic from '@fastify/static';
 import { createMailer } from './mail.js';
+import { rateLimiter, trustProxy } from './net.js';
+import { registerPairing } from './pairing.js';
 import { loadSigningKey, newCode, normalizeCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -16,25 +18,9 @@ const eq = (a, b) => {
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 };
 
-/** Ограничение частоты запросов с одного адреса: limit за windowMs. */
-function rateLimiter(limit, windowMs) {
-  const hits = new Map();
-  return (ip) => {
-    const now = Date.now();
-    const h = hits.get(ip);
-    if (!h || now - h.at > windowMs) {
-      hits.set(ip, { at: now, n: 1 });
-      if (hits.size > 10_000) hits.clear();
-      return true;
-    }
-    h.n += 1;
-    return h.n <= limit;
-  };
-}
-
 export async function buildPortal({ dataDir, adminLogin, adminPassword, logger = false, sendCode = null, publicUrl = '' }) {
   fs.mkdirSync(dataDir, { recursive: true });
-  const app = Fastify({ logger, trustProxy: true });
+  const app = Fastify({ logger, trustProxy });
   const signingKey = loadSigningKey(dataDir, logger ? app.log : {});
   const store = openStore(path.join(dataDir, 'portal.db'), signingKey);
   const { db, log, PortalError } = store;
@@ -160,6 +146,9 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       <p class="muted">Войдите в админку своего сервера Signage с логином <b>${esc(c.email)}</b> и этим паролем —
       сервер подключится к аккаунту лицензий сам.</p>`));
   });
+
+  // Подключение плееров по коду, когда плеер и сервер в разных сетях.
+  registerPairing(app, store);
 
   // ---------- Кабинет продавца ----------
   const loginLimit = rateLimiter(5, 60_000);

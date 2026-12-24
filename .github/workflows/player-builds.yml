@@ -131,6 +131,7 @@ jobs:
           flutter config --no-analytics --no-cli-animations
           flutter --version
           flutter pub get
+      - run: flutter test test/portal_test.dart
       - run: flutter build linux --release
       - name: Pack
         run: |

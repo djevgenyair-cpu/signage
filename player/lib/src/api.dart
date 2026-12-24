@@ -35,16 +35,21 @@ class Api {
     return jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
   }
 
-  Future<({String token, String pairCode})> register() async {
+  /// [ticket] — от портала, если код уже ввели в админке: экран подключается сразу, код не нужен (пустой).
+  Future<({String token, String pairCode, String? serverId})> register({String? ticket}) async {
     final r = await _client
         .post(
           _uri('/api/player/register'),
           headers: {..._headers, 'Content-Type': 'application/json'},
-          body: jsonEncode({'platform': Platform.operatingSystem, 'appVersion': appVersion}),
+          body: jsonEncode({
+            'platform': Platform.operatingSystem,
+            'appVersion': appVersion,
+            if (ticket != null) 'ticket': ticket,
+          }),
         )
         .timeout(_timeout);
     final j = _decode(r);
-    return (token: j['token'] as String, pairCode: j['pairCode'] as String);
+    return (token: j['token'] as String, pairCode: j['pairCode'] as String? ?? '', serverId: j['serverId'] as String?);
   }
 
   /// Ответ: {status: pending, pairCode} или {status: ok, version, playlists, media, schedule}.

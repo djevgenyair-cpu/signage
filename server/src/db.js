@@ -69,6 +69,22 @@ export function openDb(file) {
       end_time    TEXT NOT NULL DEFAULT '24:00',
       priority    INTEGER NOT NULL DEFAULT 0
     );
+
+    CREATE TABLE IF NOT EXISTS settings (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    -- Экраны, подключаемые по коду через портал: см. pairing.js.
+    CREATE TABLE IF NOT EXISTS pair_tickets (
+      ticket_hash TEXT PRIMARY KEY,
+      code        TEXT NOT NULL,
+      name        TEXT NOT NULL,
+      group_id    INTEGER REFERENCES display_groups(id) ON DELETE SET NULL,
+      playlist_id INTEGER REFERENCES playlists(id) ON DELETE SET NULL,
+      display_id  INTEGER REFERENCES displays(id) ON DELETE CASCADE,
+      expires_at  TEXT NOT NULL
+    );
   `);
 
   // Миграции для баз, созданных предыдущими версиями.

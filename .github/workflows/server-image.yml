@@ -64,6 +64,8 @@ jobs:
         run: |
           docker build -t tveasy-portal:ci portal
           server/cloud/demo/test.sh tveasy-server:ci tveasy-portal:ci
+      - name: Прокси для Synology (сертификаты через Pebble)
+        run: server/cloud/proxy/test.sh tveasy-server:ci tveasy-portal:ci
 
   # Образ сервера для Docker и Synology Container Manager: ghcr.io/<владелец>/tveasy-server:latest.
   image:

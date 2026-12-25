@@ -1,0 +1,31 @@
+# Прокси для Synology: адреса имя.tveasy.ru с HTTPS создаются сами, без сертификатов и правил в DSM.
+# Инструкция и возврат на прокси DSM: docs/cloud-proxy-synology.md. Менять здесь ничего не нужно.
+#
+# Порты 80 и 443 на NAS занимает DSM, поэтому прокси слушает 18080 и 18443, а роутер направляет на них
+# внешние 80 и 443. Прокси DSM и его правила остаются на месте: на них можно вернуться одной сменой в роутере.
+
+x-caddy: &caddy
+  image: caddy:2-alpine
+  restart: unless-stopped
+  mem_limit: 256m
+
+services:
+  # Принимает запросы из интернета, получает и продлевает сертификаты. Работает в сети NAS, а не Docker: иначе
+  # портал не видел бы адресов посетителей, и защита от перебора паролей считала бы их всех одним человеком.
+  proxy:
+    <<: *caddy
+    container_name: tveasy-proxy
+    network_mode: host
+    environment:
+      DOMAIN: "tveasy.ru"
+    volumes:
+      - ./proxy.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data:/data
+
+  # Передаёт запрос нужному серверу демо. К сети демо его подключает помощник, он узнаёт контейнер по имени tveasy-https.
+  demo:
+    <<: *caddy
+    container_name: tveasy-https
+    ports: ["127.0.0.1:18081:80"]
+    volumes:
+      - ./demo.Caddyfile:/etc/caddy/Caddyfile:ro

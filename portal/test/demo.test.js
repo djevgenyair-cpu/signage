@@ -201,6 +201,25 @@ test('оплаченный сервер, сервер с купленными э
   assert.equal(await p.want('klyuchi'), 'running');
 });
 
+test('после оплаты льготы демо не действуют, даже если 30 дней ещё не прошли', async (t) => {
+  const p = await start(t);
+  const id = '8888888888888888';
+  const day = (n) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10);
+  await p.ready('Ромашка', 'r@example.ru', id);
+  const limits = async () => { const l = await p.storage(id); return [l.maxDisplays, l.maxStorageGb, l.storageUntil, l.demoUntil]; };
+  const tariff = (displays, until) => p.admin('PUT', `/servers/${id}/tariff`, { displays, until });
+  assert.deepEqual((await limits()).slice(0, 2), [3, 5]);
+
+  await tariff(2, day(30));
+  assert.deepEqual(await limits(), [2, 5, day(30), null], 'тариф меньше демо');
+  await tariff(2, day(-3));
+  assert.deepEqual((await limits()).slice(0, 2), [2, 5], 'отсрочка после конца оплаты');
+  await tariff(2, day(-4));
+  assert.deepEqual(await limits(), [1, 1, day(-4), null], 'тариф закончился');
+  await tariff(2, day(30));
+  assert.deepEqual((await limits()).slice(0, 2), [2, 5], 'продлили');
+});
+
 test('новый пароль по ссылке доходит до облачного сервера', async (t) => {
   const p = await start(t);
   await p.ready('Ромашка', 'r@example.ru', '6666666666666666');

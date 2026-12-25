@@ -226,17 +226,16 @@ export function openDemos({ db, log, PortalError, secret, notify, clock, passwor
     urlFor: (customerId) => db.prepare('SELECT url FROM demos WHERE customer_id = ? AND gone_at IS NULL AND deleted_at IS NULL AND url IS NOT NULL ORDER BY created_at DESC').get(customerId)?.url ?? null,
     hadDemo: (email) => !!db.prepare("SELECT 1 FROM demos WHERE mailbox = ? AND source = 'site'").get(mailboxKey(email)),
 
-    /** Что демо прибавляет к лицензии сервера: { displays, gb, until } или null. */
+    /**
+     * Что демо прибавляет к лицензии сервера: { displays, gb, until } или null. После оплаты — ничего, даже если дни демо
+     * ещё не вышли: действует только тариф, а когда он закончится, остаются бесплатные экран и место.
+     */
     bonus(serverId) {
       const d = db.prepare('SELECT * FROM demos WHERE server_id = ? AND gone_at IS NULL').get(serverId);
-      if (!d?.expires_at) return null;
+      if (!d?.expires_at || d.paid_at) return null;
       const { expires, stopsAt } = plan(d);
       const now = clock();
-      return {
-        displays: now < (stopsAt ?? expires) ? DEMO_DISPLAYS : 0,
-        gb: now < expires ? DEMO_GB : 0,
-        until: d.paid_at ? null : d.expires_at,
-      };
+      return { displays: now < stopsAt ? DEMO_DISPLAYS : 0, gb: now < expires ? DEMO_GB : 0, until: d.expires_at };
     },
 
     /** Продавец задал оплаченный тариф: сервер больше не демо, и сроки демо на него не действуют. */

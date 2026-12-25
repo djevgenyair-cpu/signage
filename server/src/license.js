@@ -11,12 +11,17 @@ import { DEFAULT_LICENSE_PORTAL_URL, TRUSTED_LICENSE_KEYS } from './license-keys
  *
  *   { "license": "<base64url JSON>", "sig": "<base64url подпись Ed25519>" }
  *
- * JSON внутри: { licenseId, customer, account, serverId, maxDisplays, maxUsers, maxStorageGb, storageUntil, demoUntil, codes, issuedAt }
+ * JSON внутри: { licenseId, customer, account, serverId, maxDisplays, maxUsers, maxStorageGb, storageUntil, demoUntil, codes, issuedAt, checkDays, offlineUntil }
  * (account — e-mail аккаунта клиента на портале, maxStorageGb — место на облачном
  * сервере, storageUntil — до какого дня оплачен его тариф, demoUntil — конец
  * бесплатного демо: см. storage.js).
  * Подпись проверяется открытыми ключами из license-keys.js.
- * Файл действует только на сервере с тем же serverId. Лицензия бессрочная: срока у неё нет.
+ * Файл действует только на сервере с тем же serverId. Лицензия бессрочная, но файл нужно подтверждать: без сверки
+ * с порталом он действует checkDays дней от issuedAt, у сервера без интернета — до offlineUntil (такой файл портал выдаёт,
+ * когда это разрешил продавец). Неподтверждённая лицензия — бесплатный режим, а экраны сверх него — как в excess.js.
+ *
+ * DATA_DIR/license-check.json — состояние сверки: метка портала, по которой он находит копии сервера (portal/src/checks.js),
+ * и самое позднее время на часах сервера, чтобы перевод часов назад не продлевал файл.
  *
  * Код активации (TVE-XXXX-XXXX-XXXX-XXXX, у ключей до переименования — SSG-…) сервер отправляет на портал (LICENSE_PORTAL_URL)
  * вместе со своим serverId, портал возвращает новый файл лицензии с суммой всех кодов этого сервера.
@@ -26,6 +31,13 @@ export const FREE_DISPLAYS = 1;
 export const FREE_USERS = 1;
 /** Место на облачном сервере без оплаченного тарифа, ГБ. */
 export const FREE_STORAGE_GB = 1;
+
+/** Сколько дней без сверки действует файл, в котором нет checkDays (выдан до версии 0.9). */
+export const CHECK_DAYS = 30;
+/** За сколько дней до конца предупреждать: сервер с интернетом и без него. */
+const WARN_ONLINE_DAYS = 14;
+const WARN_OFFLINE_DAYS = 30;
+const DAY = 86_400_000;
 
 const b64u = (s) => Buffer.from(s, 'base64url');
 
@@ -87,21 +99,59 @@ export function verifyLicense(text, serverId, keys = publicKeys()) {
       demoUntil: lic.demoUntil ? String(lic.demoUntil) : null,
       codes: Array.isArray(lic.codes) ? lic.codes.map(String) : [],
       issuedAt: String(lic.issuedAt ?? ''),
+      checkDays: n(lic.checkDays),
+      offlineUntil: lic.offlineUntil ? String(lic.offlineUntil) : null,
     },
   };
 }
 
 /**
  * Лицензия этого сервера: чтение файла, лимиты, активация кодом.
- * fetchImpl подменяется в тестах.
+ * proof — см. auth.licenseProof; fetchImpl и now подменяются в тестах.
  */
-export function createLicense({ dataDir, serverId, cloud = false, log = console, fetchImpl = globalThis.fetch, keys }) {
+export function createLicense({ dataDir, serverId, proof, cloud = false, now = () => Date.now(), log = console, fetchImpl = globalThis.fetch, keys }) {
   const file = path.join(dataDir, 'license.lic');
   const portalUrl = () => String(process.env.LICENSE_PORTAL_URL ?? DEFAULT_LICENSE_PORTAL_URL).replace(/\/+$/, '');
   let current = null; // проверенная лицензия или null
   let problem = null; // почему файл лицензии не принят
 
   const check = (text) => (keys ? verifyLicense(text, serverId, keys) : verifyLicense(text, serverId));
+
+  const stateFile = path.join(dataDir, 'license-check.json');
+  let state = {}; // { token, copy, seen: самое позднее время на часах, legacySince: когда впервые прочитан файл без checkDays }
+  try {
+    state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) ?? {};
+  } catch {
+    /* первой сверки ещё не было */
+  }
+  function saveState(changes) {
+    Object.assign(state, changes);
+    try {
+      fs.writeFileSync(`${stateFile}.tmp`, JSON.stringify(state), { mode: 0o600 });
+      fs.renameSync(`${stateFile}.tmp`, stateFile);
+    } catch (e) {
+      log.warn?.(`Не удалось записать ${stateFile}: ${e.message}`);
+    }
+  }
+  /** Время для сроков лицензии: часы, переведённые назад, его не уменьшают. */
+  function time() {
+    const t = now();
+    if (t > (state.seen ?? 0) + 3600_000) saveState({ seen: t });
+    return Math.max(t, state.seen ?? 0);
+  }
+  /** До какого времени (мс) лицензия действует без новой сверки. */
+  function validUntil(l) {
+    if (l.offlineUntil) return Date.parse(l.offlineUntil) || 0;
+    let from = Date.parse(l.issuedAt) || 0;
+    if (!l.checkDays) {
+      // Файл выдан до появления сверки: отсчёт идёт с обновления сервера, а не с даты файла.
+      if (!state.legacySince) saveState({ legacySince: now() });
+      from = Math.max(from, state.legacySince);
+    }
+    return from + (l.checkDays || CHECK_DAYS) * DAY;
+  }
+  const isStale = () => !!current && time() >= validUntil(current);
+  const effective = () => (isStale() ? null : current);
 
   function load() {
     current = null;
@@ -117,9 +167,12 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
   load();
 
   /** Проверяет и сохраняет файл лицензии. Бросает Error с понятным текстом. */
-  function install(text) {
+  function install(text, { manual = false } = {}) {
     const r = check(text);
     if (!r.ok) throw new Error(r.error);
+    // Файл новее прежнего выдан только что: если часы раньше убегали вперёд, отсчёт начинается заново.
+    if (Date.parse(r.license.issuedAt) > (Date.parse(current?.issuedAt) || 0)) saveState({ seen: now() });
+    if (manual && time() >= validUntil(r.license)) throw new Error('Срок действия этого файла закончился. Скачайте на портале новый');
     if (current && r.license.maxDisplays < current.maxDisplays) {
       // Портал всегда отдаёт сумму всех кодов, поэтому уменьшение означает перенос кодов на другой сервер.
       log.info?.(`Лицензия уменьшена: экранов ${current.maxDisplays} → ${r.license.maxDisplays}`);
@@ -161,6 +214,14 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
     return data;
   }
 
+  /** Запрос, на который портал отвечает файлом лицензии. Метку сверки сохраняем раньше файла: портал уже ждёт новую. */
+  async function fetchLicense(p, { claim, ...body }) {
+    const data = await post(p, { ...body, serverId, cloud, ...(proof && { check: { proof, token: state.token ?? null, ...(claim && { claim: true }) } }) });
+    if (proof) saveState({ token: data.check?.token ?? null, copy: data.copy ?? null });
+    install(data.licenseFile);
+    return data;
+  }
+
   // Состояние аккаунта лицензий в памяти: { email, ok, needCode, error, servers, at }. Пароль на диск не пишется:
   // только пока почта ждёт подтверждения, он держится в памяти (30 минут), чтобы для подтверждения хватило кода.
   let account = null;
@@ -174,10 +235,10 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
 
   return {
     get maxDisplays() {
-      return Math.max(FREE_DISPLAYS, current?.maxDisplays ?? 0);
+      return Math.max(FREE_DISPLAYS, effective()?.maxDisplays ?? 0);
     },
     get maxUsers() {
-      return Math.max(FREE_USERS, current?.maxUsers ?? 0);
+      return Math.max(FREE_USERS, effective()?.maxUsers ?? 0);
     },
     /** Облачный сервер (TVEASY_CLOUD=on). Портал узнаёт об этом из запросов: ключи на место действуют только в облаке. */
     cloud,
@@ -200,7 +261,28 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
     get portalUrl() {
       return portalUrl();
     },
-    install,
+    /** Файл, загруженный вручную. */
+    install: (text) => install(text, { manual: true }),
+
+    /** Подтверждение лицензии: { until, offline, stale } или null без лицензии. */
+    get confirm() {
+      return current && { until: new Date(validUntil(current)).toISOString(), offline: !!current.offlineUntil, stale: isStale() };
+    },
+
+    /** Копия этого сервера, о которой сообщил портал: { state: 'warn' | 'limited' | 'elsewhere', deadline, others } или null. */
+    get copy() {
+      return state.copy ?? null;
+    },
+
+    /** Что показать на всех страницах админки: { kind: 'copy' | 'stale' | 'soon', … } или null. */
+    get notice() {
+      if (state.copy) return { kind: 'copy', state: state.copy.state, deadline: state.copy.deadline };
+      if (!current || (current.maxDisplays <= FREE_DISPLAYS && current.maxUsers <= FREE_USERS)) return null;
+      const { until, offline, stale } = this.confirm;
+      if (stale) return { kind: 'stale', offline, until };
+      const soon = Date.parse(until) - time() <= (offline ? WARN_OFFLINE_DAYS : WARN_ONLINE_DAYS) * DAY;
+      return soon ? { kind: 'soon', offline, until } : null;
+    },
 
     /**
      * Активация кода через портал. Возвращает новую лицензию или бросает Error.
@@ -211,8 +293,8 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
       const code = normalizeCode(input);
       if (!code) throw new Error('Код должен быть вида TVE-XXXX-XXXX-XXXX-XXXX');
       if (!portalUrl()) throw new Error('Адрес портала лицензий не задан (LICENSE_PORTAL_URL). Активируйте код без интернета');
-      const data = await post('/api/activate', { code, serverId, cloud, ...(transfer ? { transfer: true } : {}) });
-      return install(data.licenseFile);
+      await fetchLicense('/api/activate', { code, ...(transfer ? { transfer: true } : {}) });
+      return current;
     },
 
     /**
@@ -226,10 +308,9 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
       const e = String(email).trim().toLowerCase();
       const at = new Date().toISOString();
       try {
-        const data = await post('/api/account/attach', {
-          email: e, password: String(password), serverId, cloud, ...(fromServer ? { fromServer } : {}), ...(emailCode ? { emailCode: String(emailCode).trim() } : {}),
+        const data = await fetchLicense('/api/account/attach', {
+          email: e, password: String(password), ...(fromServer ? { fromServer } : {}), ...(emailCode ? { emailCode: String(emailCode).trim() } : {}),
         });
-        install(data.licenseFile);
         pending = null;
         const servers = Array.isArray(data.servers) ? data.servers : [];
         account = { email: e, ok: true, needCode: false, error: null, servers, at };
@@ -278,21 +359,21 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
      * Обновление лицензии с портала (раз в час): так до сервера доходят перенос ключей на другой
      * сервер и отзыв. Без адреса портала ничего не делает, без лицензии — только на своём сервере
      * клиента: облачный забирает и первую, чтобы демо действовало до первого входа. Ошибки связи не меняют файл.
+     * claim — закрепить лицензию за этим сервером, когда портал нашёл его копию.
      */
-    async refresh() {
+    async refresh({ claim = false } = {}) {
       if ((!current && !cloud) || !portalUrl()) return false;
       const before = this.maxDisplays;
       try {
-        const data = await post('/api/license', { serverId, cloud });
-        install(data.licenseFile);
+        await fetchLicense('/api/license', { claim });
       } catch (e) {
-        // Портал недоступен или ответил ошибкой: действует последний файл, экраны работают дальше.
+        // Портал недоступен или ответил ошибкой: последний файл действует до validUntil, экраны работают дальше.
         lastCheck = { at: new Date().toISOString(), ok: false, error: e.message, okAt: lastCheck?.okAt ?? null };
         throw e;
       }
       const at = new Date().toISOString();
       lastCheck = { at, ok: true, error: null, okAt: at };
-      if (current.maxDisplays !== before) log.info?.(`Лицензия обновлена с портала: экранов ${before} → ${current.maxDisplays}`);
+      if (this.maxDisplays !== before) log.info?.(`Лицензия обновлена с портала: экранов ${before} → ${this.maxDisplays}`);
       return true;
     },
 

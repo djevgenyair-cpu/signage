@@ -10,7 +10,7 @@ import { rateLimiter, trustProxy } from './net.js';
 import { registerDemo } from './demo-routes.js';
 import { registerPairing } from './pairing.js';
 import { registerPayments } from './payments.js';
-import { CLOUD, FREE_STORAGE_GB, STORAGE_KEYS, TARIFF_GRACE_DAYS, cloudGb, keyContents, loadSigningKey, newCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
+import { CHECK_DAYS, CLOUD, FREE_STORAGE_GB, OFFLINE_DAYS, STORAGE_KEYS, TARIFF_GRACE_DAYS, cloudGb, keyContents, loadSigningKey, newCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -24,7 +24,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   fs.mkdirSync(dataDir, { recursive: true });
   const app = Fastify({ logger, trustProxy });
   const signingKey = loadSigningKey(dataDir, logger ? app.log : {});
-  const store = openStore(path.join(dataDir, 'portal.db'), signingKey);
+  const store = openStore(path.join(dataDir, 'portal.db'), signingKey, clock);
   const { db, log, PortalError } = store;
   const mailer = createMailer({ log: app.log });
   const mail = sendCode || mailer.sendCode;
@@ -47,19 +47,19 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   app.post('/api/activate', async (req, reply) => {
     if (!activateLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много попыток, повторите через минуту' });
     try {
-      const { file, license } = store.activate(req.body?.code, req.body?.serverId, req.ip, { transfer: req.body?.transfer === true, cloud: req.body?.cloud });
-      return { licenseFile: file, maxDisplays: license.maxDisplays, maxUsers: license.maxUsers };
+      const { file, license, check, copy } = store.activate(req.body?.code, req.body?.serverId, req.ip, { transfer: req.body?.transfer === true, cloud: req.body?.cloud, check: req.body?.check });
+      return { check, copy, licenseFile: file, maxDisplays: license.maxDisplays, maxUsers: license.maxUsers };
     } catch (e) {
       if (e.transfer) return reply.code(409).send({ error: e.message, transfer: e.transfer });
       throw e;
     }
   });
 
-  // Ежедневное обновление лицензии сервером: так до него доходят перенос и отзыв ключей.
+  // Регулярная сверка лицензии сервером: так до него доходят перенос и отзыв ключей, а портал находит копии.
   app.post('/api/license', async (req, reply) => {
     if (!activateLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много запросов' });
-    const { file, license } = store.refresh(req.body?.serverId, req.ip, req.body?.cloud);
-    return { licenseFile: file, maxDisplays: license.maxDisplays, maxUsers: license.maxUsers };
+    const { file, license, check, copy } = store.refresh(req.body?.serverId, req.ip, req.body?.cloud, req.body?.check);
+    return { check, copy, licenseFile: file, maxDisplays: license.maxDisplays, maxUsers: license.maxUsers };
   });
 
   // Офлайн-активация: сервер без интернета показывает ссылку, её открывают на телефоне или другом компьютере.
@@ -70,6 +70,8 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     <h1>Активация лицензии</h1>
     <p class="muted">Для сервера без интернета. Введите код и номер сервера (он показан в админке сервера:
       Настройки → Лицензия), скачайте файл лицензии и загрузите его в админку сервера.</p>
+    <p class="muted">Файл действует ${CHECK_DAYS} дней, если сервер за это время не выйдет в интернет. Интернета не будет совсем? Напишите на
+      <a href="mailto:info@tveasy.ru">info@tveasy.ru</a> номер сервера: мы включим работу без интернета, и файл со страницы будет действовать год.</p>
     <form method="post" action="/activate" class="grid">
       <label>Код активации<input name="code" value="${esc(code)}" placeholder="TVE-XXXX-XXXX-XXXX-XXXX" required></label>
       <label>Номер сервера<input name="server" value="${esc(server)}" placeholder="16 символов" required></label>
@@ -82,7 +84,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   app.post('/activate', async (req, reply) => {
     if (!activateLimit(req.ip)) return reply.code(429).type('text/html').send(activateForm(req.body?.code, req.body?.server, 'Слишком много попыток, повторите через минуту'));
     try {
-      const { file } = store.activate(req.body?.code, req.body?.server, req.ip, { transfer: req.body?.transfer === '1' });
+      const { file } = store.activate(req.body?.code, req.body?.server, req.ip, { transfer: req.body?.transfer === '1', page: true });
       const serverId = normalizeServerId(req.body?.server);
       return reply
         .header('Content-Disposition', `attachment; filename="license-${serverId}.lic"`)
@@ -99,7 +101,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   app.post('/api/account/attach', async (req, reply) => {
     if (!accountLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много попыток. Повторите через минуту' });
     const b = req.body || {};
-    const r = store.attach(b.email, b.password, b.serverId, req.ip, { fromServer: b.fromServer, emailCode: b.emailCode, cloud: b.cloud });
+    const r = store.attach(b.email, b.password, b.serverId, req.ip, { fromServer: b.fromServer, emailCode: b.emailCode, cloud: b.cloud, check: b.check });
     if (r.needCode) {
       if (r.sendCode) {
         try {
@@ -111,7 +113,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       }
       return reply.code(403).send({ error: `Подтвердите почту: на ${r.email} отправлен код`, needCode: true, email: r.email });
     }
-    return { licenseFile: r.file, maxDisplays: r.license.maxDisplays, maxUsers: r.license.maxUsers, account: r.account, servers: r.servers, created: r.created };
+    return { check: r.check, copy: r.copy, licenseFile: r.file, maxDisplays: r.license.maxDisplays, maxUsers: r.license.maxUsers, account: r.account, servers: r.servers, created: r.created };
   });
   app.post('/api/account/password', async (req, reply) => {
     if (!accountLimit(req.ip)) return reply.code(429).send({ error: 'Слишком много попыток. Повторите через минуту' });
@@ -268,7 +270,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       .map((s) => {
         const { maxDisplays, maxUsers, maxStorageGb = null } = store.licenseFor(s.serverId).license;
         const { cloud, paid, gb, displays: tariffDisplays, until } = store.cloudOf(s.serverId);
-        return { ...s, maxDisplays, maxUsers, maxStorageGb, cloud, tariffGb: gb, tariffDisplays, tariffUntil: until, tariffPaid: paid };
+        return { ...s, maxDisplays, maxUsers, maxStorageGb, cloud, tariffGb: gb, tariffDisplays, tariffUntil: until, tariffPaid: paid, offline: store.isOffline(s.serverId), copy: store.checks.copyOf(s.serverId) };
       });
     return { ...c, servers };
   });
@@ -365,6 +367,42 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     return { ok: true };
   });
 
+  // Серверы, которые сверялись с порталом или получили ключи. Сначала те, у которых нашлась копия.
+  app.get('/api/admin/servers', async () => {
+    const rows = db.prepare(`SELECT s.server_id AS serverId, s.last_seen AS lastSeen, s.ip, s.cloud, s.offline,
+                                    (SELECT cu.id FROM customers cu WHERE cu.id = coalesce(s.customer_id, (SELECT c.customer_id FROM codes c WHERE c.server_id = s.server_id AND c.status = 'active' AND c.customer_id IS NOT NULL LIMIT 1))) AS customerId
+                             FROM servers s ORDER BY s.last_seen DESC LIMIT 1000`).all();
+    const name = db.prepare('SELECT name FROM customers WHERE id = ?');
+    return rows
+      .map((s) => {
+        const { maxDisplays, maxUsers } = store.licenseFor(s.serverId).license;
+        const places = store.checks.places(s.serverId);
+        return { ...s, cloud: !!s.cloud, offline: !!s.offline, customer: s.customerId ? name.get(s.customerId).name : null, maxDisplays, maxUsers,
+          copy: store.checks.copyOf(s.serverId), places, claimed: places.some((p) => p.retired) };
+      })
+      .sort((a, b) => !!b.copy - !!a.copy);
+  });
+  const ownServer = (req) => {
+    const serverId = normalizeServerId(req.params.serverId);
+    if (!serverId || !db.prepare('SELECT 1 FROM servers WHERE server_id = ?').get(serverId)) throw new PortalError(404, 'Сервер не найден');
+    return serverId;
+  };
+  // { offline } — сервер без интернета: файл лицензии действует OFFLINE_DAYS дней, а его ключи переносит только продавец.
+  app.put('/api/admin/servers/:serverId/offline', async (req) => {
+    const serverId = ownServer(req);
+    const offline = req.body?.offline === true;
+    if (offline && store.cloudOf(serverId).cloud) throw bad('Облачный сервер всегда на связи с порталом');
+    db.prepare('UPDATE servers SET offline = ? WHERE server_id = ?').run(offline ? 1 : 0, serverId);
+    log('admin', 'offline', `сервер ${serverId}: ${offline ? 'включена' : 'выключена'}`);
+    return { ok: true };
+  });
+  app.post('/api/admin/servers/:serverId/not-copy', async (req) => {
+    const serverId = ownServer(req);
+    store.checks.reset(serverId);
+    log('admin', 'copy-reset', `сервер ${serverId}`);
+    return { ok: true };
+  });
+
   // Текущий файл лицензии сервера — чтобы отправить клиенту вручную.
   app.get('/api/admin/servers/:serverId/license', async (req, reply) => {
     const serverId = normalizeServerId(req.params.serverId);
@@ -397,6 +435,8 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     cloud: CLOUD,
     freeStorageGb: FREE_STORAGE_GB,
     graceDays: TARIFF_GRACE_DAYS,
+    checkDays: CHECK_DAYS,
+    offlineDays: OFFLINE_DAYS,
     payments: store.payments,
   }));
   app.get('/api/admin/log', async () => db.prepare('SELECT * FROM log ORDER BY id DESC LIMIT 300').all());

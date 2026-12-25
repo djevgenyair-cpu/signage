@@ -49,6 +49,11 @@ function download(name, text) {
   a.click();
   URL.revokeObjectURL(a.href);
 }
+async function downloadLicense(serverId) {
+  const r = await fetch(`/api/admin/servers/${serverId}/license`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!r.ok) throw new Error('Не удалось получить файл');
+  download(`license-${serverId}.lic`, await r.text());
+}
 const csv = (rows) =>
   ['Ключ;Клиент;Экраны;Аккаунты;Место, ГБ;Основание', ...rows.map((r) => [r.code, r.customer ?? '', r.displays, r.users, r.storageGb, r.basis ?? ''].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'))].join('\r\n');
 
@@ -148,7 +153,7 @@ async function viewKeys(view) {
       : '<p class="muted">Ключей нет.</p>';
     view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copy(b.dataset.copy, 'Ключ скопирован')));
     view.querySelectorAll('[data-unbind]').forEach((b) => (b.onclick = safe(async () => {
-      if (!confirm('Отвязать ключ от сервера? Его можно будет активировать на другом сервере. Старый сервер потеряет эти экраны при ближайшем обновлении лицензии (в течение часа, если у него есть интернет). Подключённые экраны ещё 14 дней работают как обычно, затем перестают обновляться.')) return;
+      if (!confirm('Отвязать ключ от сервера? Его можно будет активировать на другом сервере. Старый сервер потеряет эти экраны при ближайшей сверке (в течение часа, а без интернета — когда закончится срок его файла лицензии). Подключённые экраны ещё 14 дней работают как обычно, затем перестают обновляться.')) return;
       await api(`/codes/${b.dataset.unbind}/unbind`, { method: 'POST' });
       toast('Ключ отвязан');
       loadCodes();
@@ -160,7 +165,7 @@ async function viewKeys(view) {
       loadCodes();
     })));
     view.querySelectorAll('[data-revoke]').forEach((b) => (b.onclick = safe(async () => {
-      if (!confirm('Отозвать ключ? Его больше нельзя будет активировать. Сервер, где он уже активирован, потеряет эти экраны при ближайшем обновлении лицензии (в течение часа, если у сервера есть интернет). Подключённые экраны ещё 14 дней работают как обычно, затем перестают обновляться.')) return;
+      if (!confirm('Отозвать ключ? Его больше нельзя будет активировать. Сервер, где он уже активирован, потеряет эти экраны при ближайшей сверке (в течение часа, а без интернета — когда закончится срок его файла лицензии). Подключённые экраны ещё 14 дней работают как обычно, затем перестают обновляться.')) return;
       await api(`/codes/${b.dataset.revoke}/revoke`, { method: 'POST' });
       toast('Ключ отозван');
       loadCodes();
@@ -265,7 +270,7 @@ async function viewCustomer(view, id) {
       </div>
       <h2 style="margin-top:16px">Серверы</h2>
       ${c.servers.length ? `<div class="table-wrap"><table><thead><tr><th>Номер сервера</th><th>Экранов ключами</th><th>Аккаунтов</th><th>Облачный тариф</th><th>Итого в лицензии</th><th>Последняя активация</th><th></th></tr></thead><tbody>
-        ${c.servers.map((s) => `<tr><td><code>${esc(s.serverId)}</code><div class="muted small">${s.cloud ? 'облачный' : 'свой сервер клиента'}</div></td><td>${s.displays}</td><td>${s.users}</td><td>${s.cloud ? `
+        ${c.servers.map((s) => `<tr><td><code>${esc(s.serverId)}</code><div class="muted small">${s.cloud ? 'облачный' : 'свой сервер клиента'}${s.offline ? ', без интернета' : ''}</div>${s.copy ? '<a class="status over" href="#servers">копия</a>' : ''}</td><td>${s.displays}</td><td>${s.users}</td><td>${s.cloud ? `
             <form class="toolbar" data-tariff="${esc(s.serverId)}" style="margin:0;align-items:center">
               <label class="small tariff-until">экранов <input name="displays" type="number" min="0" max="${cloud.maxDisplays}" value="${s.tariffDisplays}" data-storage="${s.storageGb}" style="width:80px" title="0 — без тарифа, иначе от ${cloud.minDisplays}"></label>
               <label class="small tariff-until">до <input name="until" type="date" value="${esc(s.tariffUntil ?? '')}"></label>
@@ -315,11 +320,59 @@ async function viewCustomer(view, id) {
     toast('Тариф сохранён: сервер получит его при ближайшей сверке лицензии');
     route();
   })));
-  view.querySelectorAll('[data-lic]').forEach((b) => (b.onclick = safe(async () => {
-    const r = await fetch(`/api/admin/servers/${b.dataset.lic}/license`, { headers: { Authorization: `Bearer ${token}` } });
-    if (!r.ok) throw new Error('Не удалось получить файл');
-    download(`license-${b.dataset.lic}.lic`, await r.text());
-  })));
+  view.querySelectorAll('[data-lic]').forEach((b) => (b.onclick = safe(() => downloadLicense(b.dataset.lic))));
+}
+
+// ---------- Серверы ----------
+async function viewServers(view) {
+  const [rows, { checkDays, offlineDays }] = await Promise.all([api('/servers'), api('/settings')]);
+  const copyText = (s) => {
+    if (!s.copy) return s.claimed ? '<div class="muted small">лицензия закреплена за одним из серверов</div>' : '';
+    const places = s.places.filter((p) => !p.retired).map((p) => `<li><code>${esc(p.ip ?? '—')}</code> на связи ${date(p.lastSeen)}</li>`).join('');
+    return `<span class="status ${s.copy.limited ? 'over' : 'grace'}">${s.copy.limited ? 'Копия: приостановлен' : 'Работает в двух местах'}</span>
+      <ul class="small" style="margin:6px 0;padding-left:18px">${places}</ul>
+      <div class="muted small">${s.copy.limited ? 'Клиент может закрепить лицензию за одним из них в своей админке.' : `Замечено ${date(s.copy.since)}. Если оба работают после ${date(s.copy.deadline)}, купленные экраны приостановятся.`}</div>`;
+  };
+  const row = (s) => `<tr><td><code>${esc(s.serverId)}</code><div class="muted small">${s.cloud ? 'облачный' : 'свой сервер клиента'}</div></td>
+    <td class="wrap">${s.customerId ? `<a href="#customers/${s.customerId}">${esc(s.customer)}</a>` : '—'}</td>
+    <td class="nowrap">${s.maxDisplays} экр. · ${s.maxUsers} акк.</td>
+    <td class="small">${date(s.lastSeen)}<div class="muted">${esc(s.ip ?? '')}</div></td>
+    <td class="wrap">${copyText(s)}</td>
+    <td class="actions">
+      ${s.copy || s.claimed ? `<button class="secondary small" data-not-copy="${esc(s.serverId)}">Это не копия</button>` : ''}
+      ${s.cloud ? '' : `<button class="secondary small" data-offline="${esc(s.serverId)}" data-on="${s.offline ? '' : '1'}">${s.offline ? 'Выключить работу без интернета' : 'Разрешить без интернета'}</button>`}
+      ${s.offline ? `<button class="secondary small" data-file="${esc(s.serverId)}">Файл на год</button>` : ''}
+    </td></tr>`;
+  view.innerHTML = `<section class="card">
+      <h2>Серверы</h2>
+      <p class="muted small">Сервер сверяет лицензию раз в час. Без сверки она действует ${checkDays} дней. Серверу, у которого интернета не будет совсем,
+        разрешите работу без интернета: его файл лицензии действует ${offlineDays} дней, потом клиент скачивает новый.</p>
+      <div class="toolbar"><input id="srv-q" placeholder="Поиск: номер сервера, клиент, адрес" style="flex:1;min-width:260px"></div>
+      <div id="srv-list"></div>
+    </section>`;
+  const draw = () => {
+    const q = $('#srv-q', view).value.trim().toLowerCase();
+    const found = rows.filter((s) => `${s.serverId} ${s.customer ?? ''} ${s.ip ?? ''}`.toLowerCase().includes(q));
+    $('#srv-list', view).innerHTML = found.length ? `<div class="table-wrap"><table><thead><tr><th>Номер сервера</th><th>Клиент</th><th>Лицензия</th><th>Последняя связь</th><th>Копии</th><th></th></tr></thead><tbody>
+      ${found.map(row).join('')}</tbody></table></div>` : '<p class="muted">Серверов нет.</p>';
+    view.querySelectorAll('[data-not-copy]').forEach((b) => (b.onclick = safe(async () => {
+      if (!confirm('Снять подозрение? Купленные экраны снова заработают на всех серверах с этим номером. Если копия всё ещё работает, портал заметит её снова.')) return;
+      await api(`/servers/${b.dataset.notCopy}/not-copy`, { method: 'POST' });
+      toast('Подозрение снято');
+      route();
+    })));
+    view.querySelectorAll('[data-offline]').forEach((b) => (b.onclick = safe(async () => {
+      const on = !!b.dataset.on;
+      if (!confirm(on ? `Разрешить серверу работать без интернета? Файл лицензии будет действовать ${offlineDays} дней, и отозвать его раньше нельзя. Копии такого сервера портал не увидит. Перенести его ключи на другой сервер сможете только вы.`
+        : `Выключить? Уже скачанный файл действует до своего срока (до ${offlineDays} дней), новые будут на ${checkDays} дней.`)) return;
+      await api(`/servers/${b.dataset.offline}/offline`, { method: 'PUT', body: { offline: on } });
+      toast(on ? 'Работа без интернета разрешена. Отправьте клиенту новый файл лицензии' : 'Работа без интернета выключена');
+      route();
+    })));
+    view.querySelectorAll('[data-file]').forEach((b) => (b.onclick = safe(() => downloadLicense(b.dataset.file))));
+  };
+  $('#srv-q', view).oninput = draw;
+  draw();
 }
 
 // ---------- Демо облачных серверов ----------
@@ -440,7 +493,7 @@ async function viewDemo(view) {
 }
 
 // ---------- Журнал и настройки ----------
-const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', payment: 'Оплата подписки', 'payment-refund': 'Возврат', invoice: 'Выписан счёт', 'invoice-cancel': 'Счёт отменён', seller: 'Реквизиты для счетов', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', pair: 'Подключение экрана' };
+const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', payment: 'Оплата подписки', 'payment-refund': 'Возврат', invoice: 'Выписан счёт', 'invoice-cancel': 'Счёт отменён', seller: 'Реквизиты для счетов', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', copy: 'Найдена копия сервера', 'copy-limit': 'Лицензия приостановлена', 'copy-claim': 'Лицензия закреплена', 'copy-reset': 'Отмечено: не копия', offline: 'Работа без интернета', pair: 'Подключение экрана' };
 async function viewLog(view) {
   const rows = await api('/log');
   view.innerHTML = `<section class="card"><div class="table-wrap"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>
@@ -494,7 +547,7 @@ async function viewSettings(view) {
 }
 
 // ---------- Каркас ----------
-const views = { keys: viewKeys, customers: viewCustomers, demo: viewDemo, log: viewLog, settings: viewSettings };
+const views = { keys: viewKeys, customers: viewCustomers, servers: viewServers, demo: viewDemo, log: viewLog, settings: viewSettings };
 const route = safe(async () => {
   const [name, arg] = location.hash.slice(1).split('/');
   const v = views[name] ? name : 'keys';

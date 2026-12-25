@@ -5,8 +5,8 @@
 //       создаёт license-private.pem (держать в секрете!) и печатает открытый ключ
 //       для server/src/license-keys.js
 //   node scripts/license-tool.mjs issue --key <license-private.pem> --server <номер сервера>
-//       --displays 10 [--users 3] [--storage 5 (место на облачном сервере, ГБ)] [--customer "ООО Ромашка"] [--id L-0001] [--out файл.lic]
-//       печатает (или записывает) файл лицензии для загрузки в админку
+//       --displays 10 [--users 3] [--storage 5 (место на облачном сервере, ГБ)] [--customer "ООО Ромашка"] [--id L-0001] [--days 365] [--out файл.lic]
+//       печатает (или записывает) файл лицензии для загрузки в админку. Он действует --days дней без сверки с порталом
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,6 +40,7 @@ if (cmd === 'keygen') {
     ...(opts.storage && { maxStorageGb: Number(opts.storage) }),
     codes: [],
     issuedAt: new Date().toISOString(),
+    offlineUntil: new Date(Date.now() + Number(opts.days || 365) * 86_400_000).toISOString(),
   };
   const data = Buffer.from(JSON.stringify(lic));
   const out = JSON.stringify({ license: data.toString('base64url'), sig: crypto.sign(null, data, key).toString('base64url') });

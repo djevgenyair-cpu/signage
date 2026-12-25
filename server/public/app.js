@@ -2512,18 +2512,33 @@ function bindAdminsCard(view) {
 // ---------------- Подписка облачного сервера ----------------
 let subscription = null; // на своём сервере null: лицензия бессрочная
 let subscriptionServer = '';
+let licenseAlert = false; // лицензия приостановлена: нет сверки с порталом или работает копия сервера
 
 async function loadSubscription() {
   const r = await api('/subscription').catch(() => null);
   if (!r) return; // связь пропала: остаётся прежнее предупреждение
   subscription = r.subscription;
   subscriptionServer = r.serverId;
+  const notice = r.license && licenseNotice(r.license);
+  licenseAlert = !!notice?.bad;
   const warn = ['ending', 'grace', 'expired'].includes(subscription?.status);
   const el = $('#sub-banner');
-  el.hidden = !warn;
-  el.classList.toggle('bad', warn && subscription.status !== 'ending');
-  const html = warn ? `<b>${subscriptionText(subscription)}</b> <a href="#settings">${subscription.kind === 'tariff' ? 'Продлить' : 'Оплатить'} подписку</a>` : '';
+  el.hidden = !warn && !notice;
+  el.classList.toggle('bad', (warn && subscription.status !== 'ending') || !!notice?.bad);
+  const html = [warn && `<b>${subscriptionText(subscription)}</b> <a href="#settings">${subscription.kind === 'tariff' ? 'Продлить' : 'Оплатить'} подписку</a>`,
+    notice && `<b>${notice.text}</b> <a href="#settings">Открыть настройки</a>`].filter(Boolean).join('<br>');
   if (el.dataset.html !== html) el.innerHTML = el.dataset.html = html; // без повторного чтения вслух
+}
+
+/** Предупреждение о лицензии на всех страницах: копия сервера или давно не было сверки с порталом. */
+function licenseNotice(n) {
+  if (n.kind === 'copy') {
+    return n.state === 'warn' ? { text: `Копия этого сервера работает ещё в одном месте. После ${esc(ruDay(n.deadline))} лицензия приостановится на обоих.` }
+      : { bad: true, text: n.state === 'limited' ? 'Лицензия приостановлена: копия этого сервера работает ещё в одном месте.' : 'Лицензия закреплена за другой копией этого сервера.' };
+  }
+  const until = esc(ruDay(n.until));
+  if (n.kind === 'stale') return { bad: true, text: n.offline ? `Файл лицензии действовал до ${until}. Загрузите новый.` : 'Лицензия приостановлена: сервер больше 30 дней не связывался с порталом.' };
+  return { text: n.offline ? `Файл лицензии действует до ${until}. Загрузите новый.` : `Сервер давно не связывался с порталом лицензий. Лицензия действует до ${until}, подключите его к интернету.` };
 }
 
 const ruDay = (d) => new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString('ru-RU');
@@ -2667,7 +2682,8 @@ function overText(n, o) {
   return `Экранов больше, чем лицензий, на ${n}. ${o.frozen
     ? 'Экраны, добавленные последними, показывают последний плейлист без обновлений.'
     : `До ${esc(fmtDateTime(new Date(o.freezeAt)))} все работают как обычно, потом экраны, добавленные последними, перестанут получать обновления.`}
-    ${subscription ? 'Продлите подписку, увеличьте число экранов в тарифе' : 'Добавьте лицензии'} или удалите лишние экраны.`;
+    ${licenseAlert ? 'Причина и что сделать: Настройки → Лицензия.'
+      : `${subscription ? 'Продлите подписку, увеличьте число экранов в тарифе' : 'Добавьте лицензии'} или удалите лишние экраны.`}`;
 }
 
 function licenseCard(lic) {
@@ -2690,6 +2706,8 @@ function licenseCard(lic) {
         : `<p class="muted small">Бесплатный режим: ${lic.maxDisplays} экран без лицензии. Чтобы подключить больше экранов,
           введите код активации.</p>`}
       ${lic.problem ? `<p class="error">Файл лицензии не принят: ${esc(lic.problem)}</p>` : ''}
+      ${copyBlock(lic)}
+      ${l ? confirmLine(lic) : ''}
       ${l && lic.portalUrl ? licenseCheckLine(lic.check) : ''}
       ${accountBlock(lic)}
       <p class="muted small" style="margin:6px 0 10px">Код активации:</p>
@@ -2710,6 +2728,8 @@ function licenseCard(lic) {
           <li>Портал выдаст файл лицензии <code>.lic</code>. Загрузите его сюда:
             <label class="secondary file-btn"><input type="file" id="license-file" accept=".lic,.json,text/plain" hidden>Загрузить файл лицензии</label></li>
         </ol>
+        <p class="muted small">Файл действует 30 дней: за это время сервер должен хотя бы раз выйти в интернет. Если интернета не будет совсем,
+          напишите на <a href="mailto:info@tveasy.ru?subject=${encodeURIComponent(`Сервер без интернета ${lic.serverId}`)}">info@tveasy.ru</a> номер сервера. Мы включим работу без интернета, и файл с портала будет действовать год.</p>
         <p class="muted small" id="license-offline-url"></p>
       </details>
     </section>`;
@@ -2749,6 +2769,34 @@ function accountBlock(lic) {
     ${servers}`;
 }
 
+// Портал заметил, что с этой папкой данных работают два сервера.
+function copyBlock(lic) {
+  const c = lic.copy;
+  if (!c) return '';
+  const seen = c.others.map((o) => `${o.ip ? `<code>${esc(o.ip)}</code>, ` : ''}на связи ${esc(fmtDateTime(new Date(o.lastSeen)))}`).join('; ');
+  const text = {
+    warn: `Обычно это старый сервер после переезда или копия папки данных. Выключите лишний. Если он будет работать и после ${c.deadline ? esc(ruDay(c.deadline)) : 'этого'}, купленные экраны приостановятся на обоих.`,
+    limited: 'Купленные экраны приостановлены на обоих серверах. Оставьте лицензию здесь или нажмите такую же кнопку на другом сервере.',
+    elsewhere: 'Лицензию оставили на другом сервере, этот работает в бесплатном режиме. Если нужен именно он, верните лицензию сюда.',
+  }[c.state];
+  return `<div class="pending"><div class="pending-title">${c.state === 'elsewhere' ? 'Лицензия закреплена за другой копией сервера' : 'Копия этого сервера работает ещё в одном месте'}</div>
+    <p class="muted small">${text}${seen ? ` Другой сервер: ${seen}.` : ''}</p>
+    <p class="muted small">Нужны два сервера? Установите второй заново, без копирования папки данных, и купите для него отдельные лицензии.</p>
+    <button type="button" id="license-claim">Оставить лицензию на этом сервере</button></div>`;
+}
+
+// До какого дня лицензия действует без новой сверки с порталом.
+function confirmLine({ confirm: c, check }) {
+  if (!c) return '';
+  const until = esc(ruDay(c.until));
+  if (c.stale) {
+    return `<p class="error">${c.offline ? `Файл лицензии для работы без интернета действовал до ${until}. Скачайте на портале новый и загрузите его ниже.`
+      : check?.ok ? 'Сервер сверился с порталом, но лицензия выглядит устаревшей. Проверьте дату и время на сервере.'
+      : `Лицензия приостановлена: последнее подтверждение действовало до ${until}. Подключите сервер к интернету и нажмите «Проверить сейчас».`}</p>`;
+  }
+  return `<p class="muted small">${c.offline ? `Сервер может работать без интернета: файл лицензии действует до ${until}.` : `Без связи с порталом лицензия действует до ${until}. Каждая сверка продлевает этот срок.`}</p>`;
+}
+
 // Сверка с порталом: раз в час сервер забирает лицензию — так до него доходит отзыв и перенос ключей.
 function licenseCheckLine(c) {
   const t = (iso) => new Date(iso).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
@@ -2757,7 +2805,7 @@ function licenseCheckLine(c) {
     : c.ok
       ? `Сверено с порталом лицензий ${t(c.at)}. Отозванные и перенесённые ключи учитываются при сверке раз в час.`
       : `<span class="warn-text">Портал лицензий недоступен (${esc(c.error)}), попытка ${t(c.at)}${c.okAt ? `, последняя удачная ${t(c.okAt)}` : ''}.</span>
-        Лицензия и экраны работают по последнему файлу.`;
+        Пока действует последний файл лицензии.`;
   return `<div class="row" style="align-items:center;gap:10px;margin:4px 0 8px">
     <p class="muted small" style="flex:1;margin:0">${text}</p>
     <button type="button" class="secondary" id="license-refresh">Проверить сейчас</button></div>`;
@@ -2778,6 +2826,14 @@ function bindLicenseCard(view) {
       refresh.disabled = false;
     }
   };
+  const claim = $('#license-claim', view);
+  if (claim) claim.onclick = safe(async () => {
+    const ok = await askDialog({ title: 'Оставить лицензию на этом сервере?', text: 'Другой сервер с этим номером при ближайшей сверке перейдёт в бесплатный режим.', ok: 'Оставить здесь' });
+    if (!ok) return;
+    const r = await api('/license/claim', { method: 'POST' });
+    toast(`Лицензия закреплена за этим сервером: экранов ${r.maxDisplays}`);
+    route();
+  });
   const done = (r) => {
     toast(`Лицензия активирована: экранов ${r.maxDisplays}${r.cloud ? `, места ${r.maxStorageGb} ГБ` : ''}`);
     route();

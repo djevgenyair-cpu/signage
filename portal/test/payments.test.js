@@ -1,0 +1,168 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildPortal } from '../src/app.js';
+import { addMonths, sign } from '../src/payments.js';
+import { cloudPrice } from '../src/store.js';
+
+const PASSWORD = 'bank-password';
+const TERMINAL = '1700000000000DEMO';
+const SERVER = 'a1b2c3d4e5f60718';
+const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+
+async function start(t, settings = {}) {
+  const sent = [];
+  const states = {};
+  let n = 100;
+  let broken = false;
+  const fetchImpl = async (url, { body }) => {
+    const b = JSON.parse(body);
+    if (broken) throw new Error('нет связи');
+    assert.equal(b.Token, sign(b, PASSWORD), 'запрос к банку подписан');
+    sent.push({ method: url.split('/').at(-1), ...b });
+    if (url.endsWith('/Init')) return Response.json({ Success: true, PaymentId: String(++n), PaymentURL: `https://pay.example/${n}` });
+    return Response.json({ Success: true, ErrorCode: '0', ...(states[b.PaymentId] ?? { Status: 'FORM_SHOWED', Amount: 1 }) });
+  };
+  const { app, store, checkPayments } = await buildPortal({
+    dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'pay-')), adminLogin: 'owner', adminPassword: 'pw', publicUrl: 'https://portal.example.ru/',
+    payments: { settings: { terminalKey: TERMINAL, password: PASSWORD, receipt: true, taxation: 'usn_income', tax: 'none', ...settings }, fetchImpl },
+  });
+  t.after(() => app.close());
+  const post = async (url, payload) => {
+    const r = await app.inject({ method: 'POST', url, payload });
+    return { status: r.statusCode, text: r.body, data: r.headers['content-type']?.includes('json') ? r.json() : null };
+  };
+  await post('/api/license', { serverId: SERVER, cloud: true });
+  const pay = async (body) => {
+    const r = await post('/api/pay/start', { serverId: SERVER, displays: 5, months: 1, email: 'a@b.ru', ...body });
+    return { ...r, init: sent.at(-1) };
+  };
+  const notify = (init, extra = {}) => {
+    const b = { TerminalKey: TERMINAL, OrderId: init.OrderId, Success: true, Status: 'CONFIRMED', PaymentId: n, ErrorCode: '0', Amount: init.Amount, Pan: '430000******0777', ...extra };
+    return post('/api/pay/notify', { ...b, Token: sign(b, PASSWORD) });
+  };
+  const tariff = () => { const c = store.cloudOf(SERVER); return [c.displays, c.until]; };
+  const setTariff = (displays, until) => store.db.prepare('UPDATE servers SET tariff_displays = ?, tariff_gb = 10, tariff_until = ? WHERE server_id = ?').run(displays, until, SERVER);
+  return { app, store, post, pay, notify, tariff, setTariff, sent, states, checkPayments, break: (v) => (broken = v) };
+}
+
+test('подпись совпадает с настоящим уведомлением Т-Банка', () => {
+  // Пример из открытой библиотеки github.com/rentifly/tinkoff (notification_test.go).
+  assert.equal(sign({ TerminalKey: '1726675329428DEMO', OrderId: '9863471b-8d42-4617-9073-11339159aba9', Success: true, Status: 'AUTHORIZED', PaymentId: 5974256058, ErrorCode: '0',
+    Amount: 19900, CardId: 475738102, Pan: '430000******0777', ExpDate: '1230', RebillId: 1741204285536, Token: 'не участвует' }, 'xxxxxxxxxxxxxxxx'),
+  '16cfc8cd6e8f8fc1d404e3f9984c8058ecdf6eab622a9cc73c2e3824e47124ac');
+});
+
+test('цены и сроки', () => {
+  assert.equal(cloudPrice(1, 0), 980);
+  assert.equal(cloudPrice(5, 0, 12), 23_520);
+  assert.equal(cloudPrice(25, 0), 11_750);
+  assert.equal(cloudPrice(2, 15, 12), (980 + 1000) * 12 * 0.8);
+  assert.equal(addMonths('2027-01-15', 1), '2027-02-15');
+  assert.equal(addMonths('2027-01-31', 1), '2027-02-28');
+  assert.equal(addMonths('2027-02-28', 1), '2027-03-31', 'дни в конце месяца не теряются');
+  assert.equal(addMonths('2027-01-30', 1), '2027-02-28');
+  assert.equal(addMonths('2027-12-10', 1), '2028-01-10');
+  assert.equal(addMonths('2028-02-29', 12), '2029-02-28');
+});
+
+test('оплата: счёт с чеком, продление, повтор уведомления и возврат', async (t) => {
+  const p = await start(t);
+  const offer = (await p.post('/api/pay/offer', { serverId: SERVER, displays: 5 })).data;
+  assert.deepEqual([offer.enabled, offer.test, offer.fixed, offer.month, offer.year], [true, true, false, 2450, 23_520]);
+
+  const { data, init } = await p.pay({ months: 12, returnUrl: 'https://romashka.tveasy.ru' });
+  assert.match(data.url, /^https:\/\/pay\.example/);
+  assert.equal(init.Amount, 2_352_000, 'копейки');
+  assert.ok(init.OrderId.length <= 36 && init.Description.length <= 140);
+  assert.equal(init.NotificationURL, 'https://portal.example.ru/api/pay/notify');
+  assert.deepEqual([init.Receipt.Email, init.Receipt.Taxation, init.Receipt.Items[0].Tax, init.Receipt.Items[0].Amount], ['a@b.ru', 'usn_income', 'none', init.Amount]);
+  assert.deepEqual(p.tariff(), [0, null], 'до оплаты ничего не меняется');
+
+  await p.notify(init, { Status: 'AUTHORIZED' });
+  assert.deepEqual(p.tariff(), [0, null]);
+  const r = await p.notify(init);
+  assert.deepEqual([r.status, r.text], [200, 'OK']);
+  const until = addMonths(day(0), 12);
+  assert.deepEqual(p.tariff(), [5, until]);
+  await p.notify(init);
+  assert.deepEqual(p.tariff(), [5, until], 'повтор не продлевает второй раз');
+  const page = await p.app.inject(`/pay/${init.OrderId}`);
+  assert.match(page.body, /Оплата прошла/);
+  assert.match(page.body, /href="https:\/\/romashka\.tveasy\.ru"/);
+
+  await p.notify(init, { Status: 'REFUNDED' });
+  await p.notify(init);
+  assert.deepEqual(p.tariff(), [5, until], 'после возврата старое уведомление не продлевает');
+  assert.equal(p.store.db.prepare('SELECT status FROM payments').get().status, 'refunded');
+});
+
+test('поддельное уведомление и чужая сумма тариф не продлевают', async (t) => {
+  const p = await start(t);
+  const { init } = await p.pay();
+  assert.equal((await p.post('/api/pay/notify', { TerminalKey: TERMINAL, OrderId: init.OrderId, Status: 'CONFIRMED', Amount: init.Amount, Token: '0'.repeat(64) })).status, 403);
+  assert.equal((await p.post('/api/pay/notify', { TerminalKey: TERMINAL, OrderId: init.OrderId, Status: 'CONFIRMED' })).status, 403);
+  await p.notify(init, { Amount: 100 });
+  assert.deepEqual(p.tariff(), [0, null]);
+});
+
+test('продление идёт от конца оплаченного срока, после перерыва — от сегодня', async (t) => {
+  const p = await start(t);
+  p.setTariff(7, day(10));
+  assert.equal((await p.post('/api/pay/offer', { serverId: SERVER, displays: 2 })).data.displays, 7, 'пока тариф действует, число экранов прежнее');
+  await p.notify((await p.pay({ displays: 2 })).init);
+  assert.deepEqual(p.tariff(), [7, addMonths(day(10), 1)]);
+
+  p.setTariff(7, day(-2)); // отсрочка: тариф ещё действует
+  await p.notify((await p.pay()).init);
+  assert.deepEqual(p.tariff(), [7, addMonths(day(-2), 1)]);
+
+  p.setTariff(7, day(-20));
+  await p.notify((await p.pay({ displays: 3 })).init);
+  assert.deepEqual(p.tariff(), [3, addMonths(day(0), 1)]);
+});
+
+test('два счёта с разным числом экранов: лишнее не достаётся даром', async (t) => {
+  const p = await start(t);
+  const small = (await p.pay({ displays: 2, months: 12 })).init;
+  const big = (await p.pay({ displays: 100, months: 1 })).init;
+  await p.notify(small, { PaymentId: 101 });
+  await p.notify(big, { PaymentId: 102 });
+  const [displays, until] = p.tariff();
+  assert.equal(displays, 100);
+  assert.ok(until < day(45), `год за 2 экрана не стал годом за 100: ${until}`);
+});
+
+test('уведомление не дошло: портал спрашивает банк сам', async (t) => {
+  const p = await start(t);
+  const { init } = await p.pay();
+  await p.checkPayments();
+  assert.deepEqual(p.tariff(), [0, null]);
+  p.states[101] = { Status: 'CONFIRMED', Amount: init.Amount };
+  await p.checkPayments();
+  assert.deepEqual(p.tariff(), [5, addMonths(day(0), 1)]);
+  const asked = p.sent.length;
+  await p.checkPayments();
+  assert.equal(p.sent.length, asked, 'оплаченный платёж больше не проверяется');
+});
+
+test('ошибки: нет настроек, свой сервер, неверные данные, банк не отвечает', async (t) => {
+  const off = await start(t, { password: '' });
+  assert.deepEqual((await off.post('/api/pay/offer', { serverId: SERVER, displays: 5 })).data, { ok: true, enabled: false });
+  assert.equal((await off.post('/api/pay/start', { serverId: SERVER })).status, 409);
+  assert.equal((await off.post('/api/pay/notify', { TerminalKey: TERMINAL })).status, 403);
+
+  const p = await start(t);
+  assert.equal((await p.pay({ serverId: 'ffffffffffffffff' })).status, 404);
+  assert.equal((await p.pay({ months: 3 })).status, 400);
+  assert.equal((await p.pay({ displays: 1 })).status, 400);
+  assert.equal((await p.pay({ email: 'нет' })).status, 400);
+  const { init } = await p.pay({ returnUrl: 'https://evil.example/tveasy.ru' });
+  assert.doesNotMatch((await p.app.inject(`/pay/${init.OrderId}`)).body, /evil/);
+  p.break(true);
+  const r = await p.pay();
+  assert.equal(r.status, 424);
+  assert.match(r.data.error, /Банк не принял/);
+});

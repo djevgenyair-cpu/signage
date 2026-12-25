@@ -166,6 +166,11 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
   let account = null;
   let pending = null; // { email, password, until }
   let lastCheck = null; // последняя сверка лицензии с порталом
+  let payment = null; // клиент ушёл платить: { until: срок до оплаты, deadline, timer }
+  const donePaying = () => {
+    clearInterval(payment?.timer);
+    payment = null;
+  };
 
   return {
     get maxDisplays() {
@@ -289,6 +294,35 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
       lastCheck = { at, ok: true, error: null, okAt: at };
       if (current.maxDisplays !== before) log.info?.(`Лицензия обновлена с портала: экранов ${before} → ${current.maxDisplays}`);
       return true;
+    },
+
+    /** Цена продления облачной подписки: { enabled, displays, fixed, month, year, … }. */
+    async payOffer(displays) {
+      if (!cloud || !portalUrl()) return { enabled: false };
+      return post('/api/pay/offer', { serverId, displays });
+    },
+
+    /**
+     * Счёт на продление: { url } — страница оплаты банка. Дальше сервер раз в минуту, а при открытии админки сразу
+     * сверяется с порталом, пока не увидит новый срок, но не дольше двух часов.
+     */
+    async payStart({ displays, months, email, returnUrl }) {
+      if (!cloud || !portalUrl()) throw new Error('Продлить подписку можно только на облачном сервере');
+      const { url } = await post('/api/pay/start', { serverId, displays, months, email, returnUrl });
+      if (!/^https:\/\//.test(url ?? '')) throw new Error('Портал не вернул страницу оплаты');
+      donePaying();
+      payment = { until: current?.storageUntil ?? null, deadline: Date.now() + 2 * 3600_000, timer: setInterval(() => this.checkPayment(), 60_000) };
+      payment.timer.unref();
+      return { url };
+    },
+
+    /** Проверяет, дошла ли начатая оплата. Без неё ничего не делает. */
+    async checkPayment() {
+      if (!payment) return;
+      if (Date.now() > payment.deadline) return donePaying();
+      if (Date.now() - Date.parse(lastCheck?.at ?? 0) < 5000) return;
+      await this.refresh().catch(() => {});
+      if (payment && (current?.storageUntil ?? null) !== payment.until) donePaying();
     },
 
     /** Последняя сверка с порталом: { at, ok, error, okAt } или null, если её ещё не было. */

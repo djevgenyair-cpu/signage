@@ -642,6 +642,19 @@ tr td { transition: background .15s; }
 .rule-list button.icon { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; }
 .rule-list button.icon svg.ic { width: 16px; height: 16px; }
 .warn-text { color: #c7830c; font-weight: 600; }
+.pay-form { display: grid; gap: 14px; max-width: 460px; }
+.pay-form .fld { display: grid; gap: 6px; margin: 0; }
+.pay-form button { justify-self: start; }
+.pay-form p { margin: 0; }
+.pay-form .error:empty { display: none; }
+.pay-form input[readonly] { background: var(--surface-2); color: var(--muted); }
+.pay-terms { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.pay-terms legend { padding: 0; margin-bottom: 6px; }
+.pay-terms label { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; cursor: pointer; }
+.pay-terms label:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.pay-terms input { width: auto; margin: 0; }
+.pay-terms b { margin-left: auto; white-space: nowrap; }
+.pay-terms em { margin-left: 6px; color: var(--ok); font-style: normal; font-weight: 600; }
 
 dialog#rule-dlg { width: min(92vw, 480px); padding: 20px 22px; }
 .rule-form { display: grid; gap: 14px; }

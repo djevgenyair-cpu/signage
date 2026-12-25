@@ -181,7 +181,27 @@ export default async function adminRoutes(app, { ctx }) {
   app.get('/license', async () => licenseInfo());
 
   // Срок подписки облачного сервера, для всех администраторов. На своём сервере — null.
-  app.get('/subscription', async () => ({ subscription: subscription.state(), serverId: auth.serverId }));
+  app.get('/subscription', async () => {
+    await license.checkPayment();
+    return { subscription: subscription.state(), serverId: auth.serverId };
+  });
+
+  // Продление облачной подписки: { displays } → цены; { displays, months, email } → страница оплаты банка.
+  const viaPortalPay = async (fn) => {
+    try {
+      return await fn();
+    } catch (e) {
+      throw bad(e.message);
+    }
+  };
+  app.post('/license/pay/offer', async (req) => {
+    const o = await viaPortalPay(() => license.payOffer(req.body?.displays ?? Math.max(2, pairedCount())));
+    return { ...o, email: isEmail(auth.login) ? auth.login : '', usedDisplays: pairedCount() };
+  });
+  app.post('/license/pay', async (req) => {
+    const { displays, months, email } = req.body || {};
+    return viaPortalPay(() => license.payStart({ displays, months, email, returnUrl: pairing.publicUrl }));
+  });
 
   // Сверить лицензию с порталом сейчас (кнопка «Проверить сейчас»). Ошибка связи файл не меняет.
   app.post('/license/refresh', async () => {

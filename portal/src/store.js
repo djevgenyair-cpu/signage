@@ -9,11 +9,18 @@ export const FREE_USERS = 1;
 
 /**
  * Облачный тариф: плата за экран в месяц, ₽. Экраны после volumeFrom дешевле, дополнительное место — ключами.
+ * yearDiscount — скидка при оплате за год, %.
  * Меняется только здесь (и на сайте).
  */
-export const CLOUD = { price: 490, volumeFrom: 20, volumePrice: 390, minDisplays: 2, maxDisplays: 1000, gbPerDisplay: 2, minGb: 5, extraGb: 10, extraPrice: 500 };
+export const CLOUD = { price: 490, volumeFrom: 20, volumePrice: 390, minDisplays: 2, maxDisplays: 1000, gbPerDisplay: 2, minGb: 5, extraGb: 10, extraPrice: 500, yearDiscount: 20 };
 /** Место, которое входит в тариф, ГБ. */
 export const cloudGb = (displays) => Math.max(CLOUD.minGb, displays * CLOUD.gbPerDisplay);
+/** Цена подписки за months месяцев (1 или 12), ₽. storageGb — место, добавленное ключами. */
+export function cloudPrice(displays, storageGb, months = 1) {
+  const n = Math.max(CLOUD.minDisplays, displays);
+  const month = Math.min(n, CLOUD.volumeFrom) * CLOUD.price + Math.max(0, n - CLOUD.volumeFrom) * CLOUD.volumePrice + Math.ceil(storageGb / CLOUD.extraGb) * CLOUD.extraPrice;
+  return months === 12 ? Math.round((month * 12 * (100 - CLOUD.yearDiscount)) / 100) : month * months;
+}
 /** Место на облачном сервере без оплаченного тарифа, ГБ (как FREE_STORAGE_GB на сервере). */
 export const FREE_STORAGE_GB = 1;
 /** Размеры ключей на расширение места, ГБ. */

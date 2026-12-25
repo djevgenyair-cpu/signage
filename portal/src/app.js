@@ -9,6 +9,7 @@ import { createMailer } from './mail.js';
 import { rateLimiter, trustProxy } from './net.js';
 import { registerDemo } from './demo-routes.js';
 import { registerPairing } from './pairing.js';
+import { registerPayments } from './payments.js';
 import { CLOUD, FREE_STORAGE_GB, STORAGE_KEYS, TARIFF_GRACE_DAYS, cloudGb, keyContents, loadSigningKey, newCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -19,7 +20,7 @@ const eq = (a, b) => {
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 };
 
-export async function buildPortal({ dataDir, adminLogin, adminPassword, logger = false, sendCode = null, sendMail = null, publicUrl = '', clock = () => Date.now() }) {
+export async function buildPortal({ dataDir, adminLogin, adminPassword, logger = false, sendCode = null, sendMail = null, publicUrl = '', clock = () => Date.now(), payments }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const app = Fastify({ logger, trustProxy });
   const signingKey = loadSigningKey(dataDir, logger ? app.log : {});
@@ -171,6 +172,9 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
 
   // Демо облачных серверов: регистрация с сайта, сроки, помощник, который создаёт серверы.
   registerDemo(app, store, { page, esc, secret, clock, publicUrl, notify: sendMail || mailer.send, mailReady: !!sendMail || mailer.enabled });
+
+  // Оплата облачной подписки через Т-Банк. payments — настройки для тестов, иначе из переменных TBANK_….
+  const { checkAll: checkPayments } = registerPayments(app, store, { page, esc, clock, publicUrl, ...payments });
 
   const bad = (m) => new PortalError(400, m);
   /** E-mail клиента из формы: пусто → null, неверный или занятый → ошибка. */
@@ -393,8 +397,9 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     cloud: CLOUD,
     freeStorageGb: FREE_STORAGE_GB,
     graceDays: TARIFF_GRACE_DAYS,
+    payments: store.payments,
   }));
   app.get('/api/admin/log', async () => db.prepare('SELECT * FROM log ORDER BY id DESC LIMIT 300').all());
 
-  return { app, store, signingKey };
+  return { app, store, signingKey, checkPayments };
 }

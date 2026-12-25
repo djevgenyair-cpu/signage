@@ -12,6 +12,7 @@ import { removeExpired } from './expiry.js';
 import { startDiscovery } from './discovery.js';
 import { createPairing } from './pairing.js';
 import { createStorage } from './storage.js';
+import { createSubscription } from './subscription.js';
 import adminRoutes from './routes/admin.js';
 import playerRoutes from './routes/player.js';
 
@@ -33,6 +34,7 @@ const ctx = {
   auth,
   license,
   excess: createExcess({ db, license }),
+  subscription: createSubscription({ license }),
   storage: createStorage({ db, license, mediaDir: MEDIA_DIR }),
   pairing: createPairing({ db, serverId: auth.serverId }),
   mediaDir: MEDIA_DIR,

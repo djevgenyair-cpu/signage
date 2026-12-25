@@ -263,8 +263,8 @@ class PlayerController extends ChangeNotifier {
           await cache.sync(next, api);
           await cache.saveManifest(json);
           manifest = next;
-        } else if (manifest?.muted != next.muted) {
-          // Изменился только звук: файлы те же, показ не перезапускается.
+        } else if (manifest?.muted != next.muted || manifest?.notice != next.notice) {
+          // Изменился только звук или предупреждение: файлы те же, показ не перезапускается.
           await cache.saveManifest(json);
           manifest = next;
         }

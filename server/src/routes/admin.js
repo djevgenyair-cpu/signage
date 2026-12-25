@@ -32,7 +32,7 @@ const norm = (s) => String(s ?? '').trim().toLocaleLowerCase('ru');
 const nameTaken = (rows, name, exceptId = null) => rows.some((r) => r.id !== exceptId && norm(r.name) === norm(name));
 
 export default async function adminRoutes(app, { ctx }) {
-  const { db, auth, license, excess, pairing, storage, mediaDir } = ctx;
+  const { db, auth, license, excess, subscription, pairing, storage, mediaDir } = ctx;
   const pairedCount = () => db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n;
   const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s ?? '').trim());
 
@@ -179,6 +179,9 @@ export default async function adminRoutes(app, { ctx }) {
     };
   };
   app.get('/license', async () => licenseInfo());
+
+  // Срок подписки облачного сервера, для всех администраторов. На своём сервере — null.
+  app.get('/subscription', async () => ({ subscription: subscription.state(), serverId: auth.serverId }));
 
   // Сверить лицензию с порталом сейчас (кнопка «Проверить сейчас»). Ошибка связи файл не меняет.
   app.post('/license/refresh', async () => {

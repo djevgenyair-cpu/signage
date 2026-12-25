@@ -13,7 +13,7 @@ function newPairCode(db) {
 }
 
 export default async function playerRoutes(app, { ctx }) {
-  const { db, auth, license, excess, pairing, mediaDir } = ctx;
+  const { db, auth, license, excess, subscription, pairing, mediaDir } = ctx;
 
   // По этому ответу сервер узнаёт сам себя, когда проверяет внешний адрес из настроек.
   app.get('/hello', async () => ({ signage: 1, serverId: auth.serverId }));
@@ -60,7 +60,8 @@ export default async function playerRoutes(app, { ctx }) {
       "UPDATE displays SET last_seen = datetime('now'), ip = ?, platform = coalesce(?, platform), app_version = coalesce(?, app_version) WHERE id = ?",
     ).run(req.ip, req.headers['x-player-platform'] ?? null, req.headers['x-player-version'] ?? null, d.id);
     if (!d.paired) return { status: 'pending', pairCode: d.pair_code, serverId: auth.serverId };
-    return { status: 'ok', serverId: auth.serverId, ...excess.manifest(d, () => buildManifest(db, d)) };
+    // Строка о неоплаченной подписке не входит в version: она появляется и исчезает, не перезапуская показ.
+    return { status: 'ok', serverId: auth.serverId, ...excess.manifest(d, () => buildManifest(db, d)), notice: subscription.screenNotice() };
   });
 
   app.get('/media/:id', async (req, reply) => {

@@ -347,3 +347,52 @@ test('код из письма нельзя подобрать', async (t) => {
   assert.equal((await p.post(location, { code })).status, 400);
   assert.equal((await p.sync()).data.servers.length, 0);
 });
+
+test('списки портала: облачный тариф у клиента, срок оплаты и удаление сервера', async (t) => {
+  const p = await start(t);
+  const id = '7777777777777777';
+  const day = (n) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10);
+  const { id: demoId } = await p.ready('Ромашка', 'r@example.ru', id);
+  const row = async () => (await p.admin('GET', '/customers')).data[0];
+  const tariff = (displays, until) => p.admin('PUT', `/servers/${id}/tariff`, { displays, until });
+  const remove = () => p.admin('DELETE', `/servers/${id}`);
+  assert.deepEqual([(await row()).displays, (await row()).tariffs], [3, []], 'экраны демо');
+
+  await tariff(20, day(30));
+  await p.admin('POST', '/codes', { customerName: 'Ромашка', displays: 5 });
+  const c = await row();
+  assert.deepEqual([c.displays, c.users, c.newDisplays, c.codes], [20, 1, 5, 1]);
+  assert.deepEqual(c.tariffs, [{ displays: 20, gb: 40, until: day(30), paid: true, overdue: false, worksUntil: day(33) }]);
+  assert.equal((await p.demo('romashka')).tariff.until, day(30));
+  assert.equal((await p.admin('GET', '/servers')).data[0].tariff.until, day(30));
+  assert.deepEqual((await p.admin('GET', '/summary')).data.cloud, { servers: 1, displays: 20 });
+
+  await tariff(20, day(0));
+  assert.equal((await p.demo('romashka')).tariff.overdue, false, 'последний день оплачен');
+  await tariff(20, day(-1));
+  assert.deepEqual([(await p.demo('romashka')).tariff.overdue, (await p.demo('romashka')).tariff.paid], [true, true]);
+  await tariff(20, day(-4));
+  assert.equal((await p.demo('romashka')).tariff.paid, false);
+
+  assert.match((await remove()).data.error, /romashka ещё существует/);
+  await p.admin('DELETE', `/demos/${demoId}`, { confirm: 'romashka' });
+  await p.sync([{ id: demoId, state: 'gone' }]);
+  assert.equal((await p.admin('GET', '/demos')).data.demos.length, 0);
+  p.store.db.prepare("INSERT INTO payments (id, server_id, displays, months, amount, email, status, number, created_at) VALUES ('inv', ?, 5, 1, 1, 'r@example.ru', 'new', 9, ?)").run(id, day(0));
+  assert.match((await remove()).data.error, /счёт № 9/);
+  p.store.db.prepare('DELETE FROM payments').run();
+  assert.equal((await remove()).status, 200);
+  assert.equal((await remove()).status, 404);
+  assert.equal((await row()).displays, 0);
+
+  // Работающий сервер появляется снова, но без купленного; с тарифом и ключами его не удалить.
+  assert.equal((await p.storage(id)).maxDisplays, 1);
+  assert.equal((await p.admin('GET', '/servers')).data[0].customerId, null);
+  const other = '8888888888888888';
+  await p.license(other);
+  await p.admin('PUT', `/servers/${other}/tariff`, { displays: 2, until: day(30) });
+  assert.match((await p.admin('DELETE', `/servers/${other}`)).data.error, /действует облачный тариф/);
+  await p.admin('PUT', `/servers/${other}/tariff`, { displays: 0 });
+  p.store.db.prepare("UPDATE codes SET status = 'active', server_id = ?").run(other);
+  assert.match((await p.admin('DELETE', `/servers/${other}`)).data.error, /активированных ключей: 1/);
+});

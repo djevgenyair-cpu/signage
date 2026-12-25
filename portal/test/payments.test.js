@@ -84,6 +84,7 @@ test('оплата: счёт с чеком, продление, повтор у�
 
   await p.notify(init, { Status: 'AUTHORIZED' });
   assert.deepEqual(p.tariff(), [0, null]);
+  p.store.db.prepare('DELETE FROM servers WHERE server_id = ?').run(SERVER); // продавец убрал сервер из списка, пока шёл платёж
   const r = await p.notify(init);
   assert.deepEqual([r.status, r.text], [200, 'OK']);
   const until = addMonths(day(0), 12);

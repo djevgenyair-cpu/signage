@@ -185,6 +185,15 @@ export function openStore(file, signingKey, clock = () => Date.now()) {
     return { cloud: !!s?.cloud, paid: !!(s?.cloud && s.paid), gb: s?.gb ?? 0, displays: s?.displays ?? 0, until: s?.until ?? null };
   }
 
+  /** Облачный тариф для таблиц портала или null. overdue — день оплаты прошёл, paid — тариф ещё действует, до worksUntil включительно. */
+  function tariffOf(serverId) {
+    const c = cloudOf(serverId);
+    if (!c.cloud || !c.gb) return null;
+    const { overdue, worksUntil } = db.prepare(`SELECT date(tariff_until) < date('now') AS overdue, date(tariff_until, '+${TARIFF_GRACE_DAYS} days') AS worksUntil
+                                                FROM servers WHERE server_id = ?`).get(serverId);
+    return { displays: c.displays, gb: c.gb, until: c.until, paid: c.paid, overdue: !!overdue, worksUntil };
+  }
+
   /** Почему ключ на место нельзя активировать на этом сервере; null — можно. */
   function storageRefusal(serverId) {
     const c = cloudOf(serverId);
@@ -324,7 +333,7 @@ export function openStore(file, signingKey, clock = () => Date.now()) {
     db,
     log,
     licenseFor,
-    cloudOf,
+    cloudOf, tariffOf,
     checks,
     isOffline,
     PortalError,

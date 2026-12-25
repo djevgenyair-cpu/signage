@@ -6,6 +6,11 @@ const date = (s) => (s ? new Date(`${s.replace(' ', 'T')}${s.includes('T') ? '' 
 const gb = (n) => (n ? `${n} ГБ` : '—');
 /** Что даёт ключ: «5 экр. · 2 акк. · 10 ГБ». */
 const contents = (r) => [r.displays && `${r.displays} экр.`, r.users && `${r.users} акк.`, r.storageGb && `${r.storageGb} ГБ`].filter(Boolean).join(' · ');
+const ruDay = (s) => s.split('-').reverse().join('.');
+/** До какого дня оплачен облачный тариф. */
+const tariffUntil = (t) => (!t ? 'без тарифа' : !t.overdue ? `оплачен до ${ruDay(t.until)}`
+  : `<span class="error">оплата закончилась ${ruDay(t.until)}</span>${t.paid ? `, тариф действует до ${ruDay(t.worksUntil)}` : ''}`);
+const tariffText = (t) => `${t.displays ? `${t.displays} экр.` : `${t.gb} ГБ`}<div class="muted small">${tariffUntil(t)}</div>`;
 /** Клиент в таблицах: ссылка на карточку и номер аккаунта. */
 const custLink = (r) => `<a href="#customers/${r.customerId}">${esc(r.customer)}</a><div class="muted small nowrap">№ ${r.customerNumber}</div>`;
 /** Поиск на странице: каждое слово запроса есть в строке; «№ 100001» — то же, что «100001». */
@@ -82,7 +87,8 @@ async function viewKeys(view, customerId) {
       <div><span class="muted small">Продано аккаунтов</span><b>${sum.sold.users}</b><span class="muted small">за месяц: ${sum.month.users}</span></div>
       <div><span class="muted small">Продано места</span><b>${sum.sold.storageGb} ГБ</b><span class="muted small">за месяц: ${sum.month.storageGb} ГБ</span></div>
       <div><span class="muted small">Ключей не активировано</span><b>${sum.notActivated}</b><span class="muted small">всего ключей: ${sum.sold.codes}</span></div>
-      <div><span class="muted small">Серверов с лицензией</span><b>${sum.servers}</b><span class="muted small">клиентов: ${sum.customers}</span></div>`;
+      <div><span class="muted small">Серверов с ключами</span><b>${sum.servers}</b><span class="muted small">клиентов: ${sum.customers}</span></div>
+      <div><span class="muted small">Облачных тарифов</span><b>${sum.cloud.servers}</b><span class="muted small">экранов в них: ${sum.cloud.displays}</span></div>`;
   });
   view.innerHTML = `
     <div class="stats" id="stats"></div>
@@ -226,12 +232,13 @@ async function viewCustomers(view, id) {
       <div class="toolbar"><input id="cust-q" placeholder="Поиск: номер, название, e-mail, заметка" style="flex:1;min-width:260px"></div>
       <div id="cust-list"></div>
     </section>`;
+  const waiting = (n) => (n ? `<div class="muted small nowrap">+${n} в новых ключах</div>` : '');
   const draw = () => {
     const found = rows.filter((c) => matches($('#cust-q', view).value, c.number, c.name, c.email ?? '', c.note ?? ''));
-    $('#cust-list', view).innerHTML = found.length ? `<div class="table-wrap"><table><thead><tr><th>Номер</th><th>Клиент</th><th>E-mail</th><th>Экраны</th><th>Аккаунты</th><th>Ключей</th><th>Заметка</th><th></th></tr></thead><tbody>
+    $('#cust-list', view).innerHTML = found.length ? `<div class="table-wrap"><table><thead><tr><th>Номер</th><th>Клиент</th><th>E-mail</th><th>Экраны</th><th>Аккаунты</th><th>Облачный тариф</th><th>Ключей</th><th>Заметка</th><th></th></tr></thead><tbody>
         ${found.map((c) => `<tr><td class="nowrap"><b>${c.number}</b></td><td class="wrap"><a href="#customers/${c.id}">${esc(c.name)}</a></td>
           <td>${esc(c.email ?? '')}${c.email ? `<div class="muted small">${c.emailVerified ? 'почта подтверждена' : 'ещё не входил'}</div>` : ''}</td>
-          <td>${c.displays}</td><td>${c.users}</td><td>${c.codes}</td><td class="small wrap">${esc(c.note ?? '')}</td>
+          <td>${c.displays}${waiting(c.newDisplays)}</td><td>${c.users}${waiting(c.newUsers)}</td><td>${c.tariffs.map(tariffText).join('') || '—'}</td><td>${c.codes}</td><td class="small wrap">${esc(c.note ?? '')}</td>
           <td class="actions"><a class="nowrap" href="#keys/${c.id}">Выдать ключ</a></td></tr>`).join('')}
       </tbody></table></div>` : `<p class="muted">${rows.length ? 'Никого не нашлось.' : 'Клиентов пока нет. Клиент создаётся и при выпуске ключа.'}</p>`;
   };
@@ -375,13 +382,14 @@ async function viewServers(view) {
   };
   const row = (s) => `<tr><td><code>${esc(s.serverId)}</code><div class="muted small">${s.cloud ? 'облачный' : 'свой сервер клиента'}</div></td>
     <td class="wrap">${s.customerId ? custLink(s) : '—'}</td>
-    <td class="nowrap">${s.maxDisplays} экр. · ${s.maxUsers} акк.</td>
+    <td><span class="nowrap">${s.maxDisplays} экр. · ${s.maxUsers} акк.</span>${s.cloud ? `<div class="muted small">${tariffUntil(s.tariff)}</div>` : ''}</td>
     <td class="small">${date(s.lastSeen)}<div class="muted">${esc(s.ip ?? '')}</div></td>
     <td class="wrap">${copyText(s)}</td>
     <td class="actions">
       ${s.copy || s.claimed ? `<button class="secondary small" data-not-copy="${esc(s.serverId)}">Это не копия</button>` : ''}
       ${s.cloud ? '' : `<button class="secondary small" data-offline="${esc(s.serverId)}" data-on="${s.offline ? '' : '1'}">${s.offline ? 'Выключить работу без интернета' : 'Разрешить без интернета'}</button>`}
       ${s.offline ? `<button class="secondary small" data-file="${esc(s.serverId)}">Файл на год</button>` : ''}
+      <button class="danger small" data-del-server="${esc(s.serverId)}">Удалить</button>
     </td></tr>`;
   view.innerHTML = `<section class="card">
       <h2>Серверы</h2>
@@ -398,6 +406,12 @@ async function viewServers(view) {
       if (!confirm('Снять подозрение? Купленные экраны снова заработают на всех серверах с этим номером. Если копия всё ещё работает, портал заметит её снова.')) return;
       await api(`/servers/${b.dataset.notCopy}/not-copy`, { method: 'POST' });
       toast('Подозрение снято');
+      route();
+    })));
+    view.querySelectorAll('[data-del-server]').forEach((b) => (b.onclick = safe(async () => {
+      if (!confirm(`Удалить сервер ${b.dataset.delServer} из списка портала? Сам сервер и его файлы останутся. Если он ещё работает, то при следующей сверке появится в списке снова: без клиента и с бесплатной лицензией.`)) return;
+      await api(`/servers/${b.dataset.delServer}`, { method: 'DELETE' });
+      toast('Сервер удалён из списка');
       route();
     })));
     view.querySelectorAll('[data-offline]').forEach((b) => (b.onclick = safe(async () => {
@@ -424,7 +438,7 @@ async function viewDemo(view) {
   const what = (d) => {
     if (d.purgeAt) return helper.online ? 'данные и копии стираются…' : 'сотрётся, когда помощник выйдет на связь';
     if (d.phase === 'deleting') return d.state === 'trash' ? `данные сотрутся через ${rules.trashDays} дн. после ${day(d.deletedAt)}` : 'удаляется…';
-    if (d.phase === 'paid') return 'сроки демо не действуют';
+    if (d.paidAt) return tariffUntil(d.tariff);
     if (!d.expiresAt) return 'срок пойдёт, когда сервер заработает';
     const lines = d.phase === 'demo' || (d.phase === 'stopped' && new Date(d.expiresAt) > new Date()) ? [`демо до ${day(d.expiresAt)}`] : d.phase === 'over' ? [] : [`показ до ${day(d.stopsAt)}`];
     if (d.phase === 'over' || d.phase === 'grace') {
@@ -461,7 +475,7 @@ async function viewDemo(view) {
       ${s.demos.length ? `<div class="table-wrap"><table><thead><tr><th>Сервер</th><th>Клиент</th><th>Состояние</th><th>Сроки</th><th></th></tr></thead><tbody>
         ${s.demos.map((d) => `<tr data-id="${d.id}" data-name="${esc(d.name)}"><td class="wrap"><b>${esc(d.name)}</b>${d.url ? `<div class="small"><a href="${esc(d.url)}" target="_blank" rel="noreferrer">${esc(d.url)}</a></div>` : ''}</td>
           <td class="wrap">${d.customerId ? custLink(d) : '—'}<div class="muted small">${esc(d.login)}${d.source === 'site' ? ' · с сайта' : ''}</div>${mailLine(d)}</td>
-          <td class="wrap"><span class="status ${d.phase === 'new' ? 'new-server' : d.phase}">${PHASES[d.phase]}</span>${d.state === 'error' ? `<div class="error small">${esc(d.error)}</div>` : ''}</td>
+          <td class="wrap">${d.phase === 'paid' && !d.tariff?.paid ? '<span class="status over">Не оплачен</span>' : `<span class="status ${d.phase === 'new' ? 'new-server' : d.phase}">${PHASES[d.phase]}</span>`}${d.state === 'error' ? `<div class="error small">${esc(d.error)}</div>` : ''}</td>
           <td class="small">${what(d)}</td>
           <td class="actions">${d.purgeAt ? '' : d.phase === 'deleting' ? '<button class="secondary small" data-do="restore">Вернуть</button><button class="danger small" data-do="purge">Стереть сейчас</button>' : `
             ${d.expiresAt && d.phase !== 'paid' && !d.paidAt ? '<button class="secondary small" data-do="extend">Продлить</button>' : ''}
@@ -541,7 +555,7 @@ async function viewDemo(view) {
 }
 
 // ---------- Журнал и настройки ----------
-const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-purge': 'Стереть сейчас', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'mail-fail': 'Письмо не ушло', 'mail-test': 'Пробное письмо', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', payment: 'Оплата подписки', 'payment-refund': 'Возврат', invoice: 'Выписан счёт', 'invoice-cancel': 'Счёт отменён', seller: 'Реквизиты для счетов', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', copy: 'Найдена копия сервера', 'copy-limit': 'Лицензия приостановлена', 'copy-claim': 'Лицензия закреплена', 'copy-reset': 'Отмечено: не копия', offline: 'Работа без интернета', pair: 'Подключение экрана' };
+const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-purge': 'Стереть сейчас', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'mail-fail': 'Письмо не ушло', 'mail-test': 'Пробное письмо', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', payment: 'Оплата подписки', 'payment-refund': 'Возврат', invoice: 'Выписан счёт', 'invoice-cancel': 'Счёт отменён', seller: 'Реквизиты для счетов', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', copy: 'Найдена копия сервера', 'copy-limit': 'Лицензия приостановлена', 'copy-claim': 'Лицензия закреплена', 'copy-reset': 'Отмечено: не копия', 'server-delete': 'Удалён сервер из списка', offline: 'Работа без интернета', pair: 'Подключение экрана' };
 async function viewLog(view) {
   const rows = await api('/log');
   view.innerHTML = `<section class="card"><div class="table-wrap"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>

@@ -150,6 +150,8 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
       const p = byId(id);
       if (p.status !== 'paid' && p.status !== 'refunded') {
         const until = untilFor(p);
+        // Продавец мог удалить сервер из списка, пока шёл платёж: оплаченный тариф не должен пропасть.
+        db.prepare("INSERT INTO servers (server_id, last_seen, cloud) VALUES (?, datetime('now'), 1) ON CONFLICT(server_id) DO NOTHING").run(p.server_id);
         db.prepare('UPDATE servers SET tariff_displays = ?, tariff_gb = ?, tariff_until = ? WHERE server_id = ?').run(p.displays, cloudGb(p.displays), until, p.server_id);
         db.prepare("UPDATE payments SET status = 'paid', until = ?, paid_at = ? WHERE id = ?").run(until, new Date(clock()).toISOString(), id);
         store.demos?.markPaid(p.server_id);

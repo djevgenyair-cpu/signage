@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { LEGAL_TITLES, legalText, legalVersion } from './legal.js';
+import { exampleEmailError, isExampleEmail } from './email.js';
 import { rateLimiter } from './net.js';
 import { DEMO_DAYS, DEMO_DISPLAYS, DEMO_GB, KEEP_DAYS, SHOW_DAYS, TRASH_DAYS, openDemos } from './demos.js';
 import { normalizeServerUrl } from './pairing.js';
@@ -113,6 +114,7 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
     const company = clean(b.company, 80);
     if (company.length < 2) return form(reply, b, 'Укажите название компании');
     if (!email) return form(reply, b, 'Проверьте адрес почты');
+    if (isExampleEmail(email)) return form(reply, b, exampleEmailError(email));
     if (String(b.password ?? '').length < PASSWORD_MIN || String(b.password).length > 128) return form(reply, b, `Пароль должен быть от ${PASSWORD_MIN} до 128 символов`);
     if (b.consent !== '1' || b.terms !== '1') return form(reply, b, 'Нужно согласие и принятие условий');
     if (!formLimit(req.ip)) return form(reply, b, 'Слишком много попыток. Повторите через час');
@@ -292,6 +294,7 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
     const email = normalizeEmail(req.body?.email);
     if (company.length < 2) throw bad('Укажите название клиента');
     if (!email) throw bad('Укажите e-mail клиента');
+    if (isExampleEmail(email)) throw bad(exampleEmailError(email));
     if (!get('helper_hash')) throw new PortalError(409, 'Сначала подключите помощника');
     const c = db.prepare('SELECT * FROM customers WHERE email = ?').get(email);
     // У подтверждённого аккаунта пароль уже есть: админка сервера и аккаунт должны открываться одним паролем.

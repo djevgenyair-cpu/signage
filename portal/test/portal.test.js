@@ -416,3 +416,28 @@ test('облако: тариф, ключи на место, отказ на св
   assert.deepEqual([row.cloud, row.tariffDisplays, row.tariffGb, row.tariffPaid, row.storageGb, row.maxStorageGb], [true, 8, 16, true, 10, 26]);
   assert.equal(card.find((s) => s.serverId === own).cloud, false);
 });
+
+test('адрес из примера: клиент не создаётся, код не отправляется', async (t) => {
+  const { app, store, call, token, mail } = await startPortal();
+  t.after(() => app.close());
+  const customers = () => store.db.prepare('SELECT count(*) AS n FROM customers').get().n;
+  const attach = (email) => call('/api/account/attach', { method: 'POST', body: { email, password: 'смените-этот-пароль', serverId: 'a1b2c3d4e5f60718' } });
+  let r = await attach('client@example.com');
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /адрес из примера/);
+  assert.ok(!r.data.needCode);
+  r = await call('/api/admin/customers', { method: 'POST', token, body: { name: 'Проба', email: 'you@example.com' } });
+  assert.equal(r.status, 400);
+  assert.deepEqual([customers(), mail.length], [0, 0]);
+
+  // Клиент, который успел появиться раньше: код ему больше не уходит, удаление окончательное.
+  const id = Number(store.db.prepare("INSERT INTO customers (name, email) VALUES ('client@example.com', 'client@example.com')").run().lastInsertRowid);
+  assert.equal((await attach('client@example.com')).status, 400);
+  assert.equal((await call(`/api/admin/customers/${id}`, { method: 'DELETE', token })).status, 200);
+  assert.equal((await attach('client@example.com')).status, 400);
+  assert.deepEqual([customers(), mail.length], [0, 0]);
+
+  // Без купленного лицензия сервера по-прежнему сверяется.
+  assert.equal((await call('/api/license', { method: 'POST', body: { serverId: 'a1b2c3d4e5f60718' } })).status, 200);
+  assert.equal((await attach('ivan@example.ru')).status, 403, 'обычная почта получает код');
+});

@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { exampleEmailError, isExampleEmail } from './email.js';
 
 /** Без этого зависший почтовый сервер держал бы все остальные письма до 10 минут. */
 const TIMEOUTS = { connectionTimeout: 20_000, greetingTimeout: 20_000, socketTimeout: 30_000 };
@@ -55,6 +56,8 @@ export function createMailer({ smtpUrl = process.env.SMTP_URL, from = process.en
 
   /** true — письмо передано почтовому серверу, false — почта не настроена. Ошибка отправки — исключение с понятной причиной в mailProblem. */
   async function send(to, subject, text) {
+    // До отправки: это ошибка в адресе, а не сбой почты, поэтому в status() она не попадает.
+    if (isExampleEmail(to)) throw Object.assign(new Error(exampleEmailError(to)), { mailProblem: exampleEmailError(to) });
     try {
       if (deliver) {
         if (!(await deliver(to, subject, text))) return false;

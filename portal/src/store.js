@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createChecks } from './checks.js';
+import { isExampleEmail } from './email.js';
 
 /** Сколько экранов и аккаунтов сервер даёт бесплатно; портал прибавляет к ним купленные. */
 export const FREE_DISPLAYS = 1;
@@ -431,6 +432,8 @@ export function openStore(file, signingKey, clock = () => Date.now()) {
       if (String(password ?? '').length < 4) throw new PortalError(400, 'Пароль должен быть не короче 4 символов');
       let c = db.prepare('SELECT * FROM customers WHERE email = ?').get(email);
       let created = false;
+      // Сервер работает и без аккаунта, а этот текст его владелец видит в «Настройки → Лицензия».
+      if (!c?.email_verified && isExampleEmail(email)) throw new PortalError(400, 'Это адрес из примера, аккаунт лицензий на него не создаётся. Сделайте логином админки свою настоящую почту и смените пароль из примера');
       if (c?.email_verified && c.pass_hash) {
         if (!verifyPassword(password, c.pass_hash)) throw new PortalError(401, 'Пароль не совпадает с паролем аккаунта лицензий для этого e-mail');
       } else if (!c && (c = emailChange(email, password, serverId, emailCode))?.needCode) {

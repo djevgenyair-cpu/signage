@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import formbody from '@fastify/formbody';
 import fastifyStatic from '@fastify/static';
+import { exampleEmailError, isExampleEmail } from './email.js';
 import { createMailer } from './mail.js';
 import { rateLimiter, trustProxy } from './net.js';
 import { registerDemo } from './demo-routes.js';
@@ -187,11 +188,12 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   const { checkAll: checkPayments } = registerPayments(app, store, { page, esc, clock, publicUrl, ...payments });
 
   const bad = (m) => new PortalError(400, m);
-  /** E-mail клиента из формы: пусто → null, неверный или занятый → ошибка. */
+  /** E-mail клиента из формы: пусто → null, неверный, занятый или из примера → ошибка. */
   const emailOf = (input, exceptId = 0) => {
     if (!String(input ?? '').trim()) return null;
     const email = normalizeEmail(input);
     if (!email) throw bad('Неверный e-mail');
+    if (isExampleEmail(email)) throw bad(exampleEmailError(email));
     if (db.prepare('SELECT 1 FROM customers WHERE email = ? AND id != ?').get(email, exceptId)) throw new PortalError(409, `E-mail ${email} уже у другого клиента`);
     return email;
   };

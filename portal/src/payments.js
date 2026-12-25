@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { invoicePdf, validAccount, validInn } from './invoice.js';
 import { rateLimiter } from './net.js';
+import { exampleEmailError, isExampleEmail } from './email.js';
 import { CLOUD, cloudGb, cloudPrice, normalizeEmail, normalizeServerId } from './store.js';
 
 /**
@@ -215,6 +216,7 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     const months = termOf(b.months);
     const email = normalizeEmail(b.email);
     if (!email) throw new PortalError(400, 'Укажите почту для чека');
+    if (isExampleEmail(email)) throw new PortalError(400, exampleEmailError(email));
     const { displays } = displaysFor(serverId, b.displays);
     const amount = price(serverId, displays, months) * 100;
     const id = crypto.randomBytes(16).toString('hex');
@@ -255,6 +257,7 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     if (!validInn(inn)) throw new PortalError(400, 'Проверьте ИНН: 10 цифр у организации, 12 у ИП');
     if (kpp && (inn.length === 12 || !/^\d{4}[\dA-Z]{2}\d{3}$/.test(kpp))) throw new PortalError(400, 'Проверьте КПП: 9 знаков, у ИП его нет');
     if (!email) throw new PortalError(400, 'Укажите почту');
+    if (isExampleEmail(email)) throw new PortalError(400, exampleEmailError(email));
     const { displays } = displaysFor(serverId, b.displays);
     const amount = price(serverId, displays, months) * 100;
     const open = db.prepare("SELECT * FROM payments WHERE server_id = ? AND number IS NOT NULL AND status = 'new'").all(serverId);

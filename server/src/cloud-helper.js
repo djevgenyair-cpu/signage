@@ -296,11 +296,14 @@ export function createHelper({ docker, settings: s, log = console, probe = probe
       return !!s.domain && Object.values(state.servers).some((r) => !r.trashedAt && `${r.name}.${s.domain}` === String(host ?? '').toLowerCase());
     },
     /** Общая сеть серверов, помощника и Caddy (если он есть). */
-    async connectNetwork(names) {
+    async connectNetwork(names, self = null) {
       if (!(await docker('GET', `/networks/${NETWORK}`, undefined, { ok404: true }))) await docker('POST', '/networks/create', { Name: NETWORK, Driver: 'bridge', Labels: { [LABEL]: 'network' } });
       for (const n of names) {
         const c = await inspect(n);
-        if (c?.State.Running && !c.NetworkSettings.Networks[NETWORK]) await docker('POST', `/networks/${NETWORK}/connect`, { Container: c.Id });
+        if (c?.State.Running && !c.NetworkSettings.Networks[NETWORK]) {
+          // Caddy ищет помощника по имени tveasy-helper, а контейнер мог остаться с прежним именем tvizion-helper.
+          await docker('POST', `/networks/${NETWORK}/connect`, { Container: c.Id, ...(n === self && { EndpointConfig: { Aliases: ['tveasy-helper'] } }) });
+        }
       }
     },
   };
@@ -367,7 +370,7 @@ async function main() {
   for (;;) {
     let pause = every;
     try {
-      await helper.connectNetwork([self.Id, 'tveasy-https']);
+      await helper.connectNetwork([self.Id, 'tveasy-https'], self.Id);
       const send = async () => {
         const r = await fetch(`${portalUrl}/api/helper/sync`, {
           method: 'POST',

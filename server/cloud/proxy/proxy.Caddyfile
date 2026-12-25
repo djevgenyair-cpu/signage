@@ -1,0 +1,50 @@
+# Прокси на NAS: сайт, портал и серверы демо. Инструкция: docs/cloud-proxy-synology.md.
+{
+	admin off
+	http_port 18080
+	https_port 18443
+	servers {
+		protocols h1 h2
+	}
+	on_demand_tls {
+		ask http://127.0.0.1:18082/ask
+	}
+}
+
+# Сертификат выпускается при первом открытии адреса, поэтому запустить прокси можно до переключения роутера.
+(https) {
+	tls {
+		on_demand
+	}
+}
+
+{$DOMAIN} {
+	import https
+	reverse_proxy 127.0.0.1:8091
+}
+
+www.{$DOMAIN} {
+	import https
+	redir https://{$DOMAIN}{uri} permanent
+}
+
+portal.{$DOMAIN} {
+	import https
+	reverse_proxy 127.0.0.1:8090
+}
+
+# Все остальные адреса — серверы демо.
+https:// {
+	import https
+	reverse_proxy 127.0.0.1:18081
+}
+
+# Кому можно выпустить сертификат: своим адресам и серверам, которые знает помощник. Доступно только внутри NAS.
+http://127.0.0.1:18082 {
+	bind 127.0.0.1
+	@own query domain={$DOMAIN} domain=www.{$DOMAIN} domain=portal.{$DOMAIN}
+	respond @own 200
+	reverse_proxy 127.0.0.1:18081 {
+		header_up Host ask.internal
+	}
+}

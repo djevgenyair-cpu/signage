@@ -7,12 +7,13 @@ import { DatabaseSync } from 'node:sqlite';
 export const FREE_DISPLAYS = 1;
 export const FREE_USERS = 1;
 
-/** Облачные тарифы: место, ГБ, и цена в месяц, ₽. Меняются только здесь. */
-export const CLOUD_TARIFFS = [
-  { gb: 5, price: 1500 },
-  { gb: 15, price: 3000 },
-  { gb: 30, price: 4500 },
-];
+/**
+ * Облачный тариф: плата за экран в месяц, ₽. Экраны после volumeFrom дешевле, дополнительное место — ключами.
+ * Меняется только здесь (и на сайте).
+ */
+export const CLOUD = { price: 490, volumeFrom: 20, volumePrice: 390, minDisplays: 2, maxDisplays: 1000, gbPerDisplay: 2, minGb: 5, extraGb: 10, extraPrice: 500 };
+/** Место, которое входит в тариф, ГБ. */
+export const cloudGb = (displays) => Math.max(CLOUD.minGb, displays * CLOUD.gbPerDisplay);
 /** Место на облачном сервере без оплаченного тарифа, ГБ (как FREE_STORAGE_GB на сервере). */
 export const FREE_STORAGE_GB = 1;
 /** Размеры ключей на расширение места, ГБ. */
@@ -129,19 +130,20 @@ export function openStore(file, signingKey) {
   if (!db.prepare('PRAGMA table_info(codes)').all().some((c) => c.name === 'storage_gb')) {
     db.exec('ALTER TABLE codes ADD COLUMN storage_gb INTEGER NOT NULL DEFAULT 0');
   }
-  // cloud — сервер сам сообщил, что он облачный; tariff_gb и tariff_until (день включительно) задаёт продавец.
+  // cloud — сервер сам сообщил, что он облачный; tariff_displays и tariff_until (день включительно) задаёт продавец,
+  // tariff_gb считается по числу экранов. Тариф без tariff_displays задан до оплаты за экраны: в нём только место.
   const srvCols = db.prepare('PRAGMA table_info(servers)').all().map((c) => c.name);
-  for (const [col, type] of [['cloud', 'INTEGER NOT NULL DEFAULT 0'], ['tariff_gb', 'INTEGER'], ['tariff_until', 'TEXT']]) {
+  for (const [col, type] of [['cloud', 'INTEGER NOT NULL DEFAULT 0'], ['tariff_gb', 'INTEGER'], ['tariff_until', 'TEXT'], ['tariff_displays', 'INTEGER']]) {
     if (!srvCols.includes(col)) db.exec(`ALTER TABLE servers ADD COLUMN ${col} ${type}`);
   }
   const log = (actor, action, details) => db.prepare('INSERT INTO log (actor, action, details) VALUES (?, ?, ?)').run(actor, action, details ?? null);
 
   /** Облачный ли сервер и действует ли его тариф. */
   function cloudOf(serverId) {
-    const s = db.prepare(`SELECT cloud, tariff_gb AS gb, tariff_until AS until,
+    const s = db.prepare(`SELECT cloud, tariff_gb AS gb, tariff_displays AS displays, tariff_until AS until,
                           tariff_gb > 0 AND date(tariff_until, '+${TARIFF_GRACE_DAYS} days') >= date('now') AS paid
                           FROM servers WHERE server_id = ?`).get(serverId);
-    return { cloud: !!s?.cloud, paid: !!(s?.cloud && s.paid), gb: s?.gb ?? 0, until: s?.until ?? null };
+    return { cloud: !!s?.cloud, paid: !!(s?.cloud && s.paid), gb: s?.gb ?? 0, displays: s?.displays ?? 0, until: s?.until ?? null };
   }
 
   /** Почему ключ на место нельзя активировать на этом сервере; null — можно. */
@@ -151,6 +153,13 @@ export function openStore(file, signingKey) {
     if (!c.paid) return 'Ключ добавляет место к оплаченному облачному тарифу. Сначала оплатите тариф. Здесь он не активирован';
     return null;
   }
+
+  /** Ключи на экраны — для своего сервера: в облаке экраны входят в месячный тариф. */
+  const displayRefusal = (serverId) =>
+    (cloudOf(serverId).cloud ? 'Ключ на экраны действует только на своём сервере. В облаке экраны оплачиваются помесячно. Здесь он не активирован' : null);
+
+  /** Условие SQL: какие ключи могут переехать на этот сервер. Остальные остаются на прежнем или ждут подходящего. */
+  const movableTo = (serverId) => `${displayRefusal(serverId) ? 'AND displays = 0' : ''} ${storageRefusal(serverId) ? 'AND storage_gb = 0' : ''}`;
 
   /** Подписанный файл лицензии сервера: сумма всех его активных кодов плюс бесплатные места. */
   function licenseFor(serverId) {
@@ -165,7 +174,8 @@ export function openStore(file, signingKey) {
       customer: rows.findLast((r) => r.customer)?.customer ?? '',
       account: rows.findLast((r) => r.email)?.email ?? '',
       serverId,
-      maxDisplays: Math.max(FREE_DISPLAYS + rows.reduce((a, r) => a + r.displays, 0), demo?.displays ?? 0),
+      // Экраны облачного тарифа вместо бесплатного; ключи, активированные в облаке раньше, продолжают действовать.
+      maxDisplays: Math.max((cl.paid && cl.displays ? cl.displays : FREE_DISPLAYS) + rows.reduce((a, r) => a + r.displays, 0), demo?.displays ?? 0),
       maxUsers: FREE_USERS + rows.reduce((a, r) => a + r.users, 0),
       // Место есть только у облачных серверов; ключи на место действуют, пока оплачен тариф.
       ...(cl.cloud && {
@@ -283,10 +293,9 @@ export function openStore(file, signingKey) {
       if (!row) throw new PortalError(404, 'Код не найден. Проверьте, что он введён без ошибок');
       if (row.status === 'revoked') throw new PortalError(409, 'Код отозван. Обратитесь к продавцу');
       touch(serverId, ip, cloud);
-      const refusal = storageRefusal(serverId);
-      if (row.storage_gb && row.server_id !== serverId && refusal) throw new PortalError(409, refusal);
-      // Ключи на место не уезжают туда, где они не действуют: остаются на облачном сервере.
-      const movable = refusal ? 'AND storage_gb = 0' : '';
+      const refusal = (row.storage_gb && storageRefusal(serverId)) || (row.displays && displayRefusal(serverId));
+      if (refusal && row.server_id !== serverId) throw new PortalError(409, refusal);
+      const movable = movableTo(serverId);
       if (row.status === 'active' && row.server_id !== serverId) {
         const from = row.server_id;
         if (!transfer) {
@@ -362,8 +371,8 @@ export function openStore(file, signingKey) {
         log(`account:${email}`, 'verify', 'почта подтверждена кодом');
       }
       touch(serverId, ip, cloud);
-      // Ключи на место привязываются только к облачному серверу с оплаченным тарифом, иначе ждут его.
-      const movable = storageRefusal(serverId) ? 'AND storage_gb = 0' : '';
+      // Ключи на экраны ждут своего сервера, ключи на место — облачного с оплаченным тарифом.
+      const movable = movableTo(serverId);
       const fresh = db.prepare(`UPDATE codes SET status = 'active', server_id = ?, activated_at = datetime('now') WHERE customer_id = ? AND status = 'new' ${movable}`).run(serverId, c.id);
       if (fresh.changes) log(`account:${email}`, 'activate', `${fresh.changes} ключ(ей) на сервер ${serverId}`);
       if (fromServer) {

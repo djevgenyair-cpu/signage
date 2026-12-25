@@ -24,9 +24,15 @@ until_demo() { for _ in $(seq 90); do [ "$(api GET /demos | jq "$1")" = true ] &
 
 KEY=$(api GET /settings | jq -r .publicKey)
 CODE=$(api POST /demo-helper | jq -r .token)
+# Ключ проверки лицензий зашит в сервер, настройкой его не задать: для пробного портала собираем образ с его ключом.
+docker build -q -t tveasy-server:demo-test - >/dev/null <<EOF
+FROM $IMAGE
+RUN sed -i "s#^export const TRUSTED_LICENSE_KEYS = \\[#&'$KEY',#" src/license-keys.js && grep -q "$KEY" src/license-keys.js
+EOF
+IMAGE=tveasy-server:demo-test
 sed -e "s#ghcr.io/djevgenyair-cpu/tveasy-server:latest#$IMAGE#" -e 's/pull_policy: always/pull_policy: never/' \
   -e "s#http://192.168.1.10:8090#http://$HOST:8090#" -e "s/вставьте-код-с-портала/$CODE/" -e "s/\"192.168.1.10\"/\"$HOST\"/" \
-  -e 's/MIN_FREE_GB: "20"/MIN_FREE_GB: "1"/' -e "s/^      PORT_FROM:/      SYNC_SECONDS: \"1\"\n      LICENSE_PUBLIC_KEY: \"$KEY\"\n&/" \
+  -e 's/MIN_FREE_GB: "20"/MIN_FREE_GB: "1"/' -e "s/^      PORT_FROM:/      SYNC_SECONDS: \"1\"\n&/" \
   "$HERE/docker-compose.yml" > "$DIR/demo/docker-compose.yml"
 docker run -d --name tveasy-manual -p 8101:8080 "$IMAGE" >/dev/null # клиент, заведённый вручную
 cd "$DIR/demo"; docker compose up -d

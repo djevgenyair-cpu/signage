@@ -155,9 +155,9 @@ test('сервер TVEasy активирует код на портале и п�
   t.after(() => app.close());
   const dir = tmp();
   const port = 20000 + Math.floor(Math.random() * 20000);
-  const srv = spawn(process.execPath, [path.join(here, '..', '..', 'server', 'src', 'index.js')], {
+  const srv = spawn(process.execPath, [path.join(here, '..', '..', 'server', 'test-support', 'with-key.js')], {
     env: { ...process.env, DATA_DIR: dir, PORT: String(port), HOST: '127.0.0.1', DISCOVERY: 'off', ADMIN_LOGIN: 'Test@Example.ru', ADMIN_PASSWORD: 'secret',
-      LICENSE_PUBLIC_KEY: signingKey.publicKey, LICENSE_PORTAL_URL: base, LOG_LEVEL: 'warn' },
+      TEST_LICENSE_KEY: signingKey.publicKey, LICENSE_PORTAL_URL: base, LOG_LEVEL: 'warn' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   t.after(() => srv.kill());
@@ -327,7 +327,7 @@ test('облако: тариф, ключи на место, отказ на св
     const r = await call('/api/license', { method: 'POST', body: { serverId, cloud: isCloud } });
     return JSON.parse(Buffer.from(JSON.parse(r.data.licenseFile).license, 'base64url'));
   };
-  const tariff = (gb, until) => call(`/api/admin/servers/${cloud}/tariff`, { method: 'PUT', token, body: { gb, until } });
+  const tariff = (displays, until) => call(`/api/admin/servers/${cloud}/tariff`, { method: 'PUT', token, body: { displays, until } });
   const day = (n) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
 
   for (const extra of [{ cloud: false }, {}]) {
@@ -338,35 +338,39 @@ test('облако: тариф, ключи на место, отказ на св
   assert.equal(store.db.prepare('SELECT status FROM codes WHERE id = ?').get(k.id).status, 'new', 'ключ не потрачен');
   assert.equal((await license(own, false)).maxStorageGb, undefined);
 
-  assert.equal((await tariff(5, day(30))).status, 404, 'сервер ещё не сообщил, что он облачный');
+  assert.equal((await tariff(2, day(30))).status, 404, 'сервер ещё не сообщил, что он облачный');
   assert.equal((await license(cloud, true)).maxStorageGb, 1);
   assert.match((await activate(k.code, cloud, { cloud: true })).data.error, /оплатите тариф/);
-  assert.equal((await tariff(7, day(30))).status, 400);
-  assert.equal((await tariff(5, '2027-02-31')).status, 400);
-  assert.equal((await tariff(5, day(30))).status, 200);
-  assert.equal((await license(cloud, true)).maxStorageGb, 5);
+  assert.equal((await tariff(1, day(30))).status, 400, 'не меньше 2 экранов');
+  assert.equal((await tariff(2.5, day(30))).status, 400);
+  assert.equal((await tariff(2, '2027-02-31')).status, 400);
+  assert.equal((await tariff(2, day(30))).status, 200);
+  assert.deepEqual([(await license(cloud, true)).maxStorageGb, (await license(cloud, true)).maxDisplays], [5, 2]);
   assert.equal((await activate(k.code, cloud, { cloud: true })).status, 200);
   let lic = await license(cloud, true);
   assert.deepEqual([lic.maxStorageGb, lic.storageUntil], [15, day(30)]);
   assert.equal((await license(cloud, false)).maxStorageGb, 15, 'чужой запрос не снимает признак облака при заданном тарифе');
 
   // Перенос экранов с облачного сервера на свой: ключ на место остаётся в облаке.
-  await activate(d.code, cloud, { cloud: true });
+  assert.match((await activate(d.code, cloud, { cloud: true })).data.error, /только на своём сервере/);
+  store.db.prepare("UPDATE codes SET status = 'active', server_id = ? WHERE id = ?").run(cloud, d.id); // активирован до оплаты за экраны
+  assert.equal((await license(cloud, true)).maxDisplays, 4, 'купленное раньше не пропадает');
   assert.deepEqual((await activate(d.code, own, { cloud: false })).data.transfer, { fromServer: cloud, codes: 1, displays: 2, storageGb: 0 });
   assert.equal((await activate(d.code, own, { cloud: false, transfer: true })).data.maxDisplays, 3);
   assert.equal((await license(cloud, true)).maxStorageGb, 15);
+  assert.match((await activate(d.code, cloud, { cloud: true, transfer: true })).data.error, /только на своём сервере/, 'обратно в облако экраны не переносятся');
 
   // Оплата закончилась: ещё 3 дня тариф действует, потом 1 ГБ; после продления место возвращается.
-  await tariff(5, day(-3));
+  await tariff(2, day(-3));
   assert.equal((await license(cloud, true)).maxStorageGb, 15);
-  await tariff(5, day(-4));
-  assert.equal((await license(cloud, true)).maxStorageGb, 1);
-  await tariff(15, day(30));
-  assert.equal((await license(cloud, true)).maxStorageGb, 25);
+  await tariff(2, day(-4));
+  assert.deepEqual([(await license(cloud, true)).maxStorageGb, (await license(cloud, true)).maxDisplays], [1, 1]);
+  await tariff(8, day(30));
+  assert.deepEqual([(await license(cloud, true)).maxStorageGb, (await license(cloud, true)).maxDisplays], [26, 8]);
 
   store.db.prepare('UPDATE servers SET customer_id = ? WHERE server_id = ?').run(k.customerId, own);
   const card = (await call(`/api/admin/customers/${k.customerId}`, { token })).data.servers;
   const row = card.find((s) => s.serverId === cloud);
-  assert.deepEqual([row.cloud, row.tariffGb, row.tariffPaid, row.storageGb, row.maxStorageGb], [true, 15, true, 10, 25]);
+  assert.deepEqual([row.cloud, row.tariffDisplays, row.tariffGb, row.tariffPaid, row.storageGb, row.maxStorageGb], [true, 8, 16, true, 10, 26]);
   assert.equal(card.find((s) => s.serverId === own).cloud, false);
 });

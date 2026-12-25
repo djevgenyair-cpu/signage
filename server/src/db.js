@@ -113,6 +113,10 @@ export function openDb(file) {
     // 1 — плеер играет видео без звука.
     db.exec('ALTER TABLE displays ADD COLUMN muted INTEGER NOT NULL DEFAULT 0');
   }
+  if (!displayCols.includes('frozen_manifest')) {
+    // Последний манифест экрана, на который не хватает лицензий: см. excess.js.
+    db.exec('ALTER TABLE displays ADD COLUMN frozen_manifest TEXT');
+  }
 
   const { n } = db.prepare('SELECT count(*) AS n FROM display_groups').get();
   if (n === 0) db.prepare('INSERT INTO display_groups(name) VALUES (?)').run('Основная');

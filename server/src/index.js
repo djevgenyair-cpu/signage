@@ -7,6 +7,7 @@ import fastifyStatic from '@fastify/static';
 import { openDb } from './db.js';
 import { createAuth } from './auth.js';
 import { createLicense } from './license.js';
+import { createExcess } from './excess.js';
 import { removeExpired } from './expiry.js';
 import { startDiscovery } from './discovery.js';
 import { createPairing } from './pairing.js';
@@ -31,6 +32,7 @@ const ctx = {
   db,
   auth,
   license,
+  excess: createExcess({ db, license }),
   storage: createStorage({ db, license, mediaDir: MEDIA_DIR }),
   pairing: createPairing({ db, serverId: auth.serverId }),
   mediaDir: MEDIA_DIR,
@@ -72,6 +74,9 @@ const refreshLicense = async () => {
   } catch (e) {
     app.log.warn(`Лицензия не обновлена с портала: ${e.message}`);
   }
+  // Начинает отсчёт отсрочки, даже если экраны выключены и админку никто не открывает.
+  const { ids, freezeAt } = ctx.excess.state();
+  if (ids.size) app.log.warn(`Экранов больше, чем лицензий, на ${ids.size}. Обновления на них останавливаются ${freezeAt}`);
 };
 const checkMinutes = Math.max(5, Number(process.env.LICENSE_CHECK_MINUTES) || 60);
 setTimeout(refreshLicense, 60_000).unref();

@@ -54,6 +54,52 @@
   play();
 }
 
+// Калькулятор цен. Облачные цены те же, что в CLOUD на портале (portal/src/store.js).
+{
+  const OWN = { free: 1, price: 2000 };
+  const CLOUD = { price: 490, volumeFrom: 20, volumePrice: 390, minDisplays: 2, gbPerDisplay: 2, minGb: 5, extraGb: 10, extraPrice: 500 };
+  const el = (id) => document.getElementById(id);
+  const displays = el('calc-displays');
+  const gb = el('calc-gb');
+  const range = (input) => document.querySelector(`[data-for="${input.id}"]`);
+  const value = (input) => Math.min(input.max, Math.max(input.min, Math.ceil(input.valueAsNumber) || 0));
+  const rub = (n) => `${n >= 10000 ? n.toLocaleString('ru-RU') : n}\u00a0₽`;
+  const screens = (n) => {
+    const form = new Intl.PluralRules('ru').select(n);
+    return `${n}\u00a0${{ one: 'экран', few: 'экрана' }[form] ?? 'экранов'}`;
+  };
+
+  const show = () => {
+    const n = value(displays);
+    const need = value(gb);
+
+    const paid = Math.max(0, n - OWN.free);
+    el('own-price').textContent = rub(paid * OWN.price);
+    el('own-per').textContent = paid ? 'один раз' : 'бесплатно';
+    el('own-why').textContent = `1\u00a0экран бесплатно${paid ? `, ${paid} по ${rub(OWN.price)}` : ''}. Место ограничено только вашим диском.`;
+
+    const billed = Math.max(CLOUD.minDisplays, n);
+    const base = Math.min(billed, CLOUD.volumeFrom);
+    const volume = billed - base;
+    const included = Math.max(CLOUD.minGb, billed * CLOUD.gbPerDisplay);
+    const extra = Math.ceil(Math.max(0, need - included) / CLOUD.extraGb);
+    el('cloud-price').textContent = rub(base * CLOUD.price + volume * CLOUD.volumePrice + extra * CLOUD.extraPrice);
+    el('cloud-why').textContent = [
+      `${screens(base)} по ${rub(CLOUD.price)}${volume ? `, ещё ${volume} по ${rub(CLOUD.volumePrice)}` : ''}${n < billed ? ' (это минимум)' : ''}.`,
+      `В цену входит ${included}\u00a0ГБ${extra ? `, ещё ${extra * CLOUD.extraGb}\u00a0ГБ стоят ${rub(extra * CLOUD.extraPrice)}` : ''}.`,
+    ].join(' ');
+  };
+  for (const input of [displays, gb]) {
+    const slider = range(input);
+    input.addEventListener('input', () => { slider.value = value(input); show(); });
+    input.addEventListener('change', () => { input.value = value(input); });
+    slider.addEventListener('input', () => { input.value = slider.value; show(); });
+    slider.value = value(input); // браузер мог восстановить поле после перезагрузки
+  }
+  el('calc-form').addEventListener('submit', (e) => e.preventDefault());
+  show();
+}
+
 // Ссылки на скачивание ведут на последний выпуск. Если GitHub не ответил, остаются ссылки из HTML.
 {
   // Номер репозитория, а не имя: он не меняется при переименовании.

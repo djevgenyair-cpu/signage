@@ -162,6 +162,89 @@ function bindToolbar(view, draw, delay = 0) {
   return () => draw(q.value.trim(), filter);
 }
 
+// ---------- Выбор даты ----------
+const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+/** Сегодня по часам этого компьютера. */
+const localToday = () => new Date().toLocaleDateString('sv-SE');
+const isoDay = (t) => new Date(t).toISOString().slice(0, 10);
+/** «26.12.2026» → «2026-12-26»; такого дня нет — null. */
+const parseDay = (v) => {
+  const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(v.trim());
+  const t = m && Date.parse(`${m[3]}-${m[2]}-${m[1]}`);
+  return m && !Number.isNaN(t) && isoDay(t) === `${m[3]}-${m[2]}-${m[1]}` ? isoDay(t) : null;
+};
+const arrow = (d) => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+const dateField = (name, label, value) => `<div class="date"><label for="date-${name}">${label}</label>
+  <div class="date-box"><input id="date-${name}" name="${name}" value="${value ? ruDay(value) : ''}" inputmode="numeric" maxlength="10" placeholder="дд.мм.гггг" autocomplete="off" required>
+    <button type="button" class="icon" aria-label="Открыть календарь">${arrow('M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 10h16M8 3v4M16 3v4')}</button></div>
+  <div class="calendar" popover role="group" aria-label="Календарь"></div></div>`;
+/** Оживляет dateField. get() → «ГГГГ-ММ-ДД» или null, set(«ГГГГ-ММ-ДД»). */
+function bindDate(input) {
+  const box = input.closest('.date');
+  const cal = $('.calendar', box);
+  const get = () => parseDay(input.value);
+  const check = () => input.setCustomValidity(!input.value || get() ? '' : 'Введите дату, например 26.12.2026');
+  const set = (iso) => {
+    input.value = ruDay(iso);
+    check();
+  };
+  input.oninput = (e) => {
+    // Точки ставятся сами, пока дату набирают подряд.
+    if (e.inputType?.startsWith('insert') && input.selectionStart === input.value.length) {
+      const n = input.value.replace(/\D/g, '').slice(0, 8);
+      input.value = [n.slice(0, 2), n.slice(2, 4), n.slice(4)].filter(Boolean).join('.');
+    }
+    check();
+  };
+  /** Месяц, в котором лежит at; focus — перевести на этот день фокус. */
+  const draw = (at, focus) => {
+    const [y, m] = at.split('-').map(Number);
+    const first = Date.UTC(y, m - 1, 1);
+    const start = first - ((new Date(first).getUTCDay() + 6) % 7) * DAY; // неделя с понедельника
+    const nav = (n, text, path) => `<button type="button" class="icon" data-step="${n}" aria-label="${text}">${arrow(path)}</button>`;
+    cal.innerHTML = `<div class="cal-head">${nav(-12, 'Год назад', 'm12 6-6 6 6 6M18 6l-6 6 6 6')}${nav(-1, 'Месяц назад', 'm15 6-6 6 6 6')}<b aria-live="polite">${MONTHS[m - 1]} ${y}</b>${nav(1, 'Месяц вперёд', 'm9 6 6 6-6 6')}${nav(12, 'Год вперёд', 'm6 6 6 6-6 6M12 6l6 6-6 6')}</div>
+      <div class="cal-days">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map((d) => `<span>${d}</span>`).join('')}
+      ${Array.from({ length: 42 }, (_, i) => {
+        const d = isoDay(start + i * DAY);
+        return `<button type="button" data-day="${d}" tabindex="${d === at ? 0 : -1}" aria-label="${new Date(d).toLocaleDateString('ru-RU', { dateStyle: 'long', timeZone: 'UTC' })}"${d === get() ? ' aria-pressed="true"' : ''}${d === localToday() ? ' aria-current="date"' : ''}${d.slice(0, 7) === at.slice(0, 7) ? '' : ' class="other"'}>${Number(d.slice(8))}</button>`;
+      }).join('')}</div>
+      <button type="button" class="secondary small" data-today>Сегодня</button>`;
+    const pick = (d) => {
+      set(d);
+      cal.hidePopover();
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    on(cal, 'day', pick);
+    on(cal, 'today', () => pick(localToday()));
+    on(cal, 'step', (n) => {
+      draw(plusMonths(at, Number(n)));
+      $(`[data-step="${n}"]`, cal).focus();
+    });
+    if (focus) $(`[data-day="${at}"]`, cal).focus();
+  };
+  cal.onkeydown = (e) => {
+    const at = e.target.dataset.day;
+    if (!at) return;
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    const to = step ? isoDay(Date.parse(at) + step * DAY) : e.key === 'PageUp' ? plusMonths(at, -1) : e.key === 'PageDown' ? plusMonths(at, 1) : null;
+    if (!to) return;
+    e.preventDefault();
+    draw(to, true);
+  };
+  $('.date-box button', box).popoverTargetElement = cal;
+  cal.addEventListener('beforetoggle', (e) => {
+    if (e.newState !== 'open') return;
+    draw(get() ?? localToday());
+    const r = $('.date-box', box).getBoundingClientRect();
+    const [w, h] = [316, 392]; // размер из style.css
+    cal.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+    cal.style.top = `${Math.max(8, r.bottom + h + 14 > innerHeight ? Math.min(r.top - h - 6, innerHeight - h - 8) : r.bottom + 6)}px`;
+  });
+  cal.addEventListener('toggle', (e) => e.newState === 'open' && $('[data-day][tabindex="0"]', cal)?.focus({ preventScroll: true }));
+  input.closest('dialog')?.addEventListener('scroll', () => cal.matches(':popover-open') && cal.hidePopover(), { passive: true });
+  return { get, set };
+}
+
 // ---------- Облачный тариф ----------
 const SOON = 14;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -202,10 +285,11 @@ const saveTariff = async (serverId, displays, until) => {
   route();
 };
 function tariffDialog(s, { cloud, graceDays, freeStorageGb }) {
+  let until;
   modal({
     title: s.tariffDisplays ? 'Изменить тариф' : 'Включить тариф', ok: 'Сохранить тариф',
     html: `<label>Сколько экранов<input name="displays" type="number" min="${cloud.minDisplays}" max="${cloud.maxDisplays}" value="${s.tariffDisplays || cloud.minDisplays}" required></label>
-      <div class="grid" style="gap:8px"><label>Оплачено до этого дня включительно<input name="until" type="date" value="${esc(s.tariffUntil ?? '')}" required></label>
+      <div class="grid" style="gap:8px">${dateField('until', 'Оплачено до этого дня включительно', s.tariffUntil)}
         <div class="row"><button type="button" class="secondary small" data-plus="1">+ 1 месяц</button><button type="button" class="secondary small" data-plus="12">+ 1 год</button></div></div>
       <p><b data-price></b></p>
       <p class="muted small">После этого дня тариф действует ещё ${daysText(graceDays)}. Затем остаются 1 экран и ${freeStorageGb} ГБ: новые файлы не загрузить,
@@ -214,9 +298,10 @@ function tariffDialog(s, { cloud, graceDays, freeStorageGb }) {
       const price = () => { $('[data-price]', f).textContent = cloudPriceText(cloud, Number(f.displays.value), s.storageGb); };
       f.displays.oninput = price;
       price();
-      on(f, 'plus', (n) => { f.until.value = plusMonths(f.until.value > today() ? f.until.value : today(), Number(n)); });
+      until = bindDate(f.until);
+      on(f, 'plus', (n) => until.set(plusMonths(until.get() > localToday() ? until.get() : localToday(), Number(n))));
     },
-    run: (f) => saveTariff(s.serverId, Number(f.displays.value), f.until.value),
+    run: (f) => saveTariff(s.serverId, Number(f.displays.value), until.get()),
   });
 }
 

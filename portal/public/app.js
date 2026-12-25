@@ -202,8 +202,15 @@ async function viewCustomers(view, id) {
   });
 }
 
+/** Облачный тариф в месяц: экраны (первые volumeFrom по полной цене) и место ключами. */
+function cloudPrice(t, displays, storageGb) {
+  const n = Math.max(t.minDisplays, displays);
+  return Math.min(n, t.volumeFrom) * t.price + Math.max(0, n - t.volumeFrom) * t.volumePrice + Math.ceil(storageGb / t.extraGb) * t.extraPrice;
+}
+const cloudPriceText = (t, displays, storageGb) => (displays ? `${cloudPrice(t, displays, storageGb).toLocaleString('ru-RU')} ₽/мес` : 'без тарифа');
+
 async function viewCustomer(view, id) {
-  const [c, codes, { tariffs, freeStorageGb, graceDays }] = await Promise.all([api(`/customers/${id}`), api('/codes'), api('/settings')]);
+  const [c, codes, { cloud, freeStorageGb, graceDays }] = await Promise.all([api(`/customers/${id}`), api('/codes'), api('/settings')]);
   const mine = codes.filter((r) => r.customerId === c.id);
   view.innerHTML = `
     <p><a href="#customers">← Клиенты</a></p>
@@ -226,19 +233,19 @@ async function viewCustomer(view, id) {
           на портале и в админке разошёлся (например, после сброса забытого пароля): по ней клиент задаёт пароль заново, ссылка действует 7 дней.</p>` : ''}
       </div>
       <h2 style="margin-top:16px">Серверы</h2>
-      ${c.servers.length ? `<div class="table-wrap"><table><thead><tr><th>Номер сервера</th><th>Куплено экранов</th><th>Аккаунтов</th><th>Место</th><th>Итого в лицензии</th><th>Последняя активация</th><th></th></tr></thead><tbody>
+      ${c.servers.length ? `<div class="table-wrap"><table><thead><tr><th>Номер сервера</th><th>Экранов ключами</th><th>Аккаунтов</th><th>Облачный тариф</th><th>Итого в лицензии</th><th>Последняя активация</th><th></th></tr></thead><tbody>
         ${c.servers.map((s) => `<tr><td><code>${esc(s.serverId)}</code><div class="muted small">${s.cloud ? 'облачный' : 'свой сервер клиента'}</div></td><td>${s.displays}</td><td>${s.users}</td><td>${s.cloud ? `
             <form class="toolbar" data-tariff="${esc(s.serverId)}" style="margin:0;align-items:center">
-              <select name="gb"><option value="0">без тарифа, ${freeStorageGb} ГБ</option>${tariffs.map((t) => `<option value="${t.gb}" ${t.gb === s.tariffGb ? 'selected' : ''}>${t.gb} ГБ · ${t.price} ₽/мес</option>`).join('')}</select>
+              <label class="small tariff-until">экранов <input name="displays" type="number" min="0" max="${cloud.maxDisplays}" value="${s.tariffDisplays}" data-storage="${s.storageGb}" style="width:80px" title="0 — без тарифа, иначе от ${cloud.minDisplays}"></label>
               <label class="small tariff-until">до <input name="until" type="date" value="${esc(s.tariffUntil ?? '')}"></label>
               <button class="secondary small">Сохранить</button>
             </form>
-            <div class="muted small">${s.storageGb ? `ключами: +${s.storageGb} ГБ` : ''}${s.tariffGb && !s.tariffPaid ? ' <span class="error">оплата закончилась</span>' : ''}</div>` : '<span class="muted small">лимита нет</span>'}</td>
+            <div class="muted small"><span data-price>${cloudPriceText(cloud, s.tariffDisplays, s.storageGb)}</span>${s.tariffGb && !s.tariffDisplays ? ` · прежний тариф: ${s.tariffGb} ГБ` : ''}${s.storageGb ? ` · ключами: +${s.storageGb} ГБ` : ''}${s.tariffGb && !s.tariffPaid ? ' <span class="error">оплата закончилась</span>' : ''}</div>` : '<span class="muted small">не нужен: свой сервер</span>'}</td>
           <td>${s.maxDisplays} экр. · ${s.maxUsers} акк.${s.cloud ? ` · ${s.maxStorageGb} ГБ` : ''}</td><td class="small">${date(s.lastSeen)}</td>
           <td><button class="secondary small" data-lic="${esc(s.serverId)}">Скачать файл лицензии</button></td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted">Клиент ещё не подключал серверы.</p>'}
-      ${c.servers.some((s) => s.cloud) ? `<p class="muted small">Тариф действует до указанного дня и ещё ${graceDays} дн. Затем остаётся ${freeStorageGb} ГБ: файлы и показ
-        сохраняются, но новые файлы не загрузить, пока вы не продлите тариф.</p>` : ''}
+      ${c.servers.some((s) => s.cloud) ? `<p class="muted small">Тариф действует до указанного дня и ещё ${graceDays} дн. Затем остаются 1 экран и ${freeStorageGb} ГБ: новые файлы не загрузить,
+        а лишние экраны через 14 дней перестают обновляться, пока вы не продлите тариф. В тариф входит ${cloud.gbPerDisplay} ГБ на экран, не меньше ${cloud.minGb} ГБ.</p>` : ''}
       <h2 style="margin-top:16px">Ключи</h2>
       ${mine.length ? `<div class="table-wrap"><table><thead><tr><th>Ключ</th><th>Экраны</th><th>Аккаунты</th><th>Место</th><th>Статус</th><th>Сервер</th><th>Основание</th></tr></thead><tbody>
         ${mine.map((r) => `<tr><td><code>${esc(r.code)}</code></td><td>${r.displays}</td><td>${r.users}</td><td>${gb(r.storageGb)}</td>
@@ -266,9 +273,12 @@ async function viewCustomer(view, id) {
       <button class="secondary small" id="copy-inv">Копировать</button>`;
     $('#copy-inv', view).onclick = () => copy(url, 'Ссылка скопирована');
   });
+  view.querySelectorAll('[data-tariff]').forEach((f) => {
+    f.displays.oninput = () => { f.parentElement.querySelector('[data-price]').textContent = cloudPriceText(cloud, Number(f.displays.value), Number(f.displays.dataset.storage)); };
+  });
   view.querySelectorAll('[data-tariff]').forEach((f) => (f.onsubmit = safe(async (e) => {
     e.preventDefault();
-    await api(`/servers/${f.dataset.tariff}/tariff`, { method: 'PUT', body: { gb: Number(f.gb.value), until: f.until.value } });
+    await api(`/servers/${f.dataset.tariff}/tariff`, { method: 'PUT', body: { displays: Number(f.displays.value), until: f.until.value } });
     toast('Тариф сохранён: сервер получит его при ближайшей сверке лицензии');
     route();
   })));

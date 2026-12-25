@@ -159,11 +159,11 @@ test('оплаченный сервер, сервер с купленными э
   await p.ready('Платный', 'paid@example.ru', paid);
   await p.ready('Ключи', 'keys@example.ru', keys);
   await p.license(manual); // клиент, заведённый вручную: облачный сервер без записи в demos
-  assert.equal((await p.admin('PUT', `/servers/${paid}/tariff`, { gb: 15, until: new Date(p.now() + 30 * DAY).toISOString().slice(0, 10) })).status, 200);
+  assert.equal((await p.admin('PUT', `/servers/${paid}/tariff`, { displays: 4, until: new Date(p.now() + 30 * DAY).toISOString().slice(0, 10) })).status, 200);
   const l = await p.storage(paid);
-  assert.deepEqual([l.maxStorageGb, l.maxDisplays, l.demoUntil], [15, 3, null]);
+  assert.deepEqual([l.maxStorageGb, l.maxDisplays, l.demoUntil], [8, 4, null]);
   const { data: [k] } = await p.admin('POST', '/codes', { customerName: 'Ключи', displays: 1 });
-  await p.call('POST', '/api/activate', { code: k.code, serverId: keys, cloud: true });
+  p.store.db.prepare("UPDATE codes SET status = 'active', server_id = ? WHERE id = ?").run(keys, k.id); // активирован до оплаты за экраны
 
   for (let i = 0; i < 20; i++) { p.pass(10 * DAY); await p.tick(); }
   assert.equal(await p.want('platnyy'), 'running');
@@ -173,7 +173,7 @@ test('оплаченный сервер, сервер с купленными э
   assert.ok(!p.mail.some((m) => /удалены/.test(m.subject)));
 
   // Оплата остановленного сервера снова его запускает.
-  await p.admin('PUT', `/servers/${keys}/tariff`, { gb: 5, until: '2099-01-01' });
+  await p.admin('PUT', `/servers/${keys}/tariff`, { displays: 2, until: '2099-01-01' });
   assert.equal(await p.want('klyuchi'), 'running');
 });
 

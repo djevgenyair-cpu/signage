@@ -9,7 +9,7 @@ import { createMailer } from './mail.js';
 import { rateLimiter, trustProxy } from './net.js';
 import { registerDemo } from './demo-routes.js';
 import { registerPairing } from './pairing.js';
-import { CLOUD_TARIFFS, FREE_STORAGE_GB, STORAGE_KEYS, TARIFF_GRACE_DAYS, keyContents, loadSigningKey, newCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
+import { CLOUD, FREE_STORAGE_GB, STORAGE_KEYS, TARIFF_GRACE_DAYS, cloudGb, keyContents, loadSigningKey, newCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -263,8 +263,8 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       .all(c.id, c.id)
       .map((s) => {
         const { maxDisplays, maxUsers, maxStorageGb = null } = store.licenseFor(s.serverId).license;
-        const { cloud, paid, gb, until } = store.cloudOf(s.serverId);
-        return { ...s, maxDisplays, maxUsers, maxStorageGb, cloud, tariffGb: gb, tariffUntil: until, tariffPaid: paid };
+        const { cloud, paid, gb, displays: tariffDisplays, until } = store.cloudOf(s.serverId);
+        return { ...s, maxDisplays, maxUsers, maxStorageGb, cloud, tariffGb: gb, tariffDisplays, tariffUntil: until, tariffPaid: paid };
       });
     return { ...c, servers };
   });
@@ -372,24 +372,25 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       .send(store.licenseFor(serverId).file);
   });
 
-  // { gb, until } — тариф облачного сервера, оплаченный до дня until (ГГГГ-ММ-ДД) включительно; gb: 0 — без тарифа.
+  // { displays, until } — тариф облачного сервера: число экранов, оплачено до дня until (ГГГГ-ММ-ДД) включительно; displays: 0 — без тарифа.
   app.put('/api/admin/servers/:serverId/tariff', async (req) => {
     const serverId = normalizeServerId(req.params.serverId);
     if (!serverId || !store.cloudOf(serverId).cloud) throw new PortalError(404, 'Облачный сервер не найден');
-    const gb = Number(req.body?.gb ?? 0);
+    const displays = Number(req.body?.displays);
     const until = String(req.body?.until ?? '');
-    if (gb && !CLOUD_TARIFFS.some((t) => t.gb === gb)) throw bad('Такого тарифа нет');
-    if (gb && (!/^\d{4}-\d\d-\d\d$/.test(until) || Number.isNaN(Date.parse(until)) || new Date(until).toISOString().slice(0, 10) !== until)) throw bad('Укажите, до какого дня оплачен тариф');
-    db.prepare('UPDATE servers SET tariff_gb = ?, tariff_until = ? WHERE server_id = ?').run(gb || null, gb ? until : null, serverId);
-    if (gb) store.demos.markPaid(serverId);
-    log('admin', 'tariff', `сервер ${serverId}: ${gb ? `${gb} ГБ до ${until}` : 'без тарифа'}`);
+    if (displays !== 0 && !(Number.isInteger(displays) && displays >= CLOUD.minDisplays && displays <= CLOUD.maxDisplays)) throw bad(`Экранов в тарифе: от ${CLOUD.minDisplays} до ${CLOUD.maxDisplays}`);
+    if (displays && (!/^\d{4}-\d\d-\d\d$/.test(until) || Number.isNaN(Date.parse(until)) || new Date(until).toISOString().slice(0, 10) !== until)) throw bad('Укажите, до какого дня оплачен тариф');
+    db.prepare('UPDATE servers SET tariff_displays = ?, tariff_gb = ?, tariff_until = ? WHERE server_id = ?')
+      .run(displays || null, displays ? cloudGb(displays) : null, displays ? until : null, serverId);
+    if (displays) store.demos.markPaid(serverId);
+    log('admin', 'tariff', `сервер ${serverId}: ${displays ? `${displays} экр. до ${until}` : 'без тарифа'}`);
     return { ok: true };
   });
 
   app.get('/api/admin/settings', async () => ({
     publicKey: signingKey.publicKey,
     storageKeys: STORAGE_KEYS,
-    tariffs: CLOUD_TARIFFS,
+    cloud: CLOUD,
     freeStorageGb: FREE_STORAGE_GB,
     graceDays: TARIFF_GRACE_DAYS,
   }));

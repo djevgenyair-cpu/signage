@@ -733,7 +733,7 @@ export default async function adminRoutes(app, { ctx }) {
     if (used >= license.maxDisplays) {
       throw new HttpError(
         402,
-        `Лицензий на экраны: ${license.maxDisplays}, все заняты. Удалите ненужный экран или добавьте лицензии в Настройках → Лицензия.`,
+        `Лицензий на экраны: ${license.maxDisplays}, все заняты. Удалите ненужный экран или ${license.cloud ? 'увеличьте число экранов в тарифе: info@tveasy.ru' : 'добавьте лицензии в Настройках → Лицензия'}.`,
       );
     }
     if (viaPortal) {

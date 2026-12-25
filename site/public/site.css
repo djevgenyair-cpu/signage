@@ -96,7 +96,7 @@ nav a:hover { text-decoration: underline; }
 .cloud p { color: #dcd8ee; }
 .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; margin-bottom: 36px; }
 .plans li { display: grid; gap: 18px; }
-.plans b { font-size: clamp(44px, 5.6vw, 76px); font-weight: 900; line-height: 1; letter-spacing: -.03em; }
+.plans b { font-size: clamp(40px, 4vw, 58px); font-weight: 900; line-height: 1; letter-spacing: -.03em; }
 .plans i { height: 14px; border-radius: 7px; background: var(--yellow); }
 .plans span { color: #dcd8ee; }
 .plans strong { color: #fff; font-size: 26px; }

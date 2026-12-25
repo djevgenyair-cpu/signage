@@ -85,8 +85,11 @@ class _TveasyAppState extends State<TveasyApp> {
   Future<void> _askPermissionOnce() async {
     if (!AutoStart.supported) return;
     try {
-      if (!await AutoStart.takeFirstAsk()) return;
-      if (await _showDialog<bool>(const AutoStartDialog()) == true) await _requestPermission();
+      if (!await AutoStart.shouldAsk() || _dialogOpen || _navigator.currentContext == null) return;
+      final agreed = await _showDialog<bool>(const AutoStartDialog());
+      // Отмечаем после ответа: если Android пересоздал экран плеера вместе с открытым вопросом, он появится снова.
+      await AutoStart.setAsked();
+      if (agreed == true) await _requestPermission();
     } catch (e) {
       debugPrint('Автозапуск: $e');
     }

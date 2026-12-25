@@ -8,11 +8,13 @@ PKG=ru.tveasy.player
 mkdir -p shots
 
 log() { echo "$(date +%T) $*"; }
-fail() { log "ОШИБКА: $*"; shot fail; perm; adb logcat -d | grep -iE 'Tveasy(AutoStart|Return)|Background activity|FATAL|START u0.*tveasy|START u0.*HOME' | tail -40; adb logcat -d -b crash | tail -40; exit 1; }
+fail() { log "ОШИБКА: $*"; shot fail; perm; activity_log; adb logcat -d | grep -iE 'Tveasy(AutoStart|Return)|Background activity|FATAL|START u0.*tveasy|START u0.*HOME' | tail -40; adb logcat -d -b crash | tail -40; exit 1; }
 shot() { adb exec-out screencap -p > "shots/$1.png" || true; }
 top() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity' || true; }
 on_top() { top | grep -q "$PKG/"; }
 perm() { log "разрешение: $(adb shell appops get $PKG SYSTEM_ALERT_WINDOW | tr '\r\n' '  ')"; }
+# Создание и пересоздание экрана плеера системой.
+activity_log() { adb logcat -d -b events | grep -E "wm_(create|on_create|relaunch|on_destroy|destroy).*$PKG" | tail -20 || true; }
 # Тексты на экране: Flutter отдаёт их службе доступности.
 ui() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"|focused="true"' | sort -u | tr '\n' ' '; echo; }
 key() { adb shell input keyevent "$1"; sleep 2; }

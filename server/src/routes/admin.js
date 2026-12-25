@@ -194,9 +194,23 @@ export default async function adminRoutes(app, { ctx }) {
       throw bad(e.message);
     }
   };
+  // Последний счёт: чтобы скачать его снова и не вводить покупателя второй раз. unpaid — срок с тех пор не продлён.
+  const lastInvoice = () => {
+    const saved = db.prepare("SELECT value FROM settings WHERE key = 'last_invoice'").get()?.value;
+    if (!saved) return null;
+    const { until, ...invoice } = JSON.parse(saved);
+    return { ...invoice, unpaid: until === license.storageUntil };
+  };
+  app.post('/license/pay/invoice', async (req) => {
+    const { displays, months, email, buyer, inn, kpp } = req.body || {};
+    const invoice = await viaPortalPay(() => license.payInvoice({ displays, months, email, buyer, inn, kpp }));
+    db.prepare("INSERT INTO settings (key, value) VALUES ('last_invoice', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(JSON.stringify({ ...invoice, buyer, inn, kpp, until: license.storageUntil }));
+    return invoice;
+  });
   app.post('/license/pay/offer', async (req) => {
     const o = await viaPortalPay(() => license.payOffer(req.body?.displays ?? Math.max(2, pairedCount())));
-    return { ...o, email: isEmail(auth.login) ? auth.login : '', usedDisplays: pairedCount() };
+    return { ...o, email: isEmail(auth.login) ? auth.login : '', usedDisplays: pairedCount(), lastInvoice: lastInvoice() };
   });
   app.post('/license/pay', async (req) => {
     const { displays, months, email } = req.body || {};

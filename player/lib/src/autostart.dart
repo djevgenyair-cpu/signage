@@ -35,8 +35,11 @@ class AutoStart {
     );
   }
 
-  /// true ровно один раз после установки, если разрешения ещё нет.
-  static Future<bool> takeFirstAsk() async => await _channel.invokeMethod<bool>('takeFirstAsk') ?? false;
+  /// true после установки, если разрешения ещё нет и на вопрос о нём ещё не ответили (см. setAsked).
+  static Future<bool> shouldAsk() async => await _channel.invokeMethod<bool>('shouldAsk') ?? false;
+
+  /// Больше не спрашивать при запуске.
+  static Future<void> setAsked() => _channel.invokeMethod<void>('setAsked');
 
   /// false — на этой приставке нет экрана с разрешением, его выдают через adb.
   static Future<bool> openPermissionSettings() async =>

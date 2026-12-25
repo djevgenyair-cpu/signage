@@ -316,6 +316,14 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
       return { url };
     },
 
+    /** Счёт для организации или ИП: { number, amount, url } — ссылка на PDF. */
+    async payInvoice({ displays, months, email, buyer, inn, kpp }) {
+      if (!cloud || !portalUrl()) throw new Error('Счёт можно получить только на облачном сервере');
+      const { number, amount, url } = await post('/api/pay/invoice', { serverId, displays, months, email, buyer, inn, kpp });
+      if (!/^https?:\/\//.test(url ?? '')) throw new Error('Портал не вернул счёт');
+      return { number, amount, url };
+    },
+
     /** Проверяет, дошла ли начатая оплата. Без неё ничего не делает. */
     async checkPayment() {
       if (!payment) return;

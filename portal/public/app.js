@@ -213,9 +213,31 @@ const cloudPriceText = (t, displays, storageGb) => {
   return `${month.toLocaleString('ru-RU')} ₽/мес или ${Math.round((month * 12 * (100 - t.yearDiscount)) / 100).toLocaleString('ru-RU')} ₽/год`;
 };
 const paidRows = (rows) => `<div class="table-wrap"><table><thead><tr><th>Когда</th><th>Клиент</th><th>Сумма</th><th>За что</th><th>Оплачено до</th></tr></thead><tbody>
-  ${rows.map((p) => `<tr><td class="small">${date(p.paidAt)}</td><td>${p.customerId ? `<a href="#customers/${p.customerId}">${esc(p.customer)}</a>` : `<code>${esc(p.serverId)}</code>`}<div class="muted small">${esc(p.email)}</div></td>
-    <td>${(p.amount / 100).toLocaleString('ru-RU')} ₽${p.status === 'refunded' ? ' <span class="error">возврат</span>' : ''}</td><td>${p.displays} экр., ${p.months === 12 ? 'год' : 'месяц'}</td>
-    <td>${esc(p.until.split('-').reverse().join('.'))}</td></tr>`).join('')}</tbody></table></div>`;
+  ${rows.map((p) => `<tr><td class="small">${date(p.paidAt ?? p.createdAt)}</td>
+    <td>${p.customerId ? `<a href="#customers/${p.customerId}">${esc(p.customer)}</a>` : `<code>${esc(p.serverId)}</code>`}
+      <div class="muted small">${p.buyer ? `${esc(p.buyer)}, ИНН ${esc(p.inn)}<br>` : ''}${esc(p.email)}</div></td>
+    <td>${(p.amount / 100).toLocaleString('ru-RU')} ₽${p.status === 'refunded' ? ' <span class="error">возврат</span>' : ''}
+      <div class="muted small">${p.number ? `<a href="/pay/${esc(p.id)}/invoice.pdf" target="_blank">счёт № ${p.number}</a>` : 'карта или СБП'}</div></td>
+    <td>${p.displays} экр., ${p.months === 12 ? 'год' : 'месяц'}</td>
+    <td>${p.status === 'new' ? `<div class="toolbar" style="margin:0"><button class="small" data-paid="${esc(p.id)}">Деньги пришли</button>
+      <button class="secondary small" data-cancel-invoice="${esc(p.id)}">Отменить</button></div>` : esc(p.until.split('-').reverse().join('.'))}</td></tr>`).join('')}</tbody></table></div>`;
+function bindPaidRows(view, rows) {
+  const row = (id) => rows.find((p) => p.id === id);
+  view.querySelectorAll('[data-paid]').forEach((b) => (b.onclick = safe(async () => {
+    const p = row(b.dataset.paid);
+    if (!confirm(`Счёт № ${p.number}, ${p.buyer}: ${(p.amount / 100).toLocaleString('ru-RU')} ₽ пришли на расчётный счёт? Подписка продлится сразу.`)) return;
+    const { until } = await api(`/payments/${p.id}/paid`, { method: 'POST' });
+    toast(`Подписка продлена до ${until.split('-').reverse().join('.')}`);
+    route();
+  })));
+  view.querySelectorAll('[data-cancel-invoice]').forEach((b) => (b.onclick = safe(async () => {
+    const p = row(b.dataset.cancelInvoice);
+    if (!confirm(`Отменить счёт № ${p.number}, ${p.buyer}? Отметить его оплаченным после этого нельзя.`)) return;
+    await api(`/payments/${p.id}/cancel`, { method: 'POST' });
+    toast('Счёт отменён');
+    route();
+  })));
+}
 
 async function viewCustomer(view, id) {
   const [c, codes, { cloud, freeStorageGb, graceDays }, payments] = await Promise.all([api(`/customers/${id}`), api('/codes'), api('/settings'), api('/payments')]);
@@ -255,13 +277,14 @@ async function viewCustomer(view, id) {
       </tbody></table></div>` : '<p class="muted">Клиент ещё не подключал серверы.</p>'}
       ${c.servers.some((s) => s.cloud) ? `<p class="muted small">Тариф действует до указанного дня и ещё ${graceDays} дн. Затем остаются 1 экран и ${freeStorageGb} ГБ: новые файлы не загрузить,
         а лишние экраны через 14 дней перестают обновляться, пока вы не продлите тариф. В тариф входит ${cloud.gbPerDisplay} ГБ на экран, не меньше ${cloud.minGb} ГБ.</p>` : ''}
-      ${paid.length ? `<h2 style="margin-top:16px">Платежи на сайте</h2>${paidRows(paid)}` : ''}
+      ${paid.length ? `<h2 style="margin-top:16px">Платежи и счета</h2>${paidRows(paid)}` : ''}
       <h2 style="margin-top:16px">Ключи</h2>
       ${mine.length ? `<div class="table-wrap"><table><thead><tr><th>Ключ</th><th>Экраны</th><th>Аккаунты</th><th>Место</th><th>Статус</th><th>Сервер</th><th>Основание</th></tr></thead><tbody>
         ${mine.map((r) => `<tr><td><code>${esc(r.code)}</code></td><td>${r.displays}</td><td>${r.users}</td><td>${gb(r.storageGb)}</td>
           <td><span class="status ${r.status}">${STATUS[r.status]}</span></td><td>${r.serverId ? `<code>${esc(r.serverId)}</code>` : '—'}</td>
           <td class="small">${esc(r.basis ?? '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Ключей нет.</p>'}
     </section>`;
+  bindPaidRows(view, paid);
   $('#edit-form', view).onsubmit = safe(async (e) => {
     e.preventDefault();
     const f = e.target;
@@ -417,7 +440,7 @@ async function viewDemo(view) {
 }
 
 // ---------- Журнал и настройки ----------
-const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', payment: 'Оплата подписки', 'payment-refund': 'Возврат', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', pair: 'Подключение экрана' };
+const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', payment: 'Оплата подписки', 'payment-refund': 'Возврат', invoice: 'Выписан счёт', 'invoice-cancel': 'Счёт отменён', seller: 'Реквизиты для счетов', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', pair: 'Подключение экрана' };
 async function viewLog(view) {
   const rows = await api('/log');
   view.innerHTML = `<section class="card"><div class="table-wrap"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>
@@ -426,16 +449,27 @@ async function viewLog(view) {
   </tbody></table></div></section>`;
 }
 async function viewSettings(view) {
-  const [s, payments] = await Promise.all([api('/settings'), api('/payments')]);
+  const [s, payments, seller] = await Promise.all([api('/settings'), api('/payments'), api('/seller')]);
   const pay = s.payments;
   view.innerHTML = `
     <section class="card">
       <h2>Оплата подписки через Т-Банк</h2>
-      <p>${pay.enabled ? `Подключена${pay.test ? '. <b>Терминал тестовый: деньги не списываются, а подписка продлевается.</b> Для настоящих оплат впишите ключ рабочего терминала' : ''}.` : 'Не подключена. Клиенты видят в настройках сервера почту и телефон для продления.'}</p>
+      <p>${pay.enabled ? `Подключена${pay.test ? '. <b>Терминал тестовый: деньги не списываются, а подписка продлевается.</b> Для настоящих оплат впишите ключ рабочего терминала' : ''}.` : 'Не подключена. Клиенты не видят оплату картой: только счёт, если заполнены реквизиты ниже, или вашу почту и телефон.'}</p>
       <p class="muted small">${pay.enabled ? `Чеки: ${pay.receipt ? `передаются в кассу, система налогообложения <code>${esc(pay.taxation)}</code>, НДС <code>${esc(pay.tax)}</code>` : 'не передаются'}. ` : ''}Ключ терминала
         и пароль задаются в настройках контейнера портала: <code>TBANK_TERMINAL_KEY</code> и <code>TBANK_PASSWORD</code>.</p>
-      ${payments.length ? paidRows(payments) : ''}
     </section>
+    <section class="card">
+      <h2>Счета для организаций и ИП</h2>
+      <p>${seller.account ? 'Включены: клиент облачного сервера скачивает счёт в «Настройки → Подписка». Когда деньги придут, нажмите «Деньги пришли», и подписка продлится.'
+        : 'Выключены. Заполните реквизиты, и клиенты смогут получать счета в настройках своего сервера.'}</p>
+      <form id="seller-form" class="grid" style="max-width:640px">
+        ${[['name', 'Получатель', 'ИП Иванов Иван Иванович'], ['inn', 'ИНН'], ['ogrnip', 'ОГРНИП'], ['address', 'Адрес'], ['bank', 'Банк', 'АО «ТБанк», г. Москва'], ['bik', 'БИК'], ['account', 'Расчётный счёт'],
+          ['corr', 'Корреспондентский счёт'], ['contacts', 'Телефон или почта для счёта']].map(([k, label, hint = '']) => `<label>${label}<input name="${k}" value="${esc(seller[k])}" placeholder="${esc(hint)}"></label>`).join('')}
+        <p class="muted small" style="margin:0">В счёте стоит «Без НДС». Чтобы выключить счета, очистите все поля.</p>
+        <button>Сохранить реквизиты</button>
+      </form>
+    </section>
+    ${payments.length ? `<section class="card"><h2>Платежи и счета</h2>${paidRows(payments)}</section>` : ''}
     <section class="card">
       <h2>Открытый ключ проверки лицензий</h2>
       <p class="muted small">Этот ключ нужно вписать в сервер TVEasy (<code>server/src/license-keys.js</code>), иначе сервер не примет лицензии
@@ -449,6 +483,13 @@ async function viewSettings(view) {
       <p class="muted small">Укажите на серверах клиентов переменную <code>LICENSE_PORTAL_URL=${esc(location.origin)}</code>
         (или впишите адрес в сборку сервера). Страница для активации без интернета: <a href="/activate" target="_blank">${esc(location.origin)}/activate</a>.</p>
     </section>`;
+  bindPaidRows(view, payments);
+  $('#seller-form', view).onsubmit = safe(async (e) => {
+    e.preventDefault();
+    await api('/seller', { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) });
+    toast('Реквизиты сохранены');
+    route();
+  });
   $('#copy-key', view).onclick = () => copy(s.publicKey, 'Ключ скопирован');
 }
 

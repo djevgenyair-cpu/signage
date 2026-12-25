@@ -2557,16 +2557,17 @@ function subscriptionCard(s, isOwner) {
 
 const fmtRub = (n) => `${n.toLocaleString('ru-RU')}&nbsp;₽`;
 
-/** Форма продления. Если оплата на портале не подключена или портал недоступен, остаются почта и телефон. */
+/** Форма продления: картой или по счёту, что подключено на портале. Если ничего или портал недоступен, остаются почта и телефон. */
 async function bindPay(view) {
   const box = $('#pay', view);
   if (!box) return;
   const contacts = `<p class="muted small">${payText()} После оплаты новый срок появится здесь в течение часа.</p>`;
   let o = await api('/license/pay/offer', { method: 'POST', body: {} }).catch(() => null);
-  if (!o?.enabled) {
+  if (!o?.enabled && !o?.invoice) {
     box.innerHTML = contacts;
     return;
   }
+  const was = o.lastInvoice ?? {};
   box.innerHTML = `
     <form id="pay-form" class="pay-form">
       <label class="fld">Экраны
@@ -2575,15 +2576,42 @@ async function bindPay(view) {
         <label><input type="radio" name="months" value="12" checked><span>Год <em>скидка ${o.yearDiscount}%</em></span><b data-year></b></label>
         <label><input type="radio" name="months" value="1"><span>Месяц</span><b data-month></b></label>
       </fieldset>
-      <label class="fld">Почта для чека
+      ${o.enabled && o.invoice ? `<fieldset class="pay-terms"><legend>Как оплатить</legend>
+        <label><input type="radio" name="method" value="card" checked><span>Картой или по СБП</span></label>
+        <label><input type="radio" name="method" value="invoice"><span>По счёту, для организаций и ИП</span></label>
+      </fieldset>` : ''}
+      ${o.invoice ? `<fieldset class="pay-buyer" data-buyer><legend>Кто платит</legend>
+        <label class="fld">Организация или ИП<input name="buyer" value="${esc(was.buyer)}" maxlength="200" placeholder="ООО «Ромашка»" required></label>
+        <label class="fld">ИНН<input name="inn" value="${esc(was.inn)}" inputmode="numeric" maxlength="12" required></label>
+        <label class="fld">КПП, если есть<input name="kpp" value="${esc(was.kpp)}" maxlength="9"></label>
+      </fieldset>` : ''}
+      <label class="fld"><span data-email-label></span>
         <input name="email" type="email" value="${esc(o.email)}" autocomplete="email" required></label>
       <p class="muted small" data-note></p>
-      <button>Перейти к оплате</button>
+      <button data-submit></button>
       <p class="error" data-error></p>
+      <div class="pay-invoice" data-invoice role="status" hidden></div>
     </form>`;
   const f = $('#pay-form', box);
   const error = $('[data-error]', f);
-  const button = $('button', f);
+  const button = $('[data-submit]', f);
+  const byInvoice = () => (f.elements.method ? f.elements.method.value === 'invoice' : !o.enabled);
+  const method = () => {
+    const buyer = $('[data-buyer]', f);
+    if (buyer) buyer.hidden = buyer.disabled = !byInvoice(); // скрытые поля не мешают отправке
+    button.textContent = byInvoice() ? 'Получить счёт' : 'Перейти к оплате';
+    $('[data-email-label]', f).textContent = byInvoice() ? 'Почта для связи' : 'Почта для чека';
+  };
+  method();
+  f.elements.method?.forEach((r) => (r.onchange = method));
+  const showInvoice = (i) => {
+    const el = $('[data-invoice]', f);
+    el.hidden = false;
+    el.innerHTML = `<b>Счёт № ${i.number} на ${fmtRub(i.amount)}</b>
+      <a href="${esc(i.url)}" target="_blank" rel="noopener">Скачать PDF</a>
+      <span class="muted small">Оплатите его с расчётного счёта организации или ИП. Подписка продлится, когда мы получим деньги: обычно это 1–2 рабочих дня.</span>`;
+  };
+  if (was.unpaid) showInvoice(was);
   const show = () => {
     $('[data-year]', f).innerHTML = fmtRub(o.year);
     $('[data-month]', f).innerHTML = fmtRub(o.month);
@@ -2618,7 +2646,13 @@ async function bindPay(view) {
     button.disabled = true;
     error.textContent = '';
     try {
-      const { url } = await api('/license/pay', { method: 'POST', body: { displays: Number(f.displays.value), months: Number(f.months.value), email: f.email.value } });
+      const body = { displays: Number(f.displays.value), months: Number(f.months.value), email: f.email.value };
+      if (byInvoice()) {
+        showInvoice(await api('/license/pay/invoice', { method: 'POST', body: { ...body, buyer: f.buyer.value, inn: f.inn.value.trim(), kpp: f.kpp.value.trim() } }));
+        button.disabled = false;
+        return;
+      }
+      const { url } = await api('/license/pay', { method: 'POST', body });
       location.href = url;
     } catch (ex) {
       error.textContent = ex.message;

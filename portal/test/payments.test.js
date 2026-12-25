@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildPortal } from '../src/app.js';
+import { rublesInWords, validAccount, validInn } from '../src/invoice.js';
 import { addMonths, sign } from '../src/payments.js';
 import { cloudPrice } from '../src/store.js';
 
@@ -150,7 +151,7 @@ test('уведомление не дошло: портал спрашивает 
 
 test('ошибки: нет настроек, свой сервер, неверные данные, банк не отвечает', async (t) => {
   const off = await start(t, { password: '' });
-  assert.deepEqual((await off.post('/api/pay/offer', { serverId: SERVER, displays: 5 })).data, { ok: true, enabled: false });
+  assert.deepEqual((await off.post('/api/pay/offer', { serverId: SERVER, displays: 5 })).data, { ok: true, enabled: false, invoice: false });
   assert.equal((await off.post('/api/pay/start', { serverId: SERVER })).status, 409);
   assert.equal((await off.post('/api/pay/notify', { TerminalKey: TERMINAL })).status, 403);
 
@@ -165,4 +166,63 @@ test('ошибки: нет настроек, свой сервер, неверн
   const r = await p.pay();
   assert.equal(r.status, 424);
   assert.match(r.data.error, /Банк не принял/);
+});
+
+const REQUISITES = { name: 'ИП Иванов Иван Иванович', inn: '500100732259', ogrnip: '304500116000157', address: 'г. Москва', bank: 'Банк-пример', bik: '044525225',
+  account: '40702 810 0 0000 0000001', corr: '30101810400000000225', contacts: 'info@tveasy.ru' };
+
+test('реквизиты: ИНН, счета и сумма прописью', () => {
+  assert.ok(validInn('7707083893') && validInn('500100732259'));
+  assert.ok(!validInn('7707083894') && !validInn('500100732258') && !validInn('123') && !validInn(''));
+  assert.ok(validAccount('30101810400000000225', '044525225', true));
+  assert.ok(!validAccount('30101810400000000226', '044525225', true));
+  assert.equal(rublesInWords(23_520), 'Двадцать три тысячи пятьсот двадцать рублей 00 копеек');
+  assert.equal(rublesInWords(1_002_001), 'Один миллион две тысячи один рубль 00 копеек');
+  assert.equal(rublesInWords(112_000), 'Сто двенадцать тысяч рублей 00 копеек');
+});
+
+test('счёт для организации: реквизиты, PDF, отметка об оплате', async (t) => {
+  const p = await start(t, { terminalKey: '', password: '' }); // эквайринг не подключён
+  const { token } = (await p.post('/api/admin/login', { login: 'owner', password: 'pw' })).data;
+  const admin = async (method, url, payload) => {
+    const r = await p.app.inject({ method, url: `/api/admin${url}`, payload, headers: { authorization: `Bearer ${token}` } });
+    return { status: r.statusCode, data: r.json() };
+  };
+  const ask = (body = {}) => p.post('/api/pay/invoice', { serverId: SERVER, displays: 5, months: 12, buyer: 'ООО «Ромашка»', inn: '7707083893', kpp: '770701001', email: 'a@b.ru', ...body });
+  assert.equal((await ask()).status, 409, 'реквизиты не заполнены');
+
+  // Верный расчётный счёт для этого БИК подбирается контрольной цифрой.
+  const account = [...Array(10).keys()].map((d) => `40802810${d}00000000001`).find((a) => validAccount(a, REQUISITES.bik));
+  assert.equal((await admin('PUT', '/seller', { ...REQUISITES, account: account.replace(/1$/, '2') })).status, 400, 'опечатка в счёте');
+  assert.equal((await admin('PUT', '/seller', { ...REQUISITES, account: account.replace(/(.{5})/g, '$1 ') })).status, 200);
+
+  const offer = (await p.post('/api/pay/offer', { serverId: SERVER, displays: 5 })).data;
+  assert.deepEqual([offer.enabled, offer.invoice, offer.test], [false, true, false]);
+  assert.equal((await ask({ inn: '7707083894' })).status, 400);
+  assert.equal((await ask({ inn: '500100732259' })).status, 400, 'у ИП нет КПП');
+  assert.equal((await ask({ buyer: '' })).status, 400);
+
+  const first = (await ask()).data;
+  assert.deepEqual([first.number, first.amount], [1, 23_520]);
+  assert.equal((await ask()).data.url, first.url, 'повторный запрос отдаёт тот же счёт');
+  const second = (await ask({ months: 1 })).data;
+  assert.equal(second.number, 2);
+  const pdf = await p.app.inject(new URL(first.url).pathname);
+  assert.equal(pdf.headers['content-type'], 'application/pdf');
+  assert.equal(pdf.rawPayload.subarray(0, 5).toString(), '%PDF-');
+  assert.deepEqual(p.tariff(), [0, null], 'счёт сам ничего не продлевает');
+
+  const id = new URL(first.url).pathname.split('/')[2];
+  assert.equal((await p.app.inject({ method: 'POST', url: `/api/admin/payments/${id}/paid` })).statusCode, 401);
+  assert.equal((await admin('POST', `/payments/${id}/paid`)).data.until, addMonths(day(0), 12));
+  assert.deepEqual(p.tariff(), [5, addMonths(day(0), 12)]);
+  assert.equal((await admin('POST', `/payments/${id}/paid`)).status, 409, 'второй раз не продлевает');
+
+  const id2 = new URL(second.url).pathname.split('/')[2];
+  assert.equal((await admin('POST', `/payments/${id2}/cancel`)).status, 200);
+  assert.equal((await admin('POST', `/payments/${id2}/paid`)).status, 409);
+  assert.deepEqual((await admin('GET', '/payments')).data.map((x) => [x.number, x.status]), [[1, 'paid']]);
+
+  assert.equal((await admin('PUT', '/seller', {})).status, 200);
+  assert.equal((await ask()).status, 409, 'реквизиты очищены: счета выключены');
 });

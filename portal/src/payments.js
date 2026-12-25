@@ -1,15 +1,19 @@
 import crypto from 'node:crypto';
+import { invoicePdf, validAccount, validInn } from './invoice.js';
 import { rateLimiter } from './net.js';
 import { CLOUD, cloudGb, cloudPrice, normalizeEmail, normalizeServerId } from './store.js';
 
 /**
- * Оплата облачной подписки картой или по СБП через интернет-эквайринг Т-Банка.
+ * Оплата облачной подписки: картой или по СБП через интернет-эквайринг Т-Банка и по счёту.
  *
  * Админка облачного сервера просит счёт (/api/pay/start), клиент платит на странице банка, банк присылает
  * уведомление (/api/pay/notify), и срок тарифа продлевается сам. Если уведомление не дошло, портал спрашивает банк
  * (GetState) со страницы /pay/<номер> и раз в несколько минут. Данные карт на портал не попадают.
  *
- * Выключено, пока не заданы TBANK_TERMINAL_KEY, TBANK_PASSWORD и PORTAL_URL.
+ * Карта и СБП выключены, пока не заданы TBANK_TERMINAL_KEY, TBANK_PASSWORD и PORTAL_URL.
+ *
+ * Организации и ИП могут взять счёт (/api/pay/invoice) и оплатить его со своего расчётного счёта. Когда деньги придут, продавец
+ * отмечает счёт оплаченным, и срок продлевается так же. Счета выключены, пока на портале не заполнены реквизиты продавца.
  */
 const API_URL = 'https://securepay.tinkoff.ru/v2';
 const DAY = 86_400_000;
@@ -17,6 +21,10 @@ const CHECK_EVERY = 5 * 60_000;
 /** Столько ждём оплату: ссылка банка живёт сутки, платёж по СБП может дойти позже. */
 const CHECK_DAYS = 3;
 const FAILED = ['CANCELED', 'DEADLINE_EXPIRED'];
+/** Реквизиты продавца для счёта. */
+const SELLER = ['name', 'inn', 'ogrnip', 'address', 'bank', 'bik', 'account', 'corr', 'contacts'];
+/** Неоплаченных счетов на один сервер: номера счетов не должны расходоваться впустую. */
+const MAX_OPEN_INVOICES = 10;
 const REFUNDED = ['REFUNDED', 'PARTIAL_REFUNDED', 'REVERSED', 'PARTIAL_REVERSED'];
 
 export const paySettings = (env = process.env) => ({
@@ -46,6 +54,7 @@ const screens = (n) => `${n} ${{ one: 'экран', few: 'экрана' }[new In
 const period = (months) => (months === 12 ? '1 год' : '1 месяц');
 const rub = (kopecks) => `${(kopecks / 100).toLocaleString('ru-RU')} ₽`;
 const ruDay = (day) => day.split('-').reverse().join('.');
+const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/ +/g, ' ').trim().slice(0, max);
 
 export function registerPayments(app, store, { page, esc, clock, publicUrl, settings = paySettings(), fetchImpl = globalThis.fetch }) {
   const { db, log, PortalError } = store;
@@ -66,6 +75,13 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     );
     CREATE INDEX IF NOT EXISTS payments_server ON payments(server_id);
   `);
+  // У счёта есть номер и покупатель, у платежа картой они пустые.
+  const cols = db.prepare('PRAGMA table_info(payments)').all().map((c) => c.name);
+  for (const [col, type] of [['number', 'INTEGER'], ['buyer', 'TEXT'], ['inn', 'TEXT'], ['kpp', 'TEXT']]) {
+    if (!cols.includes(col)) db.exec(`ALTER TABLE payments ADD COLUMN ${col} ${type}`);
+  }
+  const seller = () => Object.fromEntries(SELLER.map((k) => [k, db.prepare('SELECT value FROM settings WHERE key = ?').get(`seller_${k}`)?.value ?? '']));
+  const invoices = () => !!seller().account; // реквизиты сохраняются только целиком
   const base = publicUrl.replace(/\/+$/, '');
   const enabled = !!(settings.terminalKey && settings.password && /^https?:/.test(base));
   const test = settings.terminalKey.endsWith('DEMO');
@@ -90,6 +106,12 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
 
   const storageKeys = (serverId) => db.prepare("SELECT coalesce(sum(storage_gb), 0) AS gb FROM codes WHERE server_id = ? AND status = 'active'").get(serverId).gb;
   const price = (serverId, displays, months) => cloudPrice(displays, storageKeys(serverId), months);
+
+  const termOf = (v) => {
+    const months = Number(v);
+    if (months !== 1 && months !== 12) throw new PortalError(400, 'Срок: месяц или год');
+    return months;
+  };
 
   /** Число экранов в счёте: пока тариф действует, продлевается он же, иначе — сколько выбрал клиент. */
   function displaysFor(serverId, wanted) {
@@ -167,15 +189,16 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     if (!limit(req.ip)) throw new PortalError(429, 'Слишком много запросов. Повторите через минуту');
   };
 
-  // { serverId, displays } → цены для карточки «Подписка». enabled: false — оплата на портале не настроена.
+  // { serverId, displays } → цены для карточки «Подписка». enabled — карта и СБП, invoice — счёт для организаций и ИП.
   app.post('/api/pay/offer', async (req) => {
     limited(req);
-    if (!enabled) return { ok: true, enabled };
+    const invoice = invoices();
+    if (!enabled && !invoice) return { ok: true, enabled, invoice };
     const serverId = normalizeServerId(req.body?.serverId);
     if (!serverId) throw new PortalError(400, 'Неверный номер сервера');
     const { displays, fixed } = displaysFor(serverId, req.body?.displays);
     return {
-      ok: true, enabled, test, displays, fixed, minDisplays: CLOUD.minDisplays, maxDisplays: CLOUD.maxDisplays, yearDiscount: CLOUD.yearDiscount,
+      ok: true, enabled, invoice, test: enabled && test, displays, fixed, minDisplays: CLOUD.minDisplays, maxDisplays: CLOUD.maxDisplays, yearDiscount: CLOUD.yearDiscount,
       storageGb: cloudGb(displays) + storageKeys(serverId), month: price(serverId, displays, 1), year: price(serverId, displays, 12),
     };
   });
@@ -187,8 +210,7 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     const b = req.body || {};
     const serverId = normalizeServerId(b.serverId);
     if (!serverId) throw new PortalError(400, 'Неверный номер сервера');
-    const months = Number(b.months);
-    if (months !== 1 && months !== 12) throw new PortalError(400, 'Срок: месяц или год');
+    const months = termOf(b.months);
     const email = normalizeEmail(b.email);
     if (!email) throw new PortalError(400, 'Укажите почту для чека');
     const { displays } = displaysFor(serverId, b.displays);
@@ -215,6 +237,50 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     }
   });
 
+  // { serverId, displays, months, buyer, inn, kpp, email } → { number, url } — счёт в PDF.
+  app.post('/api/pay/invoice', async (req) => {
+    limited(req);
+    if (!invoices()) throw new PortalError(409, 'Счета пока не подключены. Напишите на info@tveasy.ru');
+    const b = req.body || {};
+    const serverId = normalizeServerId(b.serverId);
+    if (!serverId) throw new PortalError(400, 'Неверный номер сервера');
+    const months = termOf(b.months);
+    const buyer = clean(b.buyer, 200);
+    const inn = clean(b.inn, 20);
+    const kpp = clean(b.kpp, 20);
+    const email = normalizeEmail(b.email);
+    if (buyer.length < 3) throw new PortalError(400, 'Укажите название организации или ИП');
+    if (!validInn(inn)) throw new PortalError(400, 'Проверьте ИНН: 10 цифр у организации, 12 у ИП');
+    if (kpp && (inn.length === 12 || !/^\d{4}[\dA-Z]{2}\d{3}$/.test(kpp))) throw new PortalError(400, 'Проверьте КПП: 9 знаков, у ИП его нет');
+    if (!email) throw new PortalError(400, 'Укажите почту');
+    const { displays } = displaysFor(serverId, b.displays);
+    const amount = price(serverId, displays, months) * 100;
+    const open = db.prepare("SELECT * FROM payments WHERE server_id = ? AND number IS NOT NULL AND status = 'new'").all(serverId);
+    // Повторный запрос с теми же данными отдаёт тот же счёт.
+    let p = open.find((o) => o.displays === displays && o.months === months && o.amount === amount && o.buyer === buyer && o.inn === inn && o.kpp === kpp);
+    if (!p) {
+      if (open.length >= MAX_OPEN_INVOICES) throw new PortalError(429, 'Слишком много неоплаченных счетов. Напишите на info@tveasy.ru');
+      const id = crypto.randomBytes(16).toString('hex');
+      db.prepare(`INSERT INTO payments (id, server_id, displays, months, amount, email, created_at, buyer, inn, kpp, number)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT coalesce(max(number), 0) + 1 FROM payments))`)
+        .run(id, serverId, displays, months, amount, email, new Date(clock()).toISOString(), buyer, inn, kpp);
+      p = byId(id);
+      log(`server:${serverId}`, 'invoice', `счёт № ${p.number}, ${buyer}, ${rub(amount)}, ${screens(displays)}, ${period(months)}`);
+    }
+    return { ok: true, number: p.number, amount: p.amount / 100, url: `${base || `${req.protocol}://${req.host}`}/pay/${p.id}/invoice.pdf` };
+  });
+
+  app.get('/pay/:id/invoice.pdf', async (req, reply) => {
+    limited(req);
+    const p = byId(req.params.id);
+    if (!p?.number || !invoices()) throw new PortalError(404, 'Счёт не найден');
+    const pdf = await invoicePdf({
+      seller: seller(), buyer: { name: p.buyer, inn: p.inn, kpp: p.kpp },
+      invoice: { number: p.number, date: new Date(p.created_at), title: `Подписка на облачный сервер TVEasy: ${screens(p.displays)}, ${period(p.months)}`, amount: p.amount / 100 },
+    });
+    return reply.type('application/pdf').header('Cache-Control', 'no-store').header('Content-Disposition', `inline; filename="tveasy-invoice-${p.number}.pdf"`).send(pdf);
+  });
+
   // Уведомление банка. Любой ответ, кроме OK, банк считает ошибкой и присылает уведомление снова.
   app.post('/api/pay/notify', async (req, reply) => {
     const b = req.body || {};
@@ -233,7 +299,7 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
   app.get('/pay/:id', async (req, reply) => {
     limited(req);
     let p = byId(req.params.id);
-    if (!p) throw new PortalError(404, 'Платёж не найден');
+    if (!p || p.number) throw new PortalError(404, 'Платёж не найден');
     await check(p).catch((e) => req.log.warn(e.message));
     p = byId(p.id);
     const back = p.return_url ? `<p><a href="${esc(p.return_url)}">Вернуться в админку</a></p>` : '<p class="muted">Вернитесь в админку своего сервера.</p>';
@@ -248,11 +314,54 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
       .send(p.status === 'new' ? html.replace('</head>', '<meta http-equiv="refresh" content="7"></head>') : html);
   });
 
+  const openInvoice = (id) => {
+    const p = byId(id);
+    if (!p?.number) throw new PortalError(404, 'Счёт не найден');
+    if (p.status !== 'new') throw new PortalError(409, 'Счёт уже оплачен или отменён');
+    return p;
+  };
+  // Деньги по счёту пришли: срок продлевается.
+  app.post('/api/admin/payments/:id/paid', async (req) => {
+    const p = openInvoice(req.params.id);
+    settle(p.id);
+    return { until: byId(p.id).until };
+  });
+  app.post('/api/admin/payments/:id/cancel', async (req) => {
+    const p = openInvoice(req.params.id);
+    db.prepare("UPDATE payments SET status = 'failed' WHERE id = ?").run(p.id);
+    log('admin', 'invoice-cancel', `счёт № ${p.number}, ${p.buyer}`);
+    return { ok: true };
+  });
+
+  app.get('/api/admin/seller', async () => seller());
+  // Реквизиты для счетов; все поля пустые — счета выключены.
+  app.put('/api/admin/seller', async (req) => {
+    const s = Object.fromEntries(SELLER.map((k) => [k, clean(req.body?.[k], 300)]));
+    for (const k of ['inn', 'ogrnip', 'bik', 'account', 'corr']) s[k] = s[k].replace(/\s/g, '');
+    if (Object.values(s).some(Boolean)) {
+      const need = (ok, message) => {
+        if (!ok) throw new PortalError(400, message);
+      };
+      need(s.name && s.address && s.bank, 'Укажите ИП, адрес и банк');
+      need(validInn(s.inn), 'Проверьте ИНН: в нём опечатка');
+      need(!s.ogrnip || /^(\d{13}|\d{15})$/.test(s.ogrnip), 'ОГРНИП: 15 цифр');
+      need(/^\d{9}$/.test(s.bik), 'БИК: 9 цифр');
+      need(validAccount(s.corr, s.bik, true), 'Проверьте корреспондентский счёт и БИК: они не подходят друг к другу');
+      need(validAccount(s.account, s.bik), 'Проверьте расчётный счёт и БИК: они не подходят друг к другу');
+    }
+    for (const [k, v] of Object.entries(s)) {
+      db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(`seller_${k}`, v);
+    }
+    log('admin', 'seller', s.account ? `реквизиты для счетов: ${s.name}` : 'счета выключены');
+    return { ok: true };
+  });
+
   app.get('/api/admin/payments', async () =>
-    db.prepare(`SELECT p.id, p.server_id AS serverId, p.displays, p.months, p.amount, p.email, p.status, p.until, p.created_at AS createdAt, p.paid_at AS paidAt,
+    db.prepare(`SELECT p.id, p.server_id AS serverId, p.displays, p.months, p.amount, p.email, p.status, p.until, p.created_at AS createdAt, p.paid_at AS paidAt, p.number, p.buyer, p.inn,
                        s.customer_id AS customerId, cu.name AS customer
                 FROM payments p LEFT JOIN servers s ON s.server_id = p.server_id LEFT JOIN customers cu ON cu.id = s.customer_id
-                WHERE p.status IN ('paid', 'refunded') ORDER BY p.paid_at DESC LIMIT 300`).all());
+                WHERE p.status IN ('paid', 'refunded') OR (p.number IS NOT NULL AND p.status = 'new')
+                ORDER BY p.status = 'new' DESC, coalesce(p.paid_at, p.created_at) DESC LIMIT 300`).all());
 
   async function checkAll() {
     const since = new Date(clock() - CHECK_DAYS * DAY).toISOString();

@@ -15,7 +15,7 @@ import { DEFAULT_LICENSE_PORTAL_URL, TRUSTED_LICENSE_KEYS } from './license-keys
  * (account — e-mail аккаунта клиента на портале, maxStorageGb — место на облачном
  * сервере, storageUntil — до какого дня оплачен его тариф, demoUntil — конец
  * бесплатного демо: см. storage.js).
- * Подпись проверяется открытыми ключами из license-keys.js (и LICENSE_PUBLIC_KEY, если задан).
+ * Подпись проверяется открытыми ключами из license-keys.js.
  * Файл действует только на сервере с тем же serverId. Лицензия бессрочная: срока у неё нет.
  *
  * Код активации (TVE-XXXX-XXXX-XXXX-XXXX, у ключей до переименования — SSG-…) сервер отправляет на портал (LICENSE_PORTAL_URL)
@@ -40,9 +40,7 @@ export function normalizeCode(input) {
 }
 
 function publicKeys() {
-  const list = [...TRUSTED_LICENSE_KEYS];
-  if (process.env.LICENSE_PUBLIC_KEY) list.push(process.env.LICENSE_PUBLIC_KEY);
-  return list.map((k) => crypto.createPublicKey({ key: b64u(k.trim()), format: 'der', type: 'spki' }));
+  return TRUSTED_LICENSE_KEYS.map((k) => crypto.createPublicKey({ key: b64u(k.trim()), format: 'der', type: 'spki' }));
 }
 
 /**

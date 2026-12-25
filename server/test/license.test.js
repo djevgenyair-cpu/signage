@@ -132,9 +132,9 @@ test('сервер: лимит экранов при привязке и заг�
   const dir = tmp();
   const port = 20000 + Math.floor(Math.random() * 20000);
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const srv = spawn(process.execPath, [path.join(here, '..', 'src', 'index.js')], {
+  const srv = spawn(process.execPath, [path.join(here, '..', 'test-support', 'with-key.js')], {
     env: { ...process.env, DATA_DIR: dir, PORT: String(port), HOST: '127.0.0.1', DISCOVERY: 'off',
-      ADMIN_LOGIN: 'admin', ADMIN_PASSWORD: 'secret', LICENSE_PUBLIC_KEY: PUB, LICENSE_PORTAL_URL: '', LOG_LEVEL: 'warn' },
+      ADMIN_LOGIN: 'admin', ADMIN_PASSWORD: 'secret', TEST_LICENSE_KEY: PUB, LICENSE_PORTAL_URL: '', LOG_LEVEL: 'warn' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   t.after(() => srv.kill());
@@ -221,4 +221,10 @@ test('сервер: лимит экранов при привязке и заг�
   const noPortal = await call('/api/admin/license/activate', { method: 'POST', token, body: { code: 'SSG-7KQ2-M9XA-4TPL-H8RD' } });
   assert.equal(noPortal.status, 400);
   assert.match(noPortal.data.error, /LICENSE_PORTAL_URL/);
+});
+
+test('ключ проверки лицензий нельзя подставить настройкой сервера', () => {
+  process.env.LICENSE_PUBLIC_KEY = PUB;
+  assert.match(verifyLicense(issue({ serverId: 'abc', maxDisplays: 99 }), 'abc').error, /не сходится/);
+  delete process.env.LICENSE_PUBLIC_KEY;
 });

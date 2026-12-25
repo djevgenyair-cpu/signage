@@ -13,7 +13,7 @@ function newPairCode(db) {
 }
 
 export default async function playerRoutes(app, { ctx }) {
-  const { db, auth, license, pairing, mediaDir } = ctx;
+  const { db, auth, license, excess, pairing, mediaDir } = ctx;
 
   // По этому ответу сервер узнаёт сам себя, когда проверяет внешний адрес из настроек.
   app.get('/hello', async () => ({ signage: 1, serverId: auth.serverId }));
@@ -60,7 +60,7 @@ export default async function playerRoutes(app, { ctx }) {
       "UPDATE displays SET last_seen = datetime('now'), ip = ?, platform = coalesce(?, platform), app_version = coalesce(?, app_version) WHERE id = ?",
     ).run(req.ip, req.headers['x-player-platform'] ?? null, req.headers['x-player-version'] ?? null, d.id);
     if (!d.paired) return { status: 'pending', pairCode: d.pair_code, serverId: auth.serverId };
-    return { status: 'ok', serverId: auth.serverId, ...buildManifest(db, d) };
+    return { status: 'ok', serverId: auth.serverId, ...excess.manifest(d, () => buildManifest(db, d)) };
   });
 
   app.get('/media/:id', async (req, reply) => {

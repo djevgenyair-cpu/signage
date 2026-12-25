@@ -32,7 +32,7 @@ const norm = (s) => String(s ?? '').trim().toLocaleLowerCase('ru');
 const nameTaken = (rows, name, exceptId = null) => rows.some((r) => r.id !== exceptId && norm(r.name) === norm(name));
 
 export default async function adminRoutes(app, { ctx }) {
-  const { db, auth, license, pairing, storage, mediaDir } = ctx;
+  const { db, auth, license, excess, pairing, storage, mediaDir } = ctx;
   const pairedCount = () => db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n;
   const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s ?? '').trim());
 
@@ -158,6 +158,7 @@ export default async function adminRoutes(app, { ctx }) {
   // ---------- Лицензия ----------
   const licenseInfo = () => {
     const l = license.license;
+    const over = excess.state();
     return {
       serverId: auth.serverId,
       maxDisplays: license.maxDisplays,
@@ -166,6 +167,8 @@ export default async function adminRoutes(app, { ctx }) {
       maxStorageGb: license.cloud ? license.maxStorageGb : null,
       usedDisplays: pairedCount(),
       usedUsers: 1 + auth.userCount,
+      freezeAt: over.freezeAt,
+      frozen: over.frozen,
       license: l && { licenseId: l.licenseId, customer: l.customer, account: l.account, codes: l.codes, issuedAt: l.issuedAt },
       problem: license.problem,
       portalUrl: license.portalUrl || null,
@@ -686,8 +689,10 @@ export default async function adminRoutes(app, { ctx }) {
     return Number(v);
   };
 
-  app.get('/displays', async () =>
-    db
+  // over — экран сверх лицензии: null, 'grace' (работает до freezeAt) или 'frozen' (обновления остановлены).
+  app.get('/displays', async () => {
+    const over = excess.state();
+    return db
       .prepare(
         `SELECT d.id, d.name, d.group_id AS groupId, g.name AS groupName, d.playlist_id AS playlistId, d.muted,
                 d.platform, d.app_version AS appVersion,
@@ -696,8 +701,9 @@ export default async function adminRoutes(app, { ctx }) {
          FROM displays d LEFT JOIN display_groups g ON g.id = d.group_id
          WHERE d.paired = 1 ORDER BY d.name`,
       )
-      .all(),
-  );
+      .all()
+      .map((d) => (over.ids.has(d.id) ? { ...d, over: over.frozen ? 'frozen' : 'grace', freezeAt: over.freezeAt } : { ...d, over: null }));
+  });
 
   // Ожидающие подключения: плееры, которые нашли сервер и показывают код, но ещё не добавлены.
   // Плеер в ожидании опрашивает сервер раз в несколько секунд; молчащие дольше 2 минут не показываем.

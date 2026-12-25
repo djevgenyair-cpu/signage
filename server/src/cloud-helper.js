@@ -81,7 +81,7 @@ export function dockerApi(socketPath = '/var/run/docker.sock') {
 /**
  * docker — функция из dockerApi (в тестах своя). settings:
  *   root, hostRoot — папка помощника внутри контейнера и на самом NAS; image — образ серверов;
- *   portalUrl, domain, lanHost, bind, portFrom, portTo, maxServers, minFreeGb, licenseKey, tz.
+ *   portalUrl, domain, lanHost, bind, portFrom, portTo, maxServers, minFreeGb, tz.
  */
 export function createHelper({ docker, settings: s, log = console, probe = probeServer, now = () => Date.now(), freeGb = diskFreeGb }) {
   const stateFile = path.join(s.root, 'helper.json');
@@ -127,7 +127,6 @@ export function createHelper({ docker, settings: s, log = console, probe = probe
         `LICENSE_PORTAL_URL=${s.portalUrl}`,
         `ADMIN_LOGIN=${d.login}`,
         `ADMIN_PASSWORD_HASH=${d.passHash}`,
-        ...(s.licenseKey ? [`LICENSE_PUBLIC_KEY=${s.licenseKey}`] : []),
       ],
       ExposedPorts: { '8080/tcp': {} },
       HostConfig: {
@@ -352,7 +351,7 @@ async function main() {
     settings: {
       root, hostRoot, image: self.Image, portalUrl, domain, lanHost,
       bind: env('BIND', '0.0.0.0'), portFrom: num('PORT_FROM', 8201), portTo: num('PORT_TO', 8299),
-      maxServers: num('MAX_SERVERS', 20), minFreeGb: num('MIN_FREE_GB', 20), licenseKey: env('LICENSE_PUBLIC_KEY'), tz: env('TZ', 'Europe/Moscow'),
+      maxServers: num('MAX_SERVERS', 20), minFreeGb: num('MIN_FREE_GB', 20), tz: env('TZ', 'Europe/Moscow'),
     },
   });
 

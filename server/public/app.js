@@ -408,6 +408,8 @@ async function viewDisplays(view) {
   const curGroup = groups.find((g) => String(g.id) === displayGroup) || null;
   const inView = (d) => displayGroup === 'all' || (displayGroup === 'none' ? d.groupId == null : String(d.groupId) === displayGroup);
   const displays = allDisplays.filter(inView);
+  const over = allDisplays.filter((d) => d.over);
+  const overNote = over.length ? `<p class="warn-text">${overText(over.length, { frozen: over[0].over === 'frozen', freezeAt: over[0].freezeAt })}</p>` : '';
   const isOnline = (d) => d.seenAgo != null && d.seenAgo < 90;
   const NO_PLAYLIST = '— по расписанию группы —';
   const title = displayGroup === 'all' ? 'Все экраны' : displayGroup === 'none' ? 'Без группы' : curGroup.name;
@@ -459,6 +461,7 @@ async function viewDisplays(view) {
         <section class="card">
           <h2>${esc(title)} (${displays.length})</h2>
           ${displays.length === 0 ? `<p class="muted">${allDisplays.length ? 'В этой группе нет экранов.' : 'Пока нет привязанных экранов.'}</p>` : `
+          ${overNote}
           <div class="dlist">
             <div class="dhead"><span></span><span>Экран</span><span>Группа</span><span>Плейлист</span><span>Сейчас играет</span><span title="Звук">Звук</span><span></span></div>
             ${displays.map((d) => `
@@ -470,6 +473,7 @@ async function viewDisplays(view) {
                     <input class="inline-edit" value="${esc(d.name)}" data-f="name" title="Название экрана — нажмите, чтобы изменить">
                     <div class="muted small d-meta">${isOnline(d) ? '<span class="ok-text">онлайн</span>' : `<span title="Последняя связь">${d.lastSeen ? `был ${esc(fmtDateTime(fromSqlUtc(d.lastSeen)))}` : 'не в сети'}</span>`}
                       · ${esc([d.platform, d.appVersion].filter(Boolean).join(' ') || '—')}${d.ip ? ` · ${esc(d.ip)}` : ''}</div>
+                    ${d.over ? `<div class="small warn-text">${d.over === 'frozen' ? 'нет лицензии, без обновлений' : 'не хватает лицензии'}</div>` : ''}
                   </div>
                 </div>
                 <select data-f="groupId" title="Группа">${options(groups, d.groupId, '— без группы —')}</select>
@@ -2507,6 +2511,14 @@ function bindAdminsCard(view) {
 }
 
 // ---------------- Лицензия ----------------
+/** Экранов больше, чем лицензий: что с ними будет. o — { frozen, freezeAt }. */
+function overText(n, o) {
+  return `Экранов больше, чем лицензий, на ${n}. ${o.frozen
+    ? 'Экраны, добавленные последними, показывают последний плейлист без обновлений.'
+    : `До ${esc(fmtDateTime(new Date(o.freezeAt)))} все работают как обычно, потом экраны, добавленные последними, перестанут получать обновления.`}
+    Добавьте лицензии или удалите лишние экраны.`;
+}
+
 function licenseCard(lic) {
   const over = lic.usedDisplays > lic.maxDisplays;
   const l = lic.license;
@@ -2518,8 +2530,7 @@ function licenseCard(lic) {
           <span class="muted small">свободно: ${Math.max(0, lic.maxDisplays - lic.usedDisplays)}</span></div>
         <div><span class="muted small">Администраторы</span><b>${lic.usedUsers} из ${lic.maxUsers}</b></div>
       </div>
-      ${over ? `<p class="warn-text">Экранов подключено больше, чем лицензий. Они продолжают работать, но новый экран
-        добавить нельзя, пока не добавите лицензии или не удалите лишние экраны.</p>` : ''}
+      ${over ? `<p class="warn-text">${overText(lic.usedDisplays - lic.maxDisplays, lic)}</p>` : ''}
       ${l ? `<p class="muted small">Лицензия ${esc(l.licenseId)}${l.customer ? ` · ${esc(l.customer)}` : ''}${l.account ? ` · аккаунт <b>${esc(l.account)}</b>` : ''}
         · обновлена ${esc(l.issuedAt.slice(0, 10))}</p>
         ${l.codes.length ? `<details class="license-codes"><summary>Активированные коды: ${l.codes.length}</summary>

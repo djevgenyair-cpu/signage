@@ -155,9 +155,9 @@ test('сервер TVEasy активирует код на портале и п�
   t.after(() => app.close());
   const dir = tmp();
   const port = 20000 + Math.floor(Math.random() * 20000);
-  const srv = spawn(process.execPath, [path.join(here, '..', '..', 'server', 'src', 'index.js')], {
+  const srv = spawn(process.execPath, [path.join(here, '..', '..', 'server', 'test-support', 'with-key.js')], {
     env: { ...process.env, DATA_DIR: dir, PORT: String(port), HOST: '127.0.0.1', DISCOVERY: 'off', ADMIN_LOGIN: 'Test@Example.ru', ADMIN_PASSWORD: 'secret',
-      LICENSE_PUBLIC_KEY: signingKey.publicKey, LICENSE_PORTAL_URL: base, LOG_LEVEL: 'warn' },
+      TEST_LICENSE_KEY: signingKey.publicKey, LICENSE_PORTAL_URL: base, LOG_LEVEL: 'warn' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   t.after(() => srv.kill());

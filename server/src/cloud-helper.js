@@ -337,7 +337,7 @@ async function main() {
     process.exit(1);
   };
   if (!URL.canParse(portalUrl)) fail('Укажите PORTAL_URL: адрес портала, например http://192.168.1.10:8090');
-  if (!token) fail('Укажите HELPER_TOKEN: код из портала, раздел «Демо»');
+  if (!token) fail('Укажите HELPER_TOKEN: код из портала, раздел «Облако»');
   if (domain ? !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain) : !/^[a-zA-Z0-9.-]+$/.test(lanHost)) fail('Укажите DOMAIN (tveasy.ru) или, для своей сети, LAN_HOST (IP этого NAS)');
 
   const docker = dockerApi();

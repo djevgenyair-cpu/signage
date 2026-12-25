@@ -3,36 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Портал лицензий — TVEasy</title>
+  <title>Портал TVEasy</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <main id="login" class="card narrow" hidden>
-    <h1>Портал лицензий TVEasy</h1>
-    <form id="login-form" class="grid">
+  <main id="login" hidden>
+    <img src="/logo-dark.svg" alt="TVEasy" width="157" height="36">
+    <form id="login-form" class="card grid">
+      <h1>Вход в портал</h1>
       <label>Логин<input name="login" autocomplete="username" required></label>
       <label>Пароль<input name="password" type="password" autocomplete="current-password" required></label>
-      <p class="error" id="login-error"></p>
+      <p class="error" id="login-error" role="alert"></p>
       <button>Войти</button>
     </form>
   </main>
   <div id="app" hidden>
-    <header class="top">
-      <b>Портал лицензий TVEasy</b>
-      <nav>
-        <a href="#keys">Ключи</a>
-        <a href="#customers">Клиенты</a>
-        <a href="#servers">Серверы</a>
-        <a href="#demo">Демо</a>
-        <a href="#log">Журнал</a>
-        <a href="#settings">Настройки</a>
+    <aside class="side">
+      <a class="logo" href="#home"><img src="/logo-dark.svg" alt="TVEasy, портал лицензий" width="140" height="32"></a>
+      <button id="menu-toggle" aria-expanded="false" aria-controls="side-nav">Меню</button>
+      <nav id="side-nav" aria-label="Разделы">
+        <a href="#home"><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>Обзор</a>
+        <a href="#customers"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.4-4 3-6 6.5-6s6.1 2 6.5 6M16 5a3.5 3.5 0 0 1 0 6.500M18 14.500c2 .8 3.2 2.7 3.5 5.5"/></svg>Клиенты</a>
+        <a href="#cloud"><svg viewBox="0 0 24 24"><path d="M7 19a4.5 4.5 0 0 1-.5-9 6 6 0 0 1 11.5 1.500A3.8 3.8 0 0 1 17.5 19z"/></svg>Облако</a>
+        <a href="#servers"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.500h.01M7 16.500h.01M12 7.500h5M12 16.500h5"/></svg>Серверы</a>
+        <a href="#keys"><svg viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4.5"/><path d="m11.5 12 8-8M16 7.500l3 3"/></svg>Ключи</a>
+        <a href="#payments"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg>Платежи</a>
+        <a href="#log"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Журнал</a>
+        <a href="#settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Настройки</a>
+        <button id="logout"><svg viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg>Выйти</button>
       </nav>
-      <button class="secondary" id="logout">Выйти</button>
-    </header>
-    <div id="view"></div>
+    </aside>
+    <main id="view"></main>
   </div>
-  <div id="toast" hidden></div>
+  <div id="menu" popover></div>
+  <div id="toast" role="status" popover="manual"></div>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -65,7 +65,8 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   // Офлайн-активация: сервер без интернета показывает ссылку, её открывают на телефоне или другом компьютере.
   const page = (title, body) => `<!doctype html><html lang="ru"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"></head><body class="public"><main class="card narrow">${body}</main></body></html>`;
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"></head><body class="public">
+    <picture class="brand"><source srcset="/logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="/logo.svg" alt="TVEasy"></picture><main class="card narrow">${body}</main></body></html>`;
   const activateForm = (code, server, error, transfer) => page('Активация лицензии', `
     <h1>Активация лицензии</h1>
     <p class="muted">Для сервера без интернета. Введите код и номер сервера (он показан в админке сервера:
@@ -214,6 +215,9 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     };
   });
 
+  /** Имя и адрес облачного сервера, который создал портал. */
+  const placeOf = (serverId) => db.prepare('SELECT name, url FROM demos WHERE server_id = ? AND gone_at IS NULL').get(serverId) ?? { name: null, url: null };
+
   // Серверы с ключами клиента и те, где он входил в админку: облачному серверу тариф задают и до первого ключа.
   const serversOf = (customerId) => db
     .prepare(`SELECT s.server_id AS serverId, s.last_seen AS lastSeen, coalesce(sum(c.displays), 0) AS displays,
@@ -269,7 +273,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     const active = db.prepare("SELECT count(*) AS n FROM codes WHERE customer_id = ? AND status = 'active'").get(c.id).n;
     if (active) throw new PortalError(409, `У клиента активированных ключей: ${active}. Сначала отвяжите или отзовите их`);
     const cloud = db.prepare('SELECT name FROM demos WHERE customer_id = ? AND gone_at IS NULL').get(c.id);
-    if (cloud) throw new PortalError(409, `У клиента есть облачный сервер ${cloud.name}. Сначала удалите его в разделе «Демо»`);
+    if (cloud) throw new PortalError(409, `У клиента есть облачный сервер ${cloud.name}. Сначала удалите его в разделе «Облако»`);
     const keys = db.prepare('SELECT count(*) AS n FROM codes WHERE customer_id = ?').get(c.id).n;
     db.prepare('DELETE FROM customers WHERE id = ?').run(c.id);
     log('admin', 'customer-delete', `${c.name}, № ${c.number}${c.email ? ` (${c.email})` : ''}${keys ? `, ключей без клиента: ${keys}` : ''}`);
@@ -290,7 +294,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       .map((s) => {
         const { maxDisplays, maxUsers, maxStorageGb = null } = store.licenseFor(s.serverId).license;
         const { cloud, paid, gb, displays: tariffDisplays, until } = store.cloudOf(s.serverId);
-        return { ...s, maxDisplays, maxUsers, maxStorageGb, cloud, tariffGb: gb, tariffDisplays, tariffUntil: until, tariffPaid: paid, offline: store.isOffline(s.serverId), copy: store.checks.copyOf(s.serverId) };
+        return { ...s, ...placeOf(s.serverId), tariff: store.tariffOf(s.serverId), maxDisplays, maxUsers, maxStorageGb, cloud, tariffGb: gb, tariffDisplays, tariffUntil: until, tariffPaid: paid, offline: store.isOffline(s.serverId), copy: store.checks.copyOf(s.serverId) };
       });
     return { ...c, servers };
   });
@@ -398,7 +402,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
         const { maxDisplays, maxUsers } = store.licenseFor(s.serverId).license;
         const places = store.checks.places(s.serverId);
         const c = s.customerId ? owner.get(s.customerId) : null;
-        return { ...s, cloud: !!s.cloud, offline: !!s.offline, customer: c?.name ?? null, customerNumber: c?.number ?? null, maxDisplays, maxUsers, tariff: store.tariffOf(s.serverId),
+        return { ...s, ...placeOf(s.serverId), cloud: !!s.cloud, offline: !!s.offline, customer: c?.name ?? null, customerNumber: c?.number ?? null, maxDisplays, maxUsers, tariff: store.tariffOf(s.serverId),
           copy: store.checks.copyOf(s.serverId), places, claimed: places.some((p) => p.retired) };
       })
       .sort((a, b) => !!b.copy - !!a.copy);
@@ -424,10 +428,10 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     const keys = db.prepare("SELECT count(*) AS n FROM codes WHERE server_id = ? AND status = 'active'").get(serverId).n;
     if (keys) throw new PortalError(409, `На сервере активированных ключей: ${keys}. Сначала отвяжите или отзовите их в разделе «Ключи»`);
     const cloud = db.prepare('SELECT name, gone_at AS goneAt FROM demos WHERE server_id = ? ORDER BY gone_at IS NULL DESC').get(serverId);
-    if (cloud && !cloud.goneAt) throw new PortalError(409, `Облачный сервер ${cloud.name} ещё существует. Сначала удалите его и сотрите данные в разделе «Демо»`);
+    if (cloud && !cloud.goneAt) throw new PortalError(409, `Облачный сервер ${cloud.name} ещё существует. Сначала удалите его и сотрите данные в разделе «Облако»`);
     if (!cloud && store.cloudOf(serverId).paid) throw new PortalError(409, 'У сервера действует облачный тариф. Сначала снимите его в карточке клиента: поставьте 0 экранов');
     const invoice = db.prepare("SELECT number FROM payments WHERE server_id = ? AND number IS NOT NULL AND status = 'new'").get(serverId);
-    if (invoice) throw new PortalError(409, `На сервер выписан неоплаченный счёт № ${invoice.number}. Сначала отмените его в разделе «Настройки»`);
+    if (invoice) throw new PortalError(409, `На сервер выписан неоплаченный счёт № ${invoice.number}. Сначала отмените его в разделе «Платежи»`);
     store.checks.reset(serverId);
     db.prepare('DELETE FROM servers WHERE server_id = ?').run(serverId);
     log('admin', 'server-delete', `сервер ${serverId}`);

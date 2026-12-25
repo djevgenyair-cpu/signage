@@ -26,8 +26,11 @@ function toast(msg) {
   const t = $('#toast');
   t.textContent = msg;
   t.hidden = false;
+  // popover показывает сообщение поверх открытых окон; старым браузерам хватит z-index.
+  t.hidePopover?.();
+  t.showPopover?.();
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (t.hidden = true), 3500);
+  toast.timer = setTimeout(() => { t.hidePopover?.(); t.hidden = true; }, 3500);
 }
 
 /** Оборачивает обработчик: ошибки показываются всплывашкой. */
@@ -65,8 +68,8 @@ function inlineInput(place, { placeholder, className = '', onSubmit }) {
   li.innerHTML = `
     <div class="row nowrap" style="gap:4px">
       <input class="grow" placeholder="${esc(placeholder)}">
-      <button data-ok title="Создать">✓</button>
-      <button class="secondary" data-cancel title="Отмена">✕</button>
+      <button class="icon" data-ok title="Создать">${ic('check')}</button>
+      <button class="secondary icon" data-cancel title="Отмена">${ic('close')}</button>
     </div>
     <div class="error small"></div>`;
   place(li);
@@ -110,6 +113,14 @@ const ICONS = {
   alert: '<path d="M12 8.5v4.5m0 3v.3M10.3 4.6 3.4 17a2 2 0 0 0 1.7 3h13.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0z"/>',
   left: '<path d="m15 6-6 6 6 6"/>',
   right: '<path d="m9 6 6 6-6 6"/>',
+  up: '<path d="M12 19V5.5m-5.5 5.5L12 5.5l5.5 5.5"/>',
+  down: '<path d="M12 5v13.5m-5.5-5.5 5.5 5.5 5.5-5.5"/>',
+  copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 5.5v-.5a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 5v8A1.5 1.5 0 0 0 6 14.5h-.5"/>',
+  close: '<path d="m6.5 6.5 11 11m0-11-11 11"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="2.6"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  upload: '<path d="M12 15V4.5M7.5 9 12 4.5 16.5 9M4.5 19.5h15"/>',
 };
 const ic = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -440,33 +451,20 @@ async function viewDisplays(view) {
           ${groups.map((g) => sideItem(String(g.id), g.name, allDisplays.filter((d) => d.groupId === g.id), g)).join('')}
           ${sideItem('none', 'Без группы', allDisplays.filter((d) => d.groupId == null))}
         </ul>
-        <p class="muted small">Счётчик — онлайн / всего. Экран можно перетащить за ⋮⋮ в другую группу.
+        <p class="muted small">Счётчик — онлайн / всего. Экран можно перетащить в другую группу.
         Расписание назначается группе.</p>
       </section>
       <div class="stack">
-        <section class="card pair-wrap">
-          <h2>Добавить экран${curGroup ? ` в группу «${esc(curGroup.name)}»` : ''}</h2>
-          <div id="pending"></div>
-          <form id="pair" class="pair-form">
-            <input name="code" placeholder="Код с экрана" required style="text-transform:uppercase">
-            <input name="name" placeholder="Название, например «Холл 1»">
-            <select name="groupId" title="Группа">${options(groups, pairGroup, '— без группы —')}</select>
-            <select name="playlistId" title="Плейлист">${playlistOptions(playlists, folders, null, NO_PLAYLIST)}</select>
-            <button>Привязать</button>
-          </form>
-          <p class="muted">Запустите плеер: через несколько секунд он покажет код. В одной сети с сервером экран сам появится
-          выше в «Ожидают подключения». В другой сети код состоит из 8 символов: введите его в поле «Код с экрана».
-          Для таких экранов у сервера должен быть внешний адрес (Настройки → Внешний адрес).</p>
-        </section>
+        <div id="pending"></div>
         <section class="card">
           <h2>${esc(title)} (${displays.length})</h2>
-          ${displays.length === 0 ? `<p class="muted">${allDisplays.length ? 'В этой группе нет экранов.' : 'Пока нет привязанных экранов.'}</p>` : `
+          ${displays.length === 0 ? `<p class="muted">${allDisplays.length ? 'В этой группе нет экранов.' : 'Экранов пока нет. Запустите плеер: через несколько секунд он покажет код. Потом нажмите «Добавить экран».'}</p>` : `
           ${overNote}
           <div class="dlist">
             <div class="dhead"><span></span><span>Экран</span><span>Группа</span><span>Плейлист</span><span>Сейчас играет</span><span title="Звук">Звук</span><span></span></div>
             ${displays.map((d) => `
               <div class="drow" data-id="${d.id}">
-                <div class="handle" title="Перетащите в другую группу">⋮⋮</div>
+                <div class="handle" title="Перетащите в другую группу">${ic('grip')}</div>
                 <div class="d-name">
                   <div class="d-avatar ${isOnline(d) ? 'on' : ''}" title="${isOnline(d) ? 'Онлайн' : 'Не в сети'}"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="d-dot"></span></div>
                   <div class="d-text">
@@ -483,10 +481,36 @@ async function viewDisplays(view) {
                 <button class="danger icon" data-del title="Удалить экран"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
               </div>`).join('')}
           </div>
-          <p class="muted">Если экрану выбран плейлист, он играет всегда, вместо расписания группы.</p>`}
+          <p class="muted small">Если экрану выбран плейлист, он играет всегда, вместо расписания группы.</p>`}
         </section>
       </div>
-    </div>`;
+    </div>
+    <dialog id="pair-dlg">
+      <form id="pair" class="rule-form">
+        <div class="ep-head"><h3>Добавить экран${curGroup ? ` в группу «${esc(curGroup.name)}»` : ''}</h3>
+          <button type="button" class="ep-x" data-x title="Закрыть">${ic('close')}</button></div>
+        <label class="fld"><span>Код с экрана</span><input name="code" class="code-input" autocomplete="off" spellcheck="false" required></label>
+        <label class="fld"><span>Название</span><input name="name" placeholder="Например, «Холл 1»"></label>
+        <label class="fld"><span>Группа</span><select name="groupId">${options(groups, pairGroup, '— без группы —')}</select></label>
+        <label class="fld"><span>Плейлист</span><select name="playlistId">${playlistOptions(playlists, folders, null, NO_PLAYLIST)}</select></label>
+        <details class="help"><summary>Где взять код</summary>
+          <p>Запустите плеер: через несколько секунд он покажет код. В одной сети с сервером экран сам появится
+          в разделе «Экраны», в «Ожидают подключения». В другой сети код состоит из 8 символов: введите его здесь.
+          Для таких экранов у сервера должен быть <a href="#settings/address">внешний адрес</a>.</p></details>
+        <p class="error" role="alert"></p>
+        <div class="ask-actions"><button type="button" class="secondary" data-x>Отмена</button><button>Добавить</button></div>
+      </form>
+    </dialog>`;
+  const pairDlg = $('#pair-dlg', view);
+  const openPair = (code = '') => {
+    pairForm.code.value = code;
+    $('.error', pairForm).textContent = '';
+    pairDlg.showModal();
+    pairForm.elements[code ? 'name' : 'code'].focus();
+  };
+  pageActions(`<button id="add-display">Добавить экран</button>`);
+  $('#add-display').onclick = () => openPair();
+  pairDlg.querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => pairDlg.close()));
 
   // ----- группы -----
   view.querySelectorAll('#dgroups li[data-dgroup]').forEach((li) => {
@@ -541,21 +565,16 @@ async function viewDisplays(view) {
           <div class="pending-row">
             <code class="pending-code">${esc(p.code)}</code>
             <span class="muted small grow">«${esc(p.name)}» подключается по внешнему адресу сервера. Если экран не появился
-              за минуту, проверьте этот адрес в Настройках</span>
+              за минуту, проверьте этот адрес <a href="#settings/address">в настройках</a></span>
           </div>` : `
           <div class="pending-row">
             <code class="pending-code">${esc(p.code)}</code>
             <span class="muted small grow">${esc([p.platform, p.appVersion].filter(Boolean).join(' ') || 'плеер')}${p.ip ? ` · ${esc(p.ip)}` : ''}</span>
-            <button data-pending="${esc(p.code)}" title="Привязать с названием, группой и плейлистом из формы ниже">Добавить</button>
+            <button data-pending="${esc(p.code)}">Добавить</button>
           </div>`).join('')}
-        ${list.some((p) => !p.connecting) ? '<p class="muted small" style="margin:6px 0 0">Сверьте код с кодом на экране. Название, группу и плейлист берём из формы ниже.</p>' : ''}
+        ${list.some((p) => !p.connecting) ? '<p class="muted small" style="margin:6px 0 0">Сверьте код с кодом на экране.</p>' : ''}
       </div>` : '';
-    pendingBox.querySelectorAll('[data-pending]').forEach((b) => (b.onclick = safe(async () => {
-      const f = Object.fromEntries(new FormData(pairForm));
-      await api('/displays/pair', { method: 'POST', body: { ...f, code: b.dataset.pending } });
-      toast(`Экран ${b.dataset.pending} добавлен`);
-      route();
-    })));
+    pendingBox.querySelectorAll('[data-pending]').forEach((b) => (b.onclick = () => openPair(b.dataset.pending)));
   };
   let pendingKey = '';
   let connecting = 0;
@@ -565,8 +584,8 @@ async function viewDisplays(view) {
       const list = await api('/displays/pending');
       const wasConnecting = connecting;
       connecting = list.filter((p) => p.connecting).length;
-      // Экран подключился: обновляем список, если в форме ничего не набирают.
-      if (connecting < wasConnecting && !pairForm.contains(document.activeElement) && !pairForm.code.value) return route();
+      // Экран подключился: обновляем список, если окно добавления закрыто.
+      if (connecting < wasConnecting && !pairDlg.open) return route();
       const key = JSON.stringify(list.map((p) => [p.id, p.code, p.ip]));
       if (key !== pendingKey) {
         pendingKey = key;
@@ -578,9 +597,8 @@ async function viewDisplays(view) {
   pendingTimer = setInterval(loadPending, 5000);
   loadPending();
 
-  $('#pair', view).onsubmit = safe(async (e) => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target));
+  const sendPair = async () => {
+    const f = Object.fromEntries(new FormData(pairForm));
     const send = () => api('/displays/pair', { method: 'POST', body: f });
     let r;
     try {
@@ -597,9 +615,18 @@ async function viewDisplays(view) {
       await api('/public-url', { method: 'PUT', body: { url } });
       r = await send();
     }
-    toast(r.connecting ? 'Код принят, экран подключается' : 'Экран привязан');
+    toast(r.connecting ? 'Код принят, экран подключается' : 'Экран добавлен');
     route();
-  });
+  };
+  pairForm.onsubmit = async (e) => {
+    e.preventDefault();
+    $('.error', pairForm).textContent = '';
+    try {
+      await sendPair();
+    } catch (ex) {
+      $('.error', pairForm).textContent = ex.message;
+    }
+  };
 
   view.querySelectorAll('.drow[data-id]').forEach((tr) => {
     const save = safe(async () => {
@@ -755,7 +782,7 @@ function pickExpiry(anchor, currentIso, { title = 'Показывать до' } 
     const prevDisabled = month <= new Date(now.getFullYear(), now.getMonth(), 1);
     pop.innerHTML = `
       <div class="ep-head"><b>${esc(title)}</b>
-        <button type="button" class="ep-x" data-close title="Закрыть">✕</button></div>
+        <button type="button" class="ep-x" data-close title="Закрыть">${ic('close')}</button></div>
       <div class="ep-presets">${presets.map(([l, f], i) => `<button type="button" data-preset="${i}" class="${sel && sameDay(f(), sel) ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="ep-cal">
         <div class="ep-month">
@@ -903,23 +930,22 @@ function upTotals(entries) {
   const finished = entries.filter((e) => ['done', 'skipped', 'error'].includes(e.status)).length;
   return { pct: Math.round((sent / total) * 100), finished, total };
 }
-function upPanelHtml(entries, { final = false, queued = false } = {}) {
+function upPanelHtml(entries, { final = false } = {}) {
   return `
     <div class="upload-panel ${final ? 'final' : ''}">
       <div class="row nowrap up-head">
         <span class="grow" data-up-total></span>
-        ${final || queued ? '<button class="link" data-up-hide>Скрыть</button>' : ''}
+        ${final ? '<button class="link" data-up-hide>Скрыть</button>' : ''}
       </div>
-      ${queued ? '' : '<div class="bar bar-lg"><div class="bar-fill" data-up-bar></div></div>'}
+      <div class="bar bar-lg"><div class="bar-fill" data-up-bar></div></div>
       <ul class="up-list">${entries.map((e, i) => `<li class="up-item up-${e.status}" data-up="${i}">${upEntryInner(e)}</li>`).join('')}</ul>
     </div>`;
 }
-function upPaintTotal(panel, entries, { final = false, queued = false } = {}) {
+function upPaintTotal(panel, entries, { final = false } = {}) {
   const t = upTotals(entries);
   const n = (s) => entries.filter((e) => e.status === s).length;
   let text;
-  if (queued) text = `К загрузке: <b>${entries.length}</b> · ${fmtSize(entries.reduce((a, e) => a + e.file.size, 0))}`;
-  else if (final) {
+  if (final) {
     text = `Загружено: <b>${n('done')}</b> из ${entries.length}` +
       (n('skipped') ? ` · пропущено: ${n('skipped')}` : '') + (n('error') ? ` · <span class="error">ошибок: ${n('error')}</span>` : '');
   } else text = `Загрузка: <b>${t.finished}</b> из ${entries.length} файлов · <b>${t.pct}%</b>`;
@@ -1064,17 +1090,10 @@ async function viewMedia(view) {
         </ul>
         <p class="muted small">Перетащите файл в папку мышкой — отмеченные галочками переедут все сразу.
           Папку можно перетащить в другую папку или на «Все файлы» (наверх).</p>
+        ${space?.limit != null ? `<div class="side-storage"><p class="muted small">Занято ${fmtSize(space.used)} из ${fmtSize(space.limit)}</p>${storageBar(space)}</div>` : ''}
       </section>
       <div class="stack">
-        <section class="card">
-          <h2>Загрузить${curFolder ? ` в папку «${esc(tree.path(curFolder.id))}»` : ''}</h2>
-          <div class="row">
-            <input type="file" id="files" multiple accept="image/*,video/*" class="grow">
-            <button id="upload">Загрузить</button>
-          </div>
-          ${space?.limit != null ? `<p class="muted small" style="margin:10px 0 6px">Занято ${fmtSize(space.used)} из ${fmtSize(space.limit)}, свободно ${fmtSize(space.free)}</p>${storageBar(space)}` : ''}
-          <div id="upload-list">${uploadReport ? upPanelHtml(uploadReport, { final: true }) : ''}</div>
-        </section>
+        <div id="upload-list">${uploadReport ? upPanelHtml(uploadReport, { final: true }) : ''}</div>
         <section class="card">
           <div class="row" style="margin-bottom:14px">
             <h2 style="margin:0" class="grow">${esc(title)} (${media.length})</h2>
@@ -1087,7 +1106,7 @@ async function viewMedia(view) {
             <span class="exp-text">Только файлы с истёкшим сроком — из плейлистов они уже убраны. Отметьте ненужные или удалите все сразу.</span>
             <button class="danger-solid" id="del-expired">${ic('trash')} Удалить все истёкшие (${expiredCount})</button>
           </div>` : ''}
-          ${media.length === 0 ? '<p class="muted">Здесь пока пусто.</p>' : `
+          ${media.length === 0 ? '<p class="muted">Здесь пока пусто. Нажмите «Загрузить файлы» или перетащите их сюда с компьютера.</p>' : `
           <div class="bulk-bar" id="bulk">
             <span class="grow" id="bulk-text"></span>
             <button class="secondary" id="bulk-dl" title="Скачать выбранные файлы: несколько — одним архивом ZIP">${ic('download')} Скачать</button>
@@ -1101,17 +1120,17 @@ async function viewMedia(view) {
                 .map(([k, name, icon]) => `<button type="button" class="move-chip" data-moveto="${k}" title="Переместить выбранные в «${esc(name)}»">${ic(icon)}<span>${esc(name)}</span></button>`).join('')}
             </div>` : ''}
           </div>
-          <div class="table-scroll"><table>
-            <tr><th class="check"><input type="checkbox" id="check-all" title="Выбрать все в списке"></th><th></th><th></th><th>Название</th><th>Показывать до</th><th></th></tr>
+          <div class="table-scroll"><table class="media">
+            <tr class="thead"><th class="check"><input type="checkbox" id="check-all" title="Выбрать все в списке"></th><th></th><th></th><th>Название</th><th>Показывать до</th><th></th></tr>
             ${media.map((m) => `
               <tr data-id="${m.id}" class="${m.expired ? 'expired' : ''}">
                 <td class="check"><input type="checkbox" data-check></td>
-                <td title="${m.expired ? 'Срок действия истёк — файл убран из плейлистов' : ''}"><span class="dot ${m.expired ? 'expired' : 'none'}"></span></td>
+                <td class="mark" title="${m.expired ? 'Срок действия истёк — файл убран из плейлистов' : ''}"><span class="dot ${m.expired ? 'expired' : 'none'}"></span></td>
                 <td class="drag-cell">${m.type === 'image' ? `<img class="thumb clickable" data-preview loading="lazy" src="${fileUrl(m.id)}" title="Открыть">` : `<video class="thumb clickable" data-preview preload="metadata" muted src="${fileUrl(m.id)}#t=1" title="Открыть"></video>`}</td>
                 <td class="name-cell">
                   <div class="row" style="gap:4px;flex-wrap:nowrap">
                     <button class="link file-name" data-preview title="Открыть">${esc(m.name)}</button>
-                    <button class="link" data-rename title="Переименовать">✎</button>
+                    <button class="link" data-rename title="Переименовать">${ic('edit')}</button>
                   </div>
                   <div class="muted small">${m.type === 'video' ? 'видео' : 'картинка'} · ${fmtSize(m.size)} · ${fmtDateTime(fromSqlUtc(m.createdAt))}</div>
                   ${m.folderId != null && m.folderId !== curFolder?.id && mediaFolder !== 'none' ? `<div class="folder-tag">${ic('folder')}${esc(tree.path(m.folderId))}</div>` : ''}
@@ -1215,21 +1234,36 @@ async function viewMedia(view) {
   };
   if (uploadReport) { upPaintTotal(upBox, uploadReport, { final: true }); bindHide(); }
   const newEntries = (files) => files.map((f) => ({ file: f, name: f.name, status: 'wait', progress: 0, note: '' }));
-  // Сразу после выбора показываем очередь файлов.
-  $('#files', view).onchange = (e) => {
-    uploadReport = null;
-    const entries = newEntries([...e.target.files]);
-    upBox.innerHTML = entries.length ? upPanelHtml(entries, { queued: true }) : '';
-    if (entries.length) {
-      upPaintTotal(upBox, entries, { queued: true });
-      $('[data-up-hide]', upBox).onclick = () => { e.target.value = ''; upBox.innerHTML = ''; };
-    }
+  pageActions(`<input type="file" id="files" multiple accept="image/*,video/*" hidden>
+    <button id="upload" title="${esc(curFolder ? `В папку «${tree.path(curFolder.id)}»` : 'В библиотеку, без папки')}">${ic('upload')} Загрузить файлы</button>`);
+  const picker = $('#files');
+  $('#upload').onclick = () => (uploadingNow ? toast('Дождитесь конца загрузки') : picker.click());
+  picker.onchange = () => {
+    const files = [...picker.files];
+    picker.value = '';
+    uploadFiles(files);
   };
-  $('#upload', view).onclick = safe(async () => {
-    const files = [...$('#files', view).files];
-    if (!files.length) return toast('Выберите файлы');
-    $('#upload', view).disabled = true;
-    $('#files', view).disabled = true;
+  // Файлы с компьютера можно бросить в любое место страницы.
+  const zone = $('.split', view);
+  const hasFiles = (e) => e.dataTransfer.types.includes('Files');
+  zone.ondragover = (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    zone.classList.add('file-drop');
+  };
+  zone.ondragleave = (e) => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('file-drop'); };
+  zone.ondrop = (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    zone.classList.remove('file-drop');
+    if (uploadingNow) return toast('Дождитесь конца загрузки');
+    const files = [...e.dataTransfer.files].filter((f) => /^(image|video)\//.test(f.type));
+    if (!files.length) return toast('Подходят только картинки и видео');
+    uploadFiles(files);
+  };
+  const uploadFiles = safe(async (files) => {
+    if (!files.length) return;
     const entries = newEntries(files);
     uploadReport = null;
     uploadingNow = true;
@@ -1456,8 +1490,8 @@ function startRename(tr, m) {
     <div class="row" style="gap:4px;flex-wrap:nowrap">
       <input class="grow" value="${esc(base)}" data-new-name>
       <span class="muted">${esc(ext)}</span>
-      <button data-ok title="Сохранить">✓</button>
-      <button class="secondary" data-cancel title="Отмена">✕</button>
+      <button class="icon" data-ok title="Сохранить">${ic('check')}</button>
+      <button class="secondary icon" data-cancel title="Отмена">${ic('close')}</button>
     </div>
     <div class="error small" data-err></div>`;
   const input = $('[data-new-name]', cell);
@@ -1549,7 +1583,7 @@ function pickMedia({ media, folders, title }) {
   dlg.innerHTML = `
     <div class="row nowrap" style="margin-bottom:12px">
       <h3 class="grow" style="margin:0">${esc(title)}</h3>
-      <button class="secondary" data-close title="Закрыть">✕</button>
+      <button type="button" class="ep-x" data-close title="Закрыть">${ic('close')}</button>
     </div>
     <div class="row nowrap" style="margin-bottom:12px">
       <select data-folder title="Папка">
@@ -1711,7 +1745,7 @@ async function viewPlaylists(view) {
         <h2>Плейлисты</h2>
         <div class="row nowrap side-buttons">
           <button class="secondary grow" id="add-folder" title="Новая папка">+ Папка</button>
-          <button class="grow" id="add-playlist" title="Новый плейлист в папке открытого плейлиста">+ Плейлист</button>
+          <button class="secondary grow" id="add-playlist" title="Новый плейлист в папке открытого плейлиста">+ Плейлист</button>
         </div>
         <ul class="list tree" id="pl-tree">${listHtml}</ul>
         <p class="muted small">＋ у папки — новый плейлист в ней, значок папки с плюсом — подпапка.
@@ -1850,7 +1884,7 @@ async function viewPlaylists(view) {
 
   const draw = () => {
     editor.innerHTML = `
-      <div class="row" style="margin-bottom:14px">
+      <div class="row pl-head">
         <input id="pl-name" value="${esc(pl.name)}" class="grow">
         ${folders.length ? folderSelect(pl.folderId ?? null, 'id="pl-folder" title="Папка"') : ''}
         <span class="muted" id="dirty">${dirty ? 'есть несохранённые изменения' : ''}</span>
@@ -1862,26 +1896,26 @@ async function viewPlaylists(view) {
         <button class="secondary" data-addfiles>+ Добавить файлы</button>
       </div>
       <table class="playlist">
-        <tr><th></th><th>#</th><th title="Когда начнётся показ от начала цикла">Старт</th><th></th><th>Файл</th><th>Показ, с</th><th></th></tr>
+        <tr class="thead"><th></th><th>#</th><th title="Когда начнётся показ от начала цикла">Старт</th><th></th><th>Файл</th><th>Показ, с</th><th></th></tr>
         ${items.map((it, i) => `
           <tr data-i="${i}">
-            <td class="handle" title="Перетащите, чтобы изменить порядок">⋮⋮</td>
-            <td class="muted">${i + 1}</td>
+            <td class="handle" title="Перетащите, чтобы изменить порядок">${ic('grip')}</td>
+            <td class="muted num">${i + 1}</td>
             <td class="muted small" data-start></td>
-            <td>${it.type === 'image' ? `<img class="thumb clickable" data-preview src="${fileUrl(it.mediaId)}" draggable="false" title="Открыть">` : `<video class="thumb clickable" data-preview preload="metadata" muted src="${fileUrl(it.mediaId)}#t=1" title="Открыть"></video>`}</td>
-            <td>${esc(it.name)}<div class="muted small" data-len></div>${it.expiresAt ? `<div class="muted small">до ${fmtDateTime(it.expiresAt)}</div>` : ''}</td>
-            <td><input type="number" min="1" value="${it.duration ?? ''}" placeholder="${it.type === 'video' ? 'до конца' : IMAGE_DEFAULT_SEC}" data-dur></td>
-            <td style="text-align:right;white-space:nowrap">
-              <button class="secondary" data-up ${i === 0 ? 'disabled' : ''} title="Выше">↑</button>
-              <button class="secondary" data-down ${i === items.length - 1 ? 'disabled' : ''} title="Ниже">↓</button>
-              <button class="secondary" data-copy title="Копировать — копия встанет сразу под этим файлом">⧉</button>
-              <button class="danger" data-rm title="Убрать из плейлиста">✕</button>
+            <td class="pic">${it.type === 'image' ? `<img class="thumb clickable" data-preview src="${fileUrl(it.mediaId)}" draggable="false" title="Открыть">` : `<video class="thumb clickable" data-preview preload="metadata" muted src="${fileUrl(it.mediaId)}#t=1" title="Открыть"></video>`}</td>
+            <td class="name-cell">${esc(it.name)}<div class="muted small" data-len></div>${it.expiresAt ? `<div class="muted small">до ${fmtDateTime(it.expiresAt)}</div>` : ''}</td>
+            <td class="dur"><input type="number" min="1" value="${it.duration ?? ''}" placeholder="${it.type === 'video' ? 'до конца' : IMAGE_DEFAULT_SEC}" data-dur></td>
+            <td class="row-actions">
+              <button class="secondary icon" data-up ${i === 0 ? 'disabled' : ''} title="Выше">${ic('up')}</button>
+              <button class="secondary icon" data-down ${i === items.length - 1 ? 'disabled' : ''} title="Ниже">${ic('down')}</button>
+              <button class="secondary icon" data-copy title="Копировать: копия встанет сразу под этим файлом">${ic('copy')}</button>
+              <button class="danger icon" data-rm title="Убрать из плейлиста">${ic('close')}</button>
             </td>
           </tr>`).join('')}
       </table>
       ${items.length === 0
         ? `<div class="empty-pl"><p class="muted">В плейлисте пока нет файлов.</p><button data-addfiles>+ Добавить файлы</button></div>`
-        : '<p class="muted">Порядок меняется перетаскиванием за ⋮⋮ или кнопками ↑ ↓. ⧉ — копия файла (например, чтобы логотип повторялся несколько раз за цикл).</p>'}`;
+        : '<p class="muted">Порядок меняется перетаскиванием или стрелками. Файл можно скопировать, чтобы он повторялся несколько раз за цикл.</p>'}`;
 
     let dragFrom = null;
     const rows = [...editor.querySelectorAll('tr[data-i]')];
@@ -1999,7 +2033,7 @@ async function viewPlaylists(view) {
     const total = $('#pl-total', editor);
     if (total) {
       total.innerHTML = items.length
-        ? `⏱ Длительность цикла: <b>${unknown ? '≈ ' : ''}${fmtLong(t)}</b> <span class="muted">· файлов: ${items.length}</span>`
+        ? `${ic('clock')} Длительность цикла: <b>${unknown ? '≈ ' : ''}${fmtLong(t)}</b> <span class="muted">· файлов: ${items.length}</span>`
         : '';
     }
   };
@@ -2061,7 +2095,7 @@ function editRule({ rule, groups, playlists, folders }) {
   dlg.innerHTML = `
     <form method="dialog" class="rule-form">
       <div class="ep-head"><h3 style="margin:0">${isNew ? 'Новое правило' : 'Правило расписания'}</h3>
-        <button type="button" class="ep-x" data-x title="Закрыть">✕</button></div>
+        <button type="button" class="ep-x" data-x title="Закрыть">${ic('close')}</button></div>
       <label class="fld"><span>Плейлист</span><select name="playlistId" required>${playlistOptions(playlists, folders, rule.playlistId)}</select></label>
       <label class="fld"><span>Группа экранов</span><select name="groupId">${options(groups, rule.groupId)}</select></label>
       <div class="fld"><span>Дни</span>
@@ -2169,10 +2203,7 @@ async function viewSchedule(view) {
       <div class="stack">
         <section class="card">
           ${group ? `
-          <div class="row" style="margin-bottom:6px">
-            <h2 style="margin:0" class="grow">Неделя · ${esc(group.name)}</h2>
-            <button id="add-rule">${ic('plus')} Правило</button>
-          </div>
+          <h2 style="margin-bottom:6px">Неделя, ${esc(group.name)}</h2>
           <p class="muted small" style="margin:0 0 14px">Протяните мышью по сетке, чтобы задать время, или нажмите на блок, чтобы изменить правило.
             ${groupDisplays ? `Экранов в группе: ${groupDisplays}.` : 'В группе пока нет экранов.'}
             ${ownCount ? `<b>${ownCount} из них играют свой плейлист и расписание не используют.</b>` : ''}</p>
@@ -2226,7 +2257,8 @@ async function viewSchedule(view) {
   const open = async (rule) => { if (await editRule({ rule, groups, playlists, folders })) route(); };
   const byId = (id) => rules.find((r) => r.id === Number(id));
   const blank = (extra = {}) => ({ groupId: group.id, playlistId: playlists[0]?.id, days: '1234567', start: '00:00', end: '24:00', priority: rules.length ? 10 : 0, ...extra });
-  $('#add-rule', view).onclick = () => {
+  pageActions('<button id="add-rule">Добавить правило</button>');
+  $('#add-rule').onclick = () => {
     if (!playlists.length) return toast('Сначала создайте плейлист');
     open(blank());
   };
@@ -2302,7 +2334,7 @@ function setTheme(t) {
 darkQuery.addEventListener('change', applyTheme);
 $('#theme-toggle').onclick = () => {
   setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
-  if (location.hash === '#settings') route();
+  if (location.hash.startsWith('#settings')) route();
 };
 
 /** Админка открыта по домену — скорее всего, это и есть внешний адрес сервера. */
@@ -2323,11 +2355,20 @@ async function viewSettings(view) {
        <div class="tp-dark"><div class="tp-side"><i class="a"></i><i></i></div><div class="tp-main"><div class="tp-card"></div></div></div></div>`
     : `<div class="theme-preview tp-${k}"><div class="tp-side"><i class="a"></i><i></i><i></i></div>
        <div class="tp-main"><i style="width:60%"></i><div class="tp-card"></div><div class="tp-card"></div></div></div>`;
-  view.innerHTML = `
+  const tabs = {
+    license: subscription ? (isOwner ? 'Подписка и лицензия' : 'Подписка') : isOwner ? 'Лицензия' : 'Место для файлов',
+    accounts: 'Учётные записи',
+    address: 'Адрес сервера',
+    look: 'Оформление',
+  };
+  const wanted = location.hash.split('/')[1];
+  const tab = Object.hasOwn(tabs, wanted) ? wanted : 'license';
+  const cards = {};
+  cards.license = `
     ${subscription ? subscriptionCard(subscription, isOwner) : ''}
     ${lic && isOwner ? licenseCard(lic) : ''}
-    ${space ? storageCard(space, isOwner) : ''}
-    ${admins ? adminsCard(admins) : ''}
+    ${space ? storageCard(space, isOwner) : ''}`;
+  cards.look = `
     <section class="card">
       <h2>Оформление</h2>
       <div class="theme-options">
@@ -2338,11 +2379,16 @@ async function viewSettings(view) {
             <span class="hint">${t.hint}</span>
           </button>`).join('')}
       </div>
-      <p class="muted small" style="margin:14px 0 0">Тему можно быстро переключить и кнопкой ☀/☾ внизу бокового меню.
-      Выбор запоминается в этом браузере.</p>
+      <p class="muted small" style="margin:14px 0 0">Тему можно переключить и в меню. Выбор запоминается в этом браузере.</p>
     </section>
     <section class="card">
-      <h2>Учётная запись</h2>
+      <h2>О системе</h2>
+      <p class="muted" style="margin:0">TVEasy ${esc(info?.version ?? '')} · экранов: ${info?.displays ?? '—'} · файлов: ${info?.media ?? '—'} · плейлистов: ${info?.playlists ?? '—'}</p>
+    </section>`;
+  cards.accounts = `
+    ${admins ? adminsCard(admins) : ''}
+    <section class="card">
+      <h2>Моя учётная запись</h2>
       <form id="account-form" class="account-form" autocomplete="off">
         <label>${isOwner ? 'E-mail (логин)' : 'Логин'}<input name="login" value="${esc(account?.login ?? '')}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
         <label>Новый пароль<input type="password" name="newPassword" autocomplete="new-password" placeholder="не менять" maxlength="128"></label>
@@ -2354,7 +2400,8 @@ async function viewSettings(view) {
       пароль там меняется вместе с этим.` : 'Лицензией и администраторами управляет главный администратор.'}
       После смены логина или пароля другие браузеры выйдут из админ-панели.
       ${isOwner ? 'Забытый пароль сбрасывается на сервере: новый пароль в установщике или в файле настроек.' : 'Забыли пароль — попросите главного администратора задать новый.'}</p>
-    </section>
+    </section>`;
+  cards.address = `
     <section class="card">
       <h2>Адрес сервера для плееров</h2>
       ${info?.addresses?.length ? `
@@ -2378,11 +2425,11 @@ async function viewSettings(view) {
       </form>
       <p class="muted small" id="public-url-note" style="margin:12px 0 0"></p>`
       : `<p style="margin:0">${info?.publicUrl ? `<code>${esc(info.publicUrl)}</code>` : 'Не указан. Его задаёт главный администратор.'}</p>`}
-    </section>
-    <section class="card">
-      <h2>О системе</h2>
-      <p class="muted" style="margin:0">TVEasy ${esc(info?.version ?? '')} · экранов: ${info?.displays ?? '—'} · файлов: ${info?.media ?? '—'} · плейлистов: ${info?.playlists ?? '—'}</p>
     </section>`;
+  view.innerHTML = `
+    <nav class="tabs" aria-label="Настройки">${Object.entries(tabs).map(([k, name]) =>
+      `<a href="#settings/${k}"${k === tab ? ' aria-current="page"' : ''}>${name}</a>`).join('')}</nav>
+    ${cards[tab]}`;
   view.querySelectorAll('[data-theme-opt]').forEach((b) => (b.onclick = () => {
     setTheme(b.dataset.themeOpt);
     view.querySelectorAll('[data-theme-opt]').forEach((x) => x.classList.toggle('selected', x === b));
@@ -2403,7 +2450,8 @@ async function viewSettings(view) {
       throw ex;
     }
   });
-  $('#account-form', view).onsubmit = async (e) => {
+  const accountForm = $('#account-form', view);
+  if (accountForm) accountForm.onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;
     const err = $('#account-error', view);
@@ -2430,13 +2478,13 @@ async function viewSettings(view) {
       err.textContent = ex.message;
     }
   };
-  if (lic && isOwner) bindLicenseCard(view);
+  if ($('#license-card', view)) bindLicenseCard(view);
   if (subscription && isOwner) bindPay(view);
   const clean = $('#storage-clean', view);
   if (clean) clean.onclick = safe(async () => {
     if (await askCleanup({ need: space.limit == null ? 0 : Math.max(0, space.used - space.limit) })) route();
   });
-  if (admins) bindAdminsCard(view);
+  if ($('#admins-card', view)) bindAdminsCard(view);
   view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = async () => {
     try {
       await navigator.clipboard.writeText(b.dataset.copy);
@@ -2457,12 +2505,12 @@ function adminsCard(a) {
         плейлистами и расписанием; лицензией и списком администраторов управляете только вы.</p>
       <ul class="addr-list">
         <li><code>${esc(a.owner)}</code><span class="muted small" style="flex:1">главный администратор (вы)</span></li>
-        ${a.users.map((u) => `<li><code>${esc(u.login)}</code><span class="muted small" style="flex:1">добавлен ${esc(u.createdAt.slice(0, 10))}</span>
+        ${a.users.map((u) => `<li><code>${esc(u.login)}</code><span class="muted small" style="flex:1">добавлен ${esc(ruDay(u.createdAt.slice(0, 10)))}</span>
           <button class="secondary" data-admin-pass="${u.id}" data-login="${esc(u.login)}">Новый пароль</button>
           <button class="secondary" data-admin-del="${u.id}" data-login="${esc(u.login)}">Удалить</button></li>`).join('')}
       </ul>
-      ${full ? `<p class="muted small">Чтобы добавить администратора, нужна лицензия на аккаунты: ключ с аккаунтами
-        вводится в карточке «Лицензия» выше.</p>` : `
+      ${full ? `<p class="muted small">Чтобы добавить администратора, нужна лицензия на аккаунты. Ключ с аккаунтами
+        вводится <a href="#settings/license">в карточке «Лицензия»</a>.</p>` : `
       <form id="admin-add" class="row" autocomplete="off">
         <input name="login" placeholder="логин или e-mail" maxlength="64" autocapitalize="none" spellcheck="false" style="flex:1;min-width:180px" required>
         <input name="password" type="password" placeholder="пароль" autocomplete="new-password" maxlength="128" style="flex:1;min-width:140px" required>
@@ -2702,7 +2750,7 @@ function licenseCard(lic) {
       </div>
       ${over ? `<p class="warn-text">${overText(lic.usedDisplays - lic.maxDisplays, lic)}</p>` : ''}
       ${l ? `<p class="muted small">Лицензия ${esc(l.licenseId)}${l.customer ? ` · ${esc(l.customer)}` : ''}${l.account ? ` · аккаунт <b>${esc(l.account)}</b>` : ''}
-        · обновлена ${esc(l.issuedAt.slice(0, 10))}</p>
+        · обновлена ${esc(ruDay(l.issuedAt))}</p>
         ${l.codes.length ? `<details class="license-codes"><summary>Активированные коды: ${l.codes.length}</summary>
           <ul>${l.codes.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ul>
           <p class="muted small">Сохраните коды: по любому из них лицензии переносятся на новый сервер.</p></details>` : ''}`
@@ -2743,13 +2791,13 @@ function accountBlock(lic) {
   if (!lic.portalUrl) return '';
   if (!lic.loginIsEmail) {
     return `<p class="muted small">Чтобы лицензии привязывались к аккаунту и переносились на новый сервер без кодов, сделайте
-      логином админки свой e-mail в разделе «Учётная запись» ниже.</p>`;
+      логином админки свой e-mail <a href="#settings/accounts">в учётной записи</a>.</p>`;
   }
   const a = lic.account;
   if (a?.needCode) {
     return `<div class="pending"><div class="pending-title">Подтвердите почту ${esc(a.email)}</div>
       <p class="muted small">Мы отправили на неё код из 6 цифр. Пока почта не подтверждена, лицензии аккаунта не привязываются
-        к этому серверу. Нет письма — проверьте «Спам» или верный ли e-mail в «Учётной записи».</p>
+        к этому серверу. Нет письма — проверьте «Спам» или верный ли e-mail <a href="#settings/accounts">в учётной записи</a>.</p>
       <form id="account-confirm" class="row" autocomplete="off">
         <input name="code" inputmode="numeric" maxlength="6" placeholder="123456" style="width:140px;letter-spacing:.2em" required>
         <button>Подтвердить</button>
@@ -2763,7 +2811,7 @@ function accountBlock(lic) {
   const servers = a?.ok && a.servers.length
     ? `<div class="pending"><div class="pending-title">Другие серверы этого аккаунта</div>
       ${a.servers.map((s) => `<div class="pending-row"><code>${esc(s.serverId)}</code>
-        <span class="muted small" style="flex:1">экранов: ${s.displays}, аккаунтов: ${s.users}${s.storageGb ? `, места: ${s.storageGb} ГБ` : ''}${s.lastSeen ? `, был на связи ${esc(s.lastSeen.slice(0, 10))}` : ''}</span>
+        <span class="muted small" style="flex:1">экранов: ${s.displays}, аккаунтов: ${s.users}${s.storageGb ? `, места: ${s.storageGb} ГБ` : ''}${s.lastSeen ? `, был на связи ${esc(ruDay(s.lastSeen))}` : ''}</span>
         <button class="secondary" data-move="${esc(s.serverId)}">Перенести сюда</button></div>`).join('')}</div>`
     : '';
   return `<ul class="addr-list"><li><span class="muted small">Аккаунт лицензий</span><code>${esc(lic.login)}</code>
@@ -2938,15 +2986,29 @@ const TITLES = {
   schedule: ['Расписание', 'Какой плейлист играет в группе экранов по дням и часам'],
   settings: ['Настройки', 'Лицензия, учётная запись, оформление и подключение плееров'],
 };
-const markNav = (hash) =>
-  document.querySelectorAll('.sidebar nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === hash));
+/** Раздел из адреса: у настроек после / идёт вкладка. */
+const section = () => { const n = location.hash.slice(1).split('/')[0]; return Object.hasOwn(views, n) ? n : 'displays'; };
+const markNav = () => document.querySelectorAll('.sidebar nav a').forEach((a) => {
+  if (a.getAttribute('href') === `#${section()}`) a.setAttribute('aria-current', 'page');
+  else a.removeAttribute('aria-current');
+});
+/** Кнопки раздела справа от заголовка. */
+function pageActions(html) { $('#page-actions').innerHTML = html; }
+const menuToggle = $('#menu-toggle');
+const openMenu = (open) => {
+  $('.sidebar').classList.toggle('open', open);
+  menuToggle.setAttribute('aria-expanded', String(open));
+};
+menuToggle.onclick = () => openMenu(!$('.sidebar').classList.contains('open'));
 
 const route = safe(async () => {
   leaveGuard = null;
   stopPending();
   isDirty = () => false;
-  const name = location.hash.slice(1) in views ? location.hash.slice(1) : 'displays';
-  markNav(`#${name}`);
+  const name = section();
+  markNav();
+  openMenu(false);
+  if ($('#page-title').textContent !== TITLES[name][0]) pageActions(''); // при обновлении раздела кнопки не мигают
   $('#page-title').textContent = TITLES[name][0];
   $('#page-sub').textContent = TITLES[name][1];
   document.title = `${TITLES[name][0]} — TVEasy`;
@@ -2959,7 +3021,8 @@ window.onhashchange = async () => {
   if (location.hash === currentHash) return;
   if (!(await canLeave())) {
     history.replaceState(null, '', currentHash || '#displays'); // остаёмся на странице
-    markNav(currentHash || '#displays');
+    markNav();
+    openMenu(false);
     return;
   }
   currentHash = location.hash;

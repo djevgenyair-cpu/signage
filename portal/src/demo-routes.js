@@ -24,7 +24,11 @@ const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ')
 
 export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, notify, mailReady }) {
   const { db, log, PortalError } = store;
-  const demos = openDemos({ db, log, PortalError, secret, notify, clock });
+  const passwordLink = (customerId) => {
+    const token = publicUrl && store.inviteForMail(customerId);
+    return token ? `${publicUrl.replace(/\/+$/, '')}/invite/${token}` : null;
+  };
+  const demos = openDemos({ db, log, PortalError, secret, notify, clock, passwordLink });
   store.demos = demos;
   db.exec(`
     CREATE TABLE IF NOT EXISTS demo_requests (
@@ -271,7 +275,7 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
       const at = (ms) => (ms ? new Date(ms).toISOString() : null);
       const c = db.prepare('SELECT id, number, name, email FROM customers WHERE id = ?').get(d.customer_id);
       return { id: d.id, name: d.name, url: d.url, source: d.source, customerId: c?.id ?? null, customer: c?.name ?? null, customerNumber: c?.number ?? null, login: c?.email ?? d.login, createdAt: d.created_at, paidAt: d.paid_at,
-        keep: !!d.keep, serverId: d.server_id, state: d.state, error: d.error, phase: p.phase, expiresAt: at(p.expires), stopsAt: at(p.stopsAt), deletesAt: at(p.deletesAt), deletedAt: d.deleted_at, purgeAt: d.purge_at };
+        keep: !!d.keep, serverId: d.server_id, state: d.state, error: d.error, phase: p.phase, expiresAt: at(p.expires), stopsAt: at(p.stopsAt), deletesAt: at(p.deletesAt), deletedAt: d.deleted_at, purgeAt: d.purge_at, mail: demos.mailOf(d) };
     }),
     running: demos.running(),
     settings: { signup: get('signup') === '1', legalOk: get('legal_ok') === '1', maxDemos: demos.maxDemos(), reservedNames: get('reserved_names'), operator: operator() },

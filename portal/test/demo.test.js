@@ -18,6 +18,8 @@ async function start(t, { mailWorks = true } = {}) {
     clock: () => now,
     sendCode: async () => {},
     sendMail: async (to, subject, text) => {
+      state.attempts = (state.attempts ?? 0) + 1;
+      if (state.mailError) throw state.mailError;
       if (!state.mailWorks) return false;
       mail.push({ to, subject, text });
       return true;
@@ -165,6 +167,7 @@ test('без ушедшего письма данные не удаляются'
   await p.tick();
   assert.equal(await p.want('romashka'), 'stopped');
   p.state.mailWorks = true;
+  p.pass(3600_000);
   await p.tick();
   assert.equal(await p.want('romashka'), 'stopped', 'письмо ушло только что');
   p.pass(7 * DAY + 1000);
@@ -207,6 +210,71 @@ test('новый пароль по ссылке доходит до облачн
   await p.post(new URL(url).pathname, { password: 'novyi-parol', password2: 'novyi-parol' });
   assert.notEqual((await p.sync()).data.servers[0].passHash, before);
   assert.equal((await p.admin('DELETE', `/customers/${customerId}`, {})).status, 409, 'у клиента есть сервер');
+});
+
+test('письмо не ушло: причина на портале и в журнале, повтор с паузами и сразу после пробного письма', async (t) => {
+  const p = await start(t);
+  p.state.mailError = Object.assign(new Error('Invalid login'), { code: 'EAUTH', response: '535 5.7.8 Error: authentication failed' });
+  await p.ready('Ромашка', 'r@example.ru', '8888888888888888');
+  for (let i = 0; i < 10; i++) await p.tick();
+  assert.equal(p.state.attempts, 1, 'неверный пароль не повторяется каждые 10 секунд');
+  p.pass(61_000);
+  await p.tick();
+  await p.tick();
+  assert.equal(p.state.attempts, 2);
+  assert.match((await p.demo('romashka')).mail.error, /логин или пароль.*535 5\.7\.8/);
+  assert.equal((await p.admin('GET', '/log')).data.filter((r) => r.action === 'mail-fail').length, 1, 'одинаковая ошибка пишется один раз');
+
+  let r = await p.admin('POST', '/mail-test', { to: 'owner@example.ru' });
+  assert.equal(r.status, 502);
+  assert.match(r.data.error, /логин или пароль/);
+  assert.match((await p.admin('GET', '/settings')).data.mail.error, /логин или пароль/);
+  assert.equal((await p.admin('POST', '/mail-test', { to: 'нет' })).status, 400);
+  assert.equal((await p.call('POST', '/api/admin/mail-test', { to: 'owner@example.ru' })).status, 401);
+
+  p.state.mailError = null;
+  r = await p.admin('POST', '/mail-test', { to: 'owner@example.ru' });
+  assert.equal(r.status, 200);
+  await new Promise((ok) => setTimeout(ok, 50));
+  assert.deepEqual(p.mail.map((m) => m.subject), ['Пробное письмо TVEasy', 'Ваш сервер TVEasy готов']);
+  const { mail } = await p.demo('romashka');
+  assert.equal(mail.error, null);
+  assert.ok(mail.readyAt);
+  assert.equal((await p.admin('GET', '/settings')).data.mail.error, null);
+});
+
+test('демо от продавца: в письме ссылка для пароля, прежняя ссылка продавца действует', async (t) => {
+  const p = await start(t);
+  const { data: { id } } = await p.admin('POST', '/demos', { company: 'Ромашка', email: 'r@example.ru' });
+  const { customerId } = await p.demo('romashka');
+  const { data: { url } } = await p.admin('POST', `/customers/${customerId}/invite`, {});
+  await p.sync([{ id, state: 'running', url: 'http://10.0.0.5:8201', serverId: '9999999999999999' }]);
+  await p.tick();
+  assert.ok(p.mail[0].text.includes(url));
+  assert.ok(!p.mail[0].text.includes('при регистрации'));
+  const page = new URL(url).pathname;
+  assert.match((await p.call('GET', page)).data, /10\.0\.0\.5:8201/);
+  assert.match((await p.post(page, { password: 'novyi-parol', password2: 'novyi-parol' })).data, /Открыть сервер/);
+
+  // Пароль уже задан: второе демо этого клиента открывается им же, ссылка не нужна.
+  p.store.db.prepare('UPDATE customers SET email_verified = 1').run();
+  await p.ready('Ромашка 2', 'r@example.ru', 'abababababababab');
+  await p.tick();
+  assert.match(p.mail[1].text, /тот же, что у вашего аккаунта/);
+});
+
+test('продление до первого письма не отменяет письмо с адресом', async (t) => {
+  const p = await start(t, { mailWorks: false });
+  const { id } = await p.ready('Ромашка', 'r@example.ru', 'cdcdcdcdcdcdcdcd');
+  await p.tick();
+  await p.admin('POST', `/demos/${id}/extend`, { days: 30 });
+  p.state.mailWorks = true;
+  p.pass(3600_000);
+  await p.tick();
+  assert.deepEqual(p.mail.map((m) => m.subject), ['Ваш сервер TVEasy готов']);
+  await p.admin('POST', `/demos/${id}/extend`, { days: 30 });
+  await p.tick();
+  assert.equal(p.mail.length, 1);
 });
 
 test('регистрация: закрыта по умолчанию и не включается без условий', async (t) => {

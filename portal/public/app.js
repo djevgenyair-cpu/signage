@@ -432,6 +432,10 @@ async function viewDemo(view) {
     } else if (d.keep) lines.push('данные не удаляются');
     return lines.join('<br>');
   };
+  const mailLine = (d) => {
+    if (d.mail.error) return `<div class="error small">Письмо не ушло. ${esc(d.mail.error)}. <a href="#settings">Проверить почту</a></div>`;
+    return d.mail.readyAt ? `<div class="muted small">письмо с адресом отправлено ${date(d.mail.readyAt)}</div>` : '';
+  };
   view.innerHTML = `
     <section class="card">
       <h2>Помощник</h2>
@@ -456,7 +460,7 @@ async function viewDemo(view) {
       <h2>Серверы</h2>
       ${s.demos.length ? `<div class="table-wrap"><table><thead><tr><th>Сервер</th><th>Клиент</th><th>Состояние</th><th>Сроки</th><th></th></tr></thead><tbody>
         ${s.demos.map((d) => `<tr data-id="${d.id}" data-name="${esc(d.name)}"><td class="wrap"><b>${esc(d.name)}</b>${d.url ? `<div class="small"><a href="${esc(d.url)}" target="_blank" rel="noreferrer">${esc(d.url)}</a></div>` : ''}</td>
-          <td class="wrap">${d.customerId ? custLink(d) : '—'}<div class="muted small">${esc(d.login)}${d.source === 'site' ? ' · с сайта' : ''}</div></td>
+          <td class="wrap">${d.customerId ? custLink(d) : '—'}<div class="muted small">${esc(d.login)}${d.source === 'site' ? ' · с сайта' : ''}</div>${mailLine(d)}</td>
           <td class="wrap"><span class="status ${d.phase === 'new' ? 'new-server' : d.phase}">${PHASES[d.phase]}</span>${d.state === 'error' ? `<div class="error small">${esc(d.error)}</div>` : ''}</td>
           <td class="small">${what(d)}</td>
           <td class="actions">${d.purgeAt ? '' : d.phase === 'deleting' ? '<button class="secondary small" data-do="restore">Вернуть</button><button class="danger small" data-do="purge">Стереть сейчас</button>' : `
@@ -537,7 +541,7 @@ async function viewDemo(view) {
 }
 
 // ---------- Журнал и настройки ----------
-const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-purge': 'Стереть сейчас', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', payment: 'Оплата подписки', 'payment-refund': 'Возврат', invoice: 'Выписан счёт', 'invoice-cancel': 'Счёт отменён', seller: 'Реквизиты для счетов', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', copy: 'Найдена копия сервера', 'copy-limit': 'Лицензия приостановлена', 'copy-claim': 'Лицензия закреплена', 'copy-reset': 'Отмечено: не копия', offline: 'Работа без интернета', pair: 'Подключение экрана' };
+const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-purge': 'Стереть сейчас', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'mail-fail': 'Письмо не ушло', 'mail-test': 'Пробное письмо', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', payment: 'Оплата подписки', 'payment-refund': 'Возврат', invoice: 'Выписан счёт', 'invoice-cancel': 'Счёт отменён', seller: 'Реквизиты для счетов', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', copy: 'Найдена копия сервера', 'copy-limit': 'Лицензия приостановлена', 'copy-claim': 'Лицензия закреплена', 'copy-reset': 'Отмечено: не копия', offline: 'Работа без интернета', pair: 'Подключение экрана' };
 async function viewLog(view) {
   const rows = await api('/log');
   view.innerHTML = `<section class="card"><div class="table-wrap"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>
@@ -548,7 +552,21 @@ async function viewLog(view) {
 async function viewSettings(view) {
   const [s, payments, seller] = await Promise.all([api('/settings'), api('/payments'), api('/seller')]);
   const pay = s.payments;
+  const { mail } = s;
   view.innerHTML = `
+    <section class="card">
+      <h2>Почта портала</h2>
+      <p>${mail.problem ? `<span class="status over">Не работает</span> ${esc(mail.problem)}.`
+        : mail.error ? `<span class="status over">Последнее письмо не ушло</span> ${date(mail.errorAt)}. ${esc(mail.error)}`
+          : mail.okAt ? `<span class="status paid">Работает</span> последнее письмо отправлено ${date(mail.okAt)}` : '<span class="status stopped">Не проверена</span> после запуска портала писем ещё не было'}</p>
+      ${mail.server ? `<p class="muted small">Сервер <code>${esc(mail.server)}</code>, отправитель <code>${esc(mail.from ?? 'не задан: впишите MAIL_FROM')}</code>.
+        Они задаются в <code>SMTP_URL</code> и <code>MAIL_FROM</code> контейнера портала. После правки портал нужно пересобрать или перезапустить с новыми настройками.</p>` : ''}
+      <form id="mail-form" class="form-row">
+        <label style="flex:1;max-width:340px">Кому<input name="to" type="email" required placeholder="ваша почта"></label>
+        <button>Отправить пробное письмо</button>
+      </form>
+      <p class="small" id="mail-result" style="margin:10px 0 0"></p>
+    </section>
     <section class="card">
       <h2>Оплата подписки через Т-Банк</h2>
       <p>${pay.enabled ? `Подключена${pay.test ? '. <b>Терминал тестовый: деньги не списываются, а подписка продлевается.</b> Для настоящих оплат впишите ключ рабочего терминала' : ''}.` : 'Не подключена. Клиенты не видят оплату картой: только счёт, если заполнены реквизиты ниже, или вашу почту и телефон.'}</p>
@@ -581,6 +599,23 @@ async function viewSettings(view) {
         (или впишите адрес в сборку сервера). Страница для активации без интернета: <a href="/activate" target="_blank">${esc(location.origin)}/activate</a>.</p>
     </section>`;
   bindPaidRows(view, payments);
+  $('#mail-form', view).onsubmit = async (e) => {
+    e.preventDefault();
+    const { to } = e.target;
+    const btn = $('button', e.target);
+    const out = $('#mail-result', view);
+    btn.disabled = true;
+    out.className = 'muted small';
+    out.textContent = 'Отправляем…';
+    try {
+      await api('/mail-test', { method: 'POST', body: { to: to.value } });
+      out.textContent = `Почтовый сервер принял письмо для ${to.value}. Если его нет во входящих, проверьте «Спам». Письма клиентам, которые раньше не ушли, портал отправит сейчас.`;
+    } catch (ex) {
+      out.className = 'error small';
+      out.textContent = ex.message;
+    }
+    btn.disabled = false;
+  };
   $('#seller-form', view).onsubmit = safe(async (e) => {
     e.preventDefault();
     await api('/seller', { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) });

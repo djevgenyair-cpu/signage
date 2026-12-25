@@ -10,10 +10,11 @@
 <meta property="og:title" content="TVEasy: Плеер и Сервер для цифровых вывесок">
 <meta property="og:description" content="Меню, акции и объявления на ваших экранах. Один экран бесплатно, каждый следующий 2000 ₽ один раз.">
 <meta property="og:image" content="https://tveasy.ru/img/og.png">
-<meta name="theme-color" content="#ffc62e">
+<meta name="theme-color" content="#130e29">
 <link rel="canonical" href="https://tveasy.ru/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/golos-text-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geologica-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
@@ -31,21 +32,27 @@
 
 <main>
 <section class="band hero" id="start">
+  <canvas id="led" aria-hidden="true"></canvas>
   <div class="hero-text">
     <h1>Меню, акции и&nbsp;объявления на&nbsp;ваших экранах</h1>
     <p>Плеер работает на телевизоре или мониторе. Сервер стоит на вашем компьютере и управляет всеми экранами из браузера.</p>
     <p class="actions"><a class="btn" href="#download">Скачать</a><a class="more" href="#connect">Как подключить экран</a></p>
   </div>
   <div class="scene">
-    <div class="tv">
-      <div class="screen" id="screen">
-        <img src="img/slide-breakfast.webp" width="1280" height="720" alt="Экран кофейни: меню завтраков с ценами" class="on">
+    <div class="wall">
+      <div class="tv far left" aria-hidden="true"><div class="screen"><img src="img/slide-lemonade.webp" width="1280" height="720" alt=""></div></div>
+      <div class="tv far right" aria-hidden="true"><div class="screen"><img src="img/slide-coffee.webp" width="1280" height="720" alt=""></div></div>
+      <div class="tv main">
+        <div class="screen" id="screen">
+          <img src="img/slide-breakfast.webp" width="1280" height="720" alt="Экран кофейни: меню завтраков с ценами" class="on">
+          <canvas id="pixels" width="1280" height="720" aria-hidden="true" hidden></canvas>
+        </div>
       </div>
     </div>
     <div class="day" role="group" aria-label="Время суток на экране">
-      <button type="button" data-list="morning" aria-pressed="true"><b>Утро</b> 8–12</button>
-      <button type="button" data-list="noon" aria-pressed="false"><b>День</b> 12–16</button>
-      <button type="button" data-list="evening" aria-pressed="false"><b>Вечер</b> 16–22</button>
+      <button type="button" data-list="morning" aria-pressed="true"><b>Утро</b> 8–12<i aria-hidden="true"></i></button>
+      <button type="button" data-list="noon" aria-pressed="false"><b>День</b> 12–16<i aria-hidden="true"></i></button>
+      <button type="button" data-list="evening" aria-pressed="false"><b>Вечер</b> 16–22<i aria-hidden="true"></i></button>
     </div>
   </div>
 </section>
@@ -56,10 +63,10 @@
     <p>Приложение для устройства, к которому подключён экран: Android TV и приставки, Windows, macOS, Linux и Raspberry Pi.</p>
   </div>
   <ul class="facts">
-    <li><h3>Работает без интернета</h3><p>Файлы хранятся на самом устройстве. Если связь пропала, показ продолжается, и плейлисты по-прежнему сменяются по расписанию.</p></li>
-    <li><h3>Перезапускается сам</h3><p>На компьютерах за плеером следит сторож: если его закрыли, он завис или упал, в течение минуты он снова на экране.</p></li>
-    <li><h3>Находит сервер в сети</h3><p>Адрес вводить не нужно. Если у сервера сменился IP, плеер найдёт его снова.</p></li>
-    <li><h3>Режим киоска на Android</h3><p>Посетитель не выйдет из плеера и не откроет другие приложения на приставке.</p></li>
+    <li><svg class="offline" viewBox="20 8 280 128" aria-hidden="true"><g class="srv"><rect class="case" x="30" y="40" width="64" height="64" rx="9"/><path d="M42 56h40M42 72h40M42 88h22"/><circle cx="80" cy="88" r="3.5"/></g><path class="wire" d="M100 72h58"/><path class="cut" d="m121 64 16 16m0-16-16 16"/><rect class="case" x="166" y="34" width="124" height="76" rx="7"/><rect class="glass" x="171" y="39" width="114" height="66" rx="3"/><g class="art"><circle cx="202" cy="72" r="15"/><path d="M230 60h42M230 72h32M230 84h37"/></g><rect class="bar" x="178" y="96" width="100" height="3" rx="1.5"/></svg><h3>Работает без интернета</h3><p>Файлы хранятся на самом устройстве. Если связь пропала, показ продолжается, и плейлисты по-прежнему сменяются по расписанию.</p></li>
+    <li><svg class="watchdog" viewBox="60 8 200 128" aria-hidden="true"><rect class="case" x="98" y="34" width="124" height="76" rx="7"/><rect class="glass" x="103" y="39" width="114" height="66" rx="3"/><g class="art"><circle cx="134" cy="72" r="15"/><path d="M162 60h42M162 72h32M162 84h37"/></g><circle class="ring" cx="160" cy="72" r="19" pathLength="100"/></svg><h3>Перезапускается сам</h3><p>На компьютерах за плеером следит сторож: если его закрыли, он завис или упал, в течение минуты он снова на экране.</p></li>
+    <li><svg class="radar" viewBox="20 8 280 128" aria-hidden="true"><rect class="case" x="166" y="34" width="124" height="76" rx="7"/><rect class="glass" x="171" y="39" width="114" height="66" rx="3"/><g class="art"><circle cx="202" cy="72" r="15"/><path d="M230 60h42M230 72h32M230 84h37"/></g><g class="waves"><circle cx="228" cy="72" r="150"/><circle cx="228" cy="72" r="150"/><circle cx="228" cy="72" r="150"/></g><path class="wire" d="M100 72h58"/><g class="srv"><rect class="case" x="30" y="40" width="64" height="64" rx="9"/><path d="M42 56h40M42 72h40M42 88h22"/><circle cx="80" cy="88" r="3.5"/></g></svg><h3>Находит сервер в сети</h3><p>Адрес вводить не нужно. Если у сервера сменился IP, плеер найдёт его снова.</p></li>
+    <li><svg class="kiosk" viewBox="60 8 200 128" aria-hidden="true"><rect class="guard" x="84" y="20" width="152" height="104" rx="16"/><rect class="case" x="98" y="34" width="124" height="76" rx="7"/><rect class="glass" x="103" y="39" width="114" height="66" rx="3"/><g class="art"><circle cx="134" cy="72" r="15"/><path d="M162 60h42M162 72h32M162 84h37"/></g><g class="taps"><circle cx="84" cy="96" r="10"/><circle cx="236" cy="52" r="10"/><circle cx="196" cy="124" r="10"/></g></svg><h3>Режим киоска на Android</h3><p>Посетитель не выйдет из плеера и не откроет другие приложения на приставке.</p></li>
   </ul>
 </section>
 
@@ -68,21 +75,19 @@
     <h2><img src="img/server.svg" width="64" height="64" alt="">Сервер управляет</h2>
     <p>Ставится на ваш компьютер, NAS или сервер. Файлы и настройки остаются у вас, а админка открывается в браузере.</p>
   </div>
-  <figure class="window">
-    <img src="img/admin-schedule.webp" width="2000" height="1253" loading="lazy" alt="Админка, раздел «Расписание»: неделя группы экранов, плейлисты «Утро», «День» и «Вечер» по часам">
-  </figure>
-  <div class="caption"><h3>Расписание на неделю</h3><p>Протяните мышью по дню, выберите плейлист, и вся группа экранов покажет его в эти часы.</p></div>
-  <div class="pair">
-    <div>
+  <div class="deck">
+    <article>
+      <div><h3>Расписание на неделю</h3><p>Протяните мышью по дню, выберите плейлист, и вся группа экранов покажет его в эти часы.</p></div>
+      <figure class="window"><img src="img/admin-schedule.webp" width="2000" height="1253" loading="lazy" alt="Админка, раздел «Расписание»: неделя группы экранов, плейлисты «Утро», «День» и «Вечер» по часам"></figure>
+    </article>
+    <article>
+      <div><h3>Все экраны на одной странице</h3><p>Видно, какой экран на связи и что он сейчас играет. Экраны собираются в группы, например по адресам. Звук можно выключить отсюда же.</p></div>
       <figure class="window"><img src="img/admin-displays.webp" width="2000" height="1253" loading="lazy" alt="Админка, раздел «Экраны»: группы, список экранов и что на них играет"></figure>
-      <h3>Все экраны на одной странице</h3>
-      <p>Видно, какой экран на связи и что он сейчас играет. Экраны собираются в группы, например по адресам. Звук можно выключить отсюда же.</p>
-    </div>
-    <div>
+    </article>
+    <article>
+      <div><h3>Плейлисты из картинок и видео</h3><p>Порядок меняется перетаскиванием, у каждой картинки своё время показа. Файлу можно задать дату, после которой он исчезнет с экранов.</p></div>
       <figure class="window"><img src="img/admin-playlists.webp" width="2000" height="1253" loading="lazy" alt="Админка, раздел «Плейлисты»: порядок картинок и время показа каждой"></figure>
-      <h3>Плейлисты из картинок и видео</h3>
-      <p>Порядок меняется перетаскиванием, у каждой картинки своё время показа. Файлу можно задать дату, после которой он исчезнет с экранов.</p>
-    </div>
+    </article>
   </div>
 </section>
 
@@ -202,6 +207,7 @@
   <a href="https://github.com/djevgenyair-cpu/signage/releases">Все версии</a>
 </footer>
 
+<script src="fx.js"></script>
 <script src="site.js"></script>
 </body>
 </html>

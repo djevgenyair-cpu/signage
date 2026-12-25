@@ -52,7 +52,7 @@ export function mailboxOf(email) {
   return `${user}@${host}`;
 }
 
-export function openDemos({ db, log, PortalError, secret, notify, clock }) {
+export function openDemos({ db, log, PortalError, secret, notify, clock, passwordLink = () => null }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS demos (
@@ -132,8 +132,15 @@ export function openDemos({ db, log, PortalError, secret, notify, clock }) {
     return { id, name };
   }
 
+  /** Как клиенту войти. Демо от продавца клиент не регистрировал: пароль он задаёт по ссылке, если у его аккаунта ещё нет этого же пароля. */
+  function passwordText(d) {
+    if (d.source === 'site') return 'Пароль — тот, что вы задали при регистрации.';
+    if (db.prepare('SELECT pass_hash FROM customers WHERE id = ?').get(d.customer_id)?.pass_hash === d.pass_hash) return 'Пароль — тот же, что у вашего аккаунта TVEasy.';
+    const link = passwordLink(d.customer_id);
+    return link ? `Задайте пароль по ссылке, она действует 7 дней: ${link}` : 'Пароль вам сообщит тот, кто создал сервер.';
+  }
   const text = {
-    ready: (d) => ['Ваш сервер TVEasy готов', `Сервер работает: ${d.url}\nЛогин: ${d.login}\nПароль — тот, что вы задали при регистрации.\n\n` +
+    ready: (d) => ['Ваш сервер TVEasy готов', `Сервер работает: ${d.url}\nЛогин: ${d.login}\n${passwordText(d)}\n\n` +
       `Демо действует до ${ruDate(plan(d).expires)}: ${DEMO_GB} ГБ для файлов и ${DEMO_DISPLAYS} экрана.`],
     soon: (d, p) => [`Демо TVEasy закончится ${ruDate(p.expires)}`, `Бесплатный период сервера ${d.url} закончится ${ruDate(p.expires)}.\n` +
       `Чтобы сервер работал дальше, оплатите тариф: напишите в ответ на это письмо или на info@tveasy.ru. Файлы, плейлисты и экраны сохранятся.`],
@@ -144,20 +151,31 @@ export function openDemos({ db, log, PortalError, secret, notify, clock }) {
     delete: (d) => [`Данные сервера TVEasy будут удалены`, `Не раньше чем через ${WARN_DAYS} дней, после ${ruDate(Math.max(plan(d).stopsAt + KEEP_DAYS * DAY, clock() + WARN_DAYS * DAY))}, мы удалим файлы, плейлисты и настройки сервера ${d.url}.\n` +
       'Если они вам нужны, напишите до этого дня на info@tveasy.ru.'],
   };
+  /**
+   * Письма, которые не ушли: id → { error, tries, next }. Помощник сверяется каждые 10 секунд; если с той же частотой
+   * повторять неверный пароль, почтовый сервер заблокирует ящик. Поэтому паузы: минута, две, четыре… до часа.
+   */
+  const failed = new Map();
+  function mailFailed(d, subject, to, error) {
+    const f = failed.get(d.id);
+    const tries = (f?.tries ?? 0) + 1;
+    failed.set(d.id, { error, tries, next: clock() + Math.min(60, 2 ** (tries - 1)) * 60_000 });
+    if (f?.error !== error) log('system', 'mail-fail', `${d.name}: «${subject}» → ${to}. ${error}`);
+  }
   /** Отправляет письмо один раз. Запоминается, только если оно действительно ушло. */
   async function send(d, key, kind = key) {
-    if (JSON.parse(d.notices)[key]) return;
+    if (JSON.parse(d.notices)[key] || clock() < (failed.get(d.id)?.next ?? 0)) return;
     const to = db.prepare('SELECT email FROM customers WHERE id = ?').get(d.customer_id)?.email ?? d.login;
     const [subject, body] = text[kind](d, plan(d));
-    let ok = false;
     try {
-      ok = await notify(to, subject, `${body}\n\nTVEasy`);
-    } catch {
-      /* повторим при следующей проверке */
+      if (!(await notify(to, subject, `${body}\n\nTVEasy`))) return mailFailed(d, subject, to, 'Почта портала не настроена');
+    } catch (e) {
+      return mailFailed(d, subject, to, e.message);
     }
+    failed.delete(d.id);
     // Пока письмо уходило, запись могли изменить (продлить): перечитываем.
     const fresh = db.prepare('SELECT notices, expires_at FROM demos WHERE id = ?').get(d.id);
-    if (!ok || fresh.expires_at !== d.expires_at) return;
+    if (fresh.expires_at !== d.expires_at) return;
     db.prepare('UPDATE demos SET notices = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(fresh.notices), [key]: iso(clock()) }), d.id);
     log('system', 'demo-mail', `${d.name}: «${subject}» → ${to}`);
   }
@@ -197,6 +215,15 @@ export function openDemos({ db, log, PortalError, secret, notify, clock }) {
 
   return {
     get, set, plan, running, maxDemos, create, tick, byId, live,
+    /** Письмо с адресом сервера: когда ушло и почему не уходит последнее из писем. */
+    mailOf: (d) => ({ readyAt: JSON.parse(d.notices).ready ?? null, error: d.paid_at || d.deleted_at ? null : failed.get(d.id)?.error ?? null }),
+    /** Почта заработала: не ждать конца пауз. */
+    retryMail() {
+      failed.clear();
+      setImmediate(() => tick().catch(() => {}));
+    },
+    /** Адрес работающего облачного сервера клиента. */
+    urlFor: (customerId) => db.prepare('SELECT url FROM demos WHERE customer_id = ? AND gone_at IS NULL AND deleted_at IS NULL AND url IS NOT NULL ORDER BY created_at DESC').get(customerId)?.url ?? null,
     hadDemo: (email) => !!db.prepare("SELECT 1 FROM demos WHERE mailbox = ? AND source = 'site'").get(mailboxKey(email)),
 
     /** Что демо прибавляет к лицензии сервера: { displays, gb, until } или null. */
@@ -231,7 +258,9 @@ export function openDemos({ db, log, PortalError, secret, notify, clock }) {
       if (d.purge_at) throw new PortalError(409, 'Данные сервера уже стираются');
       if (!d.expires_at) throw new PortalError(409, 'Сервер ещё создаётся');
       const until = iso(Math.max(clock(), Date.parse(d.expires_at)) + days * DAY);
-      db.prepare("UPDATE demos SET expires_at = ?, notices = json_object('ready', ?), keep = 0, stopped_at = NULL, deleted_at = NULL WHERE id = ?").run(until, d.created_at, d.id);
+      // Письма о сроках уйдут заново. «Сервер готов» — только если оно ещё не уходило.
+      const { ready } = JSON.parse(d.notices);
+      db.prepare('UPDATE demos SET expires_at = ?, notices = ?, keep = 0, stopped_at = NULL, deleted_at = NULL WHERE id = ?').run(until, JSON.stringify({ ready }), d.id);
       log('admin', 'demo-extend', `${d.name}: до ${ruDate(Date.parse(until))}`);
     },
     stop(id) {

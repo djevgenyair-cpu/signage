@@ -82,7 +82,7 @@ Docker: `docker compose up -d` с [docker-compose.yml](docker-compose.yml) (об
 | `PORT` | `8090` | |
 | `DATA_DIR` | `portal/data` | база, ключ подписи |
 | `PORTAL_URL` | из запроса | публичный адрес портала для ссылок, например `https://licenses.example.com` |
-| `SMTP_URL` | — | почта для кодов подтверждения, например `smtps://user%40yandex.ru:пароль@smtp.yandex.ru:465`. Без неё код пишется в журнал контейнера, а данные демо не удаляются |
+| `SMTP_URL` | — | почта для кодов подтверждения, например `smtps://user%40yandex.ru:пароль@smtp.yandex.ru:465`. Знаки `@ : / ? # %` в логине и пароле пишутся кодами (`%40` и т. д.). Проверка: «Настройки → Почта портала». Без неё код пишется в журнал контейнера, а данные демо не удаляются |
 | `TBANK_TERMINAL_KEY`, `TBANK_PASSWORD` | — | терминал интернет-эквайринга Т-Банка; без них оплата на сайте выключена |
 | `TBANK_TAXATION`, `TBANK_TAX`, `TBANK_RECEIPT` | `usn_income`, `none`, включено | данные для чека |
 | `MAIL_FROM` | — | отправитель, например `TVEasy <user@yandex.ru>` |

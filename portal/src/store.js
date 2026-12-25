@@ -385,6 +385,14 @@ export function openStore(file, signingKey, clock = () => Date.now()) {
       log('admin', 'invite', c.email);
       return token;
     },
+    /** Ссылка для письма от портала. Действующую не заменяем: её мог уже отправить продавец. Срок — снова 7 дней. */
+    inviteForMail(customerId) {
+      const c = db.prepare("SELECT email, CASE WHEN invite_expires > datetime('now') THEN invite_token END AS token FROM customers WHERE id = ?").get(customerId);
+      if (!c?.email) return null;
+      const token = c.token ?? crypto.randomBytes(24).toString('base64url');
+      db.prepare("UPDATE customers SET invite_token = ?, invite_expires = datetime('now', '+7 days') WHERE id = ?").run(token, customerId);
+      return token;
+    },
     inviteCustomer(token) {
       return db.prepare("SELECT id, name, email FROM customers WHERE invite_token = ? AND invite_expires > datetime('now')").get(String(token ?? '')) ?? null;
     },

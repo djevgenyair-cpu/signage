@@ -26,7 +26,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   const signingKey = loadSigningKey(dataDir, logger ? app.log : {});
   const store = openStore(path.join(dataDir, 'portal.db'), signingKey, clock);
   const { db, log, PortalError } = store;
-  const mailer = createMailer({ log: app.log });
+  const mailer = createMailer({ log: app.log, deliver: sendMail });
   const mail = sendCode || mailer.sendCode;
 
   const secretFile = path.join(dataDir, 'secret');
@@ -124,8 +124,9 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   // Приглашение: клиент задаёт пароль аккаунта.
   const inviteForm = (token, c, error) => page('Пароль для входа', `
     <h1>Пароль для входа</h1>
-    <p class="muted">Аккаунт лицензий <b>${esc(c.email)}</b>${c.name && c.name !== c.email ? ` (${esc(c.name)})` : ''}. Задайте тот же пароль,
-      что и для входа в админку вашего сервера TVEasy: сервер входит в аккаунт с логином и паролем админки.</p>
+    <p class="muted">${store.demos.urlFor(c.id) ? `Придумайте пароль для входа на ваш сервер <b>${esc(store.demos.urlFor(c.id))}</b>. Логин: <b>${esc(c.email)}</b>.`
+      : `Аккаунт лицензий <b>${esc(c.email)}</b>${c.name && c.name !== c.email ? ` (${esc(c.name)})` : ''}. Задайте тот же пароль,
+      что и для входа в админку вашего сервера TVEasy: сервер входит в аккаунт с логином и паролем админки.`}</p>
     <form method="post" action="/invite/${esc(token)}" class="grid">
       <label>Пароль<input type="password" name="password" autocomplete="new-password" minlength="4" required></label>
       <label>Ещё раз<input type="password" name="password2" autocomplete="new-password" minlength="4" required></label>
@@ -146,6 +147,12 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     } catch (e) {
       if (!(e instanceof PortalError)) throw e;
       return reply.code(e.statusCode).type('text/html').send(inviteForm(req.params.token, c, e.message));
+    }
+    const url = store.demos.urlFor(c.id);
+    if (url) {
+      return reply.type('text/html').send(page('Пароль сохранён', `<h1>Пароль сохранён</h1>
+        <p class="muted">Сервер примет его через минуту-две. Логин: <b>${esc(c.email)}</b>.</p>
+        <p><a class="button" href="${esc(url)}">Открыть сервер</a></p>`));
     }
     return reply.type('text/html').send(page('Пароль сохранён', `<h1>Пароль сохранён</h1>
       <p class="muted">Войдите в админку своего сервера TVEasy с логином <b>${esc(c.email)}</b> и этим паролем —
@@ -173,7 +180,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   });
 
   // Демо облачных серверов: регистрация с сайта, сроки, помощник, который создаёт серверы.
-  registerDemo(app, store, { page, esc, secret, clock, publicUrl, notify: sendMail || mailer.send, mailReady: !!sendMail || mailer.enabled });
+  registerDemo(app, store, { page, esc, secret, clock, publicUrl, notify: mailer.send, mailReady: mailer.enabled });
 
   // Оплата облачной подписки через Т-Банк. payments — настройки для тестов, иначе из переменных TBANK_….
   const { checkAll: checkPayments } = registerPayments(app, store, { page, esc, clock, publicUrl, ...payments });
@@ -431,7 +438,24 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     return { ok: true };
   });
 
+  // { to } — пробное письмо. Дошло — портал сразу повторяет и письма клиентам, которые раньше не ушли.
+  app.post('/api/admin/mail-test', async (req, reply) => {
+    const to = normalizeEmail(req.body?.to);
+    if (!to) throw bad('Укажите адрес, на который отправить письмо');
+    let error = null;
+    try {
+      if (!(await mailer.send(to, 'Пробное письмо TVEasy', 'Почта портала TVEasy работает: это письмо отправлено кнопкой «Отправить пробное письмо».'))) error = mailer.status().problem ?? 'Почта портала не настроена';
+    } catch (e) {
+      error = e.message;
+    }
+    log('admin', error ? 'mail-fail' : 'mail-test', error ? `${to}: ${error}` : to);
+    if (error) return reply.code(502).send({ error });
+    store.demos.retryMail();
+    return { ok: true };
+  });
+
   app.get('/api/admin/settings', async () => ({
+    mail: mailer.status(),
     publicKey: signingKey.publicKey,
     storageKeys: STORAGE_KEYS,
     cloud: CLOUD,

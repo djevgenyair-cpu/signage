@@ -131,7 +131,7 @@ nav a:hover::after, nav a[aria-current]::after { transform: none; }
 .connect p { font-size: 18px; }
 .connect li > div { width: 100%; aspect-ratio: 16 / 9.3; }
 .connect .tv { border-radius: 10px; }
-.card { display: grid; align-content: center; padding: 14px; border-radius: 10px; background: #fff; }
+.card { display: grid; align-content: center; padding: 14px; border-radius: 10px; background: #28214a; }
 .connect li + li::before { content: ''; position: absolute; top: calc((100vw - 10vw - 2 * var(--gap)) / 3 * .29 - 4px); left: calc(-1 * var(--gap) + 10px); width: calc(var(--gap) - 20px); height: 8px; background: radial-gradient(circle, var(--yellow) 3px, transparent 3.6px) 0 0 / 14px 8px; }
 @media (min-width: 1380px) { .connect li + li::before { top: calc((1240px - 2 * var(--gap)) / 3 * .29 - 4px); } }
 
@@ -168,6 +168,7 @@ nav a:hover::after, nav a[aria-current]::after { transform: none; }
 /* Облако */
 .cloud { background: var(--plum); }
 .cloud .actions { margin-top: 28px; }
+.shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-top: clamp(32px, 4vw, 56px); }
 
 /* Скачать */
 .files { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 64px; }
@@ -205,7 +206,7 @@ nav a:hover::after, nav a[aria-current]::after { transform: none; }
   .deck article { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .head, .license, .files, .contacts, .connect ol { grid-template-columns: minmax(0, 1fr); }
+  .head, .license, .files, .contacts, .shots, .connect ol { grid-template-columns: minmax(0, 1fr); }
   .top { flex-wrap: wrap; gap: 0 20px; padding-block: 6px 0; }
   nav { width: 100%; justify-content: space-between; gap: 0 10px; }
   nav a { font-size: 15px; }

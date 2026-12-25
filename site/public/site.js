@@ -27,6 +27,8 @@
     const next = image(LISTS[list][index]);
     await next.decode().catch(() => {});
     if (next !== images[LISTS[list][index][0]]) return; // пока грузилось, выбрали другое
+    if (next.classList.contains('on')) return;
+    window.fx?.slide(next, still.matches);
     for (const img of Object.values(images)) {
       img.classList.toggle('on', img === next);
       img.setAttribute('aria-hidden', String(img !== next));
@@ -34,6 +36,8 @@
   };
   const play = () => {
     clearInterval(timer);
+    // Полоска под временем суток идёт столько же, сколько плейлист.
+    for (const { lastElementChild: bar } of buttons) for (const a of bar.getAnimations()) a.currentTime = 0;
     if (still.matches) return;
     timer = setInterval(() => {
       if (document.hidden) return;
@@ -70,12 +74,14 @@
     return `${n}\u00a0${{ one: 'экран', few: 'экрана' }[kind] ?? 'экранов'}`;
   };
 
+  const price = (node, n) => { if (window.fx) window.fx.count(node, n, rub); else node.textContent = rub(n); };
+
   const show = () => {
     const n = value(displays);
     const need = value(gb);
 
     const paid = Math.max(0, n - OWN.free);
-    el('own-price').textContent = rub(paid * OWN.price);
+    price(el('own-price'), paid * OWN.price);
     el('own-per').textContent = paid ? 'один раз' : 'бесплатно';
     el('own-why').textContent = `1\u00a0экран бесплатно${paid ? `, ${paid} по ${rub(OWN.price)}` : ''}. Место ограничено только вашим диском.`;
 
@@ -87,7 +93,7 @@
     const month = base * CLOUD.price + volume * CLOUD.volumePrice + extra * CLOUD.extraPrice;
     const yearly = form.elements.term.value === '12';
     const year = Math.round((month * 12 * (100 - CLOUD.yearDiscount)) / 100);
-    el('cloud-price').textContent = rub(yearly ? year : month);
+    price(el('cloud-price'), yearly ? year : month);
     el('cloud-per').textContent = yearly ? `в год вместо ${rub(month * 12)}` : 'в месяц';
     el('cloud-why').textContent = [
       `${screens(base)} по ${rub(CLOUD.price)}${volume ? `, ещё ${volume} по ${rub(CLOUD.volumePrice)}` : ''}${n < billed ? ' (это минимум)' : ''}.`,

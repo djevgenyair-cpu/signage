@@ -79,3 +79,14 @@ test('без SMTP_URL почта выключена, неверный SMTP_URL �
     await assert.rejects(m.send('r@example.ru', 'Т', 'Т'), /записан неверно/);
   }
 });
+
+test('на адреса из примеров письма не уходят, и сбоем почты это не считается', async () => {
+  const sent = [];
+  const m = createMailer({ log: quiet, deliver: async (to) => sent.push(to) });
+  for (const to of ['client@example.com', 'A@Mail.Example.ORG', 'a@example.net', 'a@shop.example', 'a@my.test', 'a@x.invalid', 'a@x.localhost']) {
+    await assert.rejects(m.send(to, 'Т', 'Т'), /адрес из примера/, to);
+  }
+  await assert.rejects(m.sendCode('client@example.com', '123456'), /адрес из примера/);
+  assert.deepEqual([sent, m.status().error], [[], null]);
+  for (const to of ['r@example.ru', 'a@myexample.com', 'a@test.ru', 'example.com@mail.ru', 'a@example.com.ru']) assert.equal(await m.send(to, 'Т', 'Т'), true, to);
+});

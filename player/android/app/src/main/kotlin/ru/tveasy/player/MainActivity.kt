@@ -35,7 +35,8 @@ class MainActivity : FlutterActivity() {
                         "permission" to AutoStart.hasPermission(this),
                     ),
                 )
-                "takeFirstAsk" -> result.success(AutoStart.takeFirstAsk(this))
+                "shouldAsk" -> result.success(AutoStart.shouldAsk(this))
+                "setAsked" -> { AutoStart.setAsked(this); result.success(null) }
                 "openPermissionSettings" -> result.success(AutoStart.openPermissionSettings(this))
                 "enable" -> { AutoStart.setEnabled(this, true); result.success(null) }
                 "disable" -> { AutoStart.setEnabled(this, false); result.success(null) }

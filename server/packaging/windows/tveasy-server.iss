@@ -1,8 +1,8 @@
-﻿; Установщик сервера TVIZION для Windows (Inno Setup 6).
+﻿; Установщик сервера TVEasy для Windows (Inno Setup 6).
 ; Ожидает подготовленную папку (см. .github/workflows/server-packages.yml):
-;   <StageDir>\node.exe, <StageDir>\tvizion-server.exe (WinSW), <StageDir>\server\...
-; iscc /DAppVersion=x.y.z /DStageDir=<папка> tvizion-server.iss
-; Тихая установка: tvizion-server-setup.exe /VERYSILENT /PORT=8080 /ADMINLOGIN=admin /ADMINPASSWORD=секрет
+;   <StageDir>\node.exe, <StageDir>\tveasy-server.exe (WinSW), <StageDir>\server\...
+; iscc /DAppVersion=x.y.z /DStageDir=<папка> tveasy-server.iss
+; Тихая установка: tveasy-server-setup.exe /VERYSILENT /PORT=8080 /ADMINLOGIN=admin /ADMINPASSWORD=секрет
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -10,25 +10,25 @@
 #ifndef StageDir
   #define StageDir "stage"
 #endif
-#define ServiceExe "tvizion-server.exe"
-#define FirewallRule "TVIZION Server"
+#define ServiceExe "tveasy-server.exe"
+#define FirewallRule "TVEasy Server"
 ; Автопоиск сервера плеерами в локальной сети (UDP, порт фиксированный — см. server/src/discovery.js).
-#define DiscoveryRule "TVIZION Server Discovery"
+#define DiscoveryRule "TVEasy Server Discovery"
 #define DiscoveryPort "41980"
 
 [Setup]
 AppId={{9F3C1A52-7B4E-4C1D-A8E2-3D5B6F7A9C10}
-AppName=TVIZION Server
+AppName=TVEasy Server
 AppVersion={#AppVersion}
-AppPublisher=TVIZION
-; До 0.5.1 включительно сервер назывался Signage Server. AppId прежний, поэтому установщик
+AppPublisher=TVEasy
+; Прежние имена: TVIZION Server (0.6.0) и Signage Server (0.5.1 и раньше). AppId прежний, поэтому установщик
 ; находит старую версию, а папку программы, данные и службу переводит на новые имена (см. [Code]).
 DefaultDirName={code:DefaultDir}
 UsePreviousAppDir=no
-DefaultGroupName=TVIZION Server
+DefaultGroupName=TVEasy Server
 UsePreviousGroup=no
 DisableProgramGroupPage=yes
-OutputBaseFilename=tvizion-server-setup-{#AppVersion}
+OutputBaseFilename=tveasy-server-setup-{#AppVersion}
 OutputDir=output
 Compression=lzma2
 SolidCompression=yes
@@ -36,9 +36,9 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 WizardStyle=modern
-UninstallDisplayName=TVIZION Server
-UninstallDisplayIcon={app}\tvizion-server.ico
-SetupIconFile=tvizion-server.ico
+UninstallDisplayName=TVEasy Server
+UninstallDisplayIcon={app}\tveasy-server.ico
+SetupIconFile=tveasy-server.ico
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -46,22 +46,24 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "tvizion-server.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "tveasy-server.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Dirs]
 Name: "{code:DataDir}"
 Name: "{code:DataDir}\logs"
 
 [InstallDelete]
-; Группа в меню «Пуск» от версий до переименования (0.5.1 и раньше).
+; Группы в меню «Пуск» от версий до переименований.
+Type: filesandordirs; Name: "{commonprograms}\TVIZION Server"
 Type: filesandordirs; Name: "{commonprograms}\Signage Server"
 ; Если старая версия стояла в своей папке, новая ставится туда же.
+Type: files; Name: "{app}\tvizion-server.*"
 Type: files; Name: "{app}\signage-server.*"
 
 [Icons]
-Name: "{group}\Админ-панель TVIZION"; Filename: "http://localhost:{code:GetPort}/"; IconFilename: "{app}\tvizion-server.ico"
+Name: "{group}\Админ-панель TVEasy"; Filename: "http://localhost:{code:GetPort}/"; IconFilename: "{app}\tveasy-server.ico"
 Name: "{group}\Папка данных"; Filename: "{code:DataDir}"
-Name: "{group}\Удалить TVIZION Server"; Filename: "{uninstallexe}"
+Name: "{group}\Удалить TVEasy Server"; Filename: "{uninstallexe}"
 
 [Run]
 Filename: "http://localhost:{code:GetPort}/"; Description: "Открыть админ-панель"; Flags: shellexec postinstall nowait skipifsilent
@@ -73,7 +75,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#DiscoveryRule}"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveDiscoveryFirewall"
 
 [UninstallDelete]
-Type: files; Name: "{app}\tvizion-server.xml"
+Type: files; Name: "{app}\tveasy-server.xml"
 
 [Code]
 var
@@ -91,31 +93,44 @@ begin
   Result := RemoveBackslashUnlessRoot(Result);
 end;
 
+{ Стандартная ли это папка программы прежнего имени. }
+function IsOldDefaultDir(Dir: String): Boolean;
+begin
+  Result := (CompareText(Dir, ExpandConstant('{autopf}\TVIZION Server')) = 0) or
+            (CompareText(Dir, ExpandConstant('{autopf}\Signage Server')) = 0);
+end;
+
 { Свою папку пользователя сохраняем, стандартную старую заменяем на новую. }
 function DefaultDir(Param: String): String;
 begin
   Result := FindPreviousDir();
-  if (Result = '') or (CompareText(Result, ExpandConstant('{autopf}\Signage Server')) = 0) then
-    Result := ExpandConstant('{autopf}\TVIZION Server');
+  if (Result = '') or IsOldDefaultDir(Result) then
+    Result := ExpandConstant('{autopf}\TVEasy Server');
+end;
+
+{ Папка данных прежней версии, пусто — нет. Сначала более новая. }
+function OldDataDir(): String;
+begin
+  Result := ExpandConstant('{commonappdata}\TVIZION Server');
+  if FileExists(Result + '\signage.db') then Exit;
+  Result := ExpandConstant('{commonappdata}\Signage Server');
+  if not FileExists(Result + '\signage.db') then Result := '';
 end;
 
 { Папка данных. Если старую переименовать не удалось, сервер работает с ней, данные не теряются. }
 function DataDir(Param: String): String;
-var
-  Old: String;
 begin
-  Result := ExpandConstant('{commonappdata}\TVIZION Server');
-  Old := ExpandConstant('{commonappdata}\Signage Server');
-  if FileExists(Old + '\signage.db') and not FileExists(Result + '\signage.db') then
-    Result := Old;
+  Result := ExpandConstant('{commonappdata}\TVEasy Server');
+  if (OldDataDir() <> '') and not FileExists(Result + '\signage.db') then
+    Result := OldDataDir();
 end;
 
 function ConfigPath(): String;
 begin
-  Result := ExpandConstant('{app}\tvizion-server.xml');
+  Result := ExpandConstant('{app}\tveasy-server.xml');
 end;
 
-{ Конфиг установленной версии: новый, а если его нет — от Signage Server. Пусто, если нет обоих. }
+{ Конфиг установленной версии: новый, а если его нет — от прежних имён. Пусто, если нет обоих. }
 function PreviousConfigPath(): String;
 begin
   Result := '';
@@ -123,7 +138,9 @@ begin
     Result := ConfigPath()
   else if PreviousDir <> '' then
   begin
-    if FileExists(PreviousDir + '\tvizion-server.xml') then
+    if FileExists(PreviousDir + '\tveasy-server.xml') then
+      Result := PreviousDir + '\tveasy-server.xml'
+    else if FileExists(PreviousDir + '\tvizion-server.xml') then
       Result := PreviousDir + '\tvizion-server.xml'
     else if FileExists(PreviousDir + '\signage-server.xml') then
       Result := PreviousDir + '\signage-server.xml';
@@ -302,9 +319,9 @@ begin
   Data := DataDir('');
   Xml :=
     '<service>' + #13#10 +
-    '  <id>TvizionServer</id>' + #13#10 +
-    '  <name>TVIZION Server</name>' + #13#10 +
-    '  <description>TVIZION Server: admin panel, player API, media files.</description>' + #13#10 +
+    '  <id>TveasyServer</id>' + #13#10 +
+    '  <name>TVEasy Server</name>' + #13#10 +
+    '  <description>TVEasy Server: admin panel, player API, media files.</description>' + #13#10 +
     '  <executable>%BASE%\node.exe</executable>' + #13#10 +
     '  <arguments>"%BASE%\server\src\index.js"</arguments>' + #13#10 +
     '  <workingdirectory>%BASE%\server</workingdirectory>' + #13#10 +
@@ -336,16 +353,16 @@ begin
   end;
 end;
 
-{ Переименовывает папку данных Signage Server. Служба уже остановлена, но файлы
+{ Переименовывает папку данных прежней версии. Служба уже остановлена, но файлы
   освобождаются не мгновенно, поэтому несколько попыток. }
 procedure MigrateData();
 var
   OldDir, NewDir: String;
   I: Integer;
 begin
-  OldDir := ExpandConstant('{commonappdata}\Signage Server');
-  NewDir := ExpandConstant('{commonappdata}\TVIZION Server');
-  if not FileExists(OldDir + '\signage.db') or FileExists(NewDir + '\signage.db') then Exit;
+  OldDir := OldDataDir();
+  NewDir := ExpandConstant('{commonappdata}\TVEasy Server');
+  if (OldDir = '') or FileExists(NewDir + '\signage.db') then Exit;
   { Пустая папка могла остаться от прерванной установки. }
   RemoveDir(NewDir + '\logs');
   RemoveDir(NewDir);
@@ -370,18 +387,20 @@ begin
   if PreviousDir <> '' then
   begin
     RemoveService(PreviousDir + '\{#ServiceExe}');
+    RemoveService(PreviousDir + '\tvizion-server.exe');
     RemoveService(PreviousDir + '\signage-server.exe');
   end;
   MigrateData();
 end;
 
-{ Убирает программу и правила брандмауэра прежнего имени. Данные лежат отдельно. }
+{ Убирает программу и правила брандмауэра прежних имён. Данные лежат отдельно. }
 procedure RemoveOldVersion();
 begin
+  RunHidden(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="TVIZION Server"');
+  RunHidden(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="TVIZION Server Discovery"');
   RunHidden(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="Signage Server"');
   RunHidden(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="Signage Server Discovery"');
-  if (CompareText(PreviousDir, ExpandConstant('{autopf}\Signage Server')) = 0) and
-     (CompareText(PreviousDir, ExpandConstant('{app}')) <> 0) then
+  if IsOldDefaultDir(PreviousDir) and (CompareText(PreviousDir, ExpandConstant('{app}')) <> 0) then
     DelTree(PreviousDir, True, True, True);
 end;
 
@@ -408,7 +427,7 @@ begin
     RunHidden(ExpandConstant('{sys}\netsh.exe'),
       'advfirewall firewall add rule name="{#DiscoveryRule}" dir=in action=allow protocol=UDP localport={#DiscoveryPort} remoteip=localsubnet');
     if RunHidden(Svc, 'install') <> 0 then
-      MsgBox('Не удалось зарегистрировать службу TVIZION Server.', mbError, MB_OK)
+      MsgBox('Не удалось зарегистрировать службу TVEasy Server.', mbError, MB_OK)
     else
       RunHidden(Svc, 'start');
   end;

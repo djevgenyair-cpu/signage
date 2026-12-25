@@ -1,12 +1,12 @@
-# Помощник TVIZION: сам создаёт, останавливает и удаляет облачные серверы демо по списку с портала.
-# Инструкция: docs/cloud-demo.md. Клиентов из проекта tvizion-cloud он не видит и не трогает.
+# Помощник TVEasy: сам создаёт, останавливает и удаляет облачные серверы демо по списку с портала.
+# Инструкция: docs/cloud-demo.md. Клиентов из проекта tveasy-cloud он не видит и не трогает.
 #
 # Помощник управляет Docker, то есть имеет полные права на этом устройстве. Поэтому к нему нельзя подключиться
 # снаружи: порты не публикуются, он сам обращается к порталу и принимает от него только имя сервера, логин,
 # хеш пароля и одно из трёх состояний (работает, остановлен, удалён).
 
 x-image: &image
-  image: ghcr.io/djevgenyair-cpu/tvizion-server:latest
+  image: ghcr.io/djevgenyair-cpu/tveasy-server:latest
   pull_policy: always # «Собрать» скачивает новую версию: помощник переведёт на неё и все серверы демо
   restart: unless-stopped
   init: true
@@ -15,7 +15,7 @@ x-image: &image
 services:
   helper:
     <<: *image
-    container_name: tvizion-helper
+    container_name: tveasy-helper
     command: ["node", "src/cloud-helper.js"]
     volumes:
       - ./:/cloud
@@ -24,7 +24,7 @@ services:
       PORTAL_URL: "http://192.168.1.10:8090" # адрес портала
       HELPER_TOKEN: "вставьте-код-с-портала" # портал → Демо → Получить код для помощника
       LAN_HOST: "192.168.1.10" # IP этого NAS: адреса демо будут вида http://192.168.1.10:8201
-      DOMAIN: "" # на арендованном сервере: tvizion.ru, тогда адреса будут https://<имя>.tvizion.ru
+      DOMAIN: "" # на арендованном сервере: tveasy.ru, тогда адреса будут https://<имя>.tveasy.ru
       BIND: "${BIND:-0.0.0.0}" # на арендованном сервере: 127.0.0.1
       PORT_FROM: "8201"
       PORT_TO: "8299"
@@ -35,7 +35,7 @@ services:
   # Копии данных демо: каждую ночь и при каждом запуске этого контейнера.
   backup:
     <<: *image
-    container_name: tvizion-demo-backup
+    container_name: tveasy-demo-backup
     command: ["node", "src/cloud-backup.js"]
     volumes:
       - ./:/cloud

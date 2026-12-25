@@ -13,7 +13,7 @@ class KioskStatus {
 }
 
 class Kiosk {
-  static const _channel = MethodChannel('tvizion/kiosk');
+  static const _channel = MethodChannel('tveasy/kiosk');
 
   static bool get supported => Platform.isAndroid;
 

@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Проверка зависания TVIZION Player: постоянный процесс, проверка раз в 15 с (см. hangcheck.sh). -->
+<!-- Проверка зависания TVEasy Player: постоянный процесс, проверка раз в 15 с (см. hangcheck.sh). -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>ru.tvizion.player.agent.hangcheck</string>
+	<string>ru.tveasy.player.agent.hangcheck</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>/bin/sh</string>
-		<string>/Library/Application Support/TvizionPlayer/hangcheck.sh</string>
+		<string>/Library/Application Support/TveasyPlayer/hangcheck.sh</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
@@ -19,9 +19,9 @@
 	<key>LimitLoadToSessionType</key>
 	<string>Aqua</string>
 	<key>StandardOutPath</key>
-	<string>/private/tmp/tvizion-player-hangcheck.log</string>
+	<string>/private/tmp/tveasy-player-hangcheck.log</string>
 	<key>StandardErrorPath</key>
-	<string>/private/tmp/tvizion-player-hangcheck.log</string>
+	<string>/private/tmp/tveasy-player-hangcheck.log</string>
 	<key>ProcessType</key>
 	<string>Standard</string>
 </dict>

@@ -25,7 +25,7 @@ const auth = createAuth(DATA_DIR, db);
 const license = createLicense({
   dataDir: DATA_DIR,
   serverId: auth.serverId,
-  cloud: /^(1|on|true)$/i.test(process.env.TVIZION_CLOUD ?? ''),
+  cloud: /^(1|on|true)$/i.test(process.env.TVEASY_CLOUD ?? process.env.TVIZION_CLOUD ?? ''),
 });
 const ctx = {
   db,

@@ -87,7 +87,7 @@ test('демо от продавца: лицензия, сроки, письма
   await p.sync([{ id: w.id, state: 'running', url: 'http://10.0.0.5:8201', serverId: srv }]);
   await p.tick();
   assert.equal((await p.sync()).data.servers[0].fresh, false);
-  assert.deepEqual(p.mail.map((m) => m.subject), ['Ваш сервер TVIZION готов']);
+  assert.deepEqual(p.mail.map((m) => m.subject), ['Ваш сервер TVEasy готов']);
   let l = await p.storage(srv);
   assert.deepEqual([l.maxDisplays, l.maxStorageGb], [3, 5]);
   assert.ok(l.demoUntil);
@@ -95,20 +95,20 @@ test('демо от продавца: лицензия, сроки, письма
   const subjects = async () => { await p.tick(); await p.tick(); return p.mail.splice(0).map((m) => m.subject.replace(/ \d.*/, '')); };
   await subjects();
   p.pass(23 * DAY + 1000);
-  assert.deepEqual(await subjects(), ['Демо TVIZION закончится']);
+  assert.deepEqual(await subjects(), ['Демо TVEasy закончится']);
   p.pass(6 * DAY);
-  assert.deepEqual(await subjects(), ['Демо TVIZION закончится']);
+  assert.deepEqual(await subjects(), ['Демо TVEasy закончится']);
   p.pass(DAY);
-  assert.deepEqual(await subjects(), ['Демо TVIZION закончилось']);
+  assert.deepEqual(await subjects(), ['Демо TVEasy закончилось']);
   l = await p.storage(srv);
   assert.deepEqual([l.maxDisplays, l.maxStorageGb], [3, 1], 'показ идёт, новое место закрыто');
   assert.equal(await p.want('romashka'), 'running');
   p.pass(7 * DAY);
   assert.equal(await p.want('romashka'), 'stopped');
   assert.equal((await p.storage(srv)).maxDisplays, 1);
-  assert.deepEqual(await subjects(), ['Сервер TVIZION остановлен']);
+  assert.deepEqual(await subjects(), ['Сервер TVEasy остановлен']);
   p.pass(23 * DAY);
-  assert.deepEqual(await subjects(), ['Данные сервера TVIZION будут удалены']);
+  assert.deepEqual(await subjects(), ['Данные сервера TVEasy будут удалены']);
   p.pass(7 * DAY - 5000);
   await p.tick();
   assert.equal(await p.want('romashka'), 'stopped');
@@ -229,7 +229,7 @@ test('регистрация: форма, код из письма, сервер
   const { data: { servers } } = await p.sync();
   assert.equal(servers.length, 1);
   assert.equal(servers[0].login, 'uyut@example.ru');
-  await p.sync([{ id: servers[0].id, state: 'running', url: 'https://kafe-b-uyut-b.tvizion.ru', serverId: '7777777777777777' }]);
+  await p.sync([{ id: servers[0].id, state: 'running', url: 'https://kafe-b-uyut-b.tveasy.ru', serverId: '7777777777777777' }]);
   assert.match((await p.call('GET', page)).data, /Сервер готов/);
   assert.ok(JSON.parse(p.store.db.prepare('SELECT consent FROM demos').get().consent).version);
   // Клиент входит в админку: аккаунт уже подтверждён, код второй раз не нужен.

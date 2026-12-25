@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=TVIZION Player
+Name=TVEasy Player
 Comment=Автозапуск плеера цифровых вывесок под присмотром systemd
-Exec=/opt/tvizion-player/tvizion-player-start
+Exec=/opt/tveasy-player/tveasy-player-start
 Terminal=false
 NoDisplay=true
 X-GNOME-Autostart-enabled=true

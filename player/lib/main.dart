@@ -16,7 +16,7 @@ Future<void> main() async {
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     final window = WindowManager.instance.getCurrent();
     if (window != null) {
-      window.title = 'TVIZION Player';
+      window.title = 'TVEasy Player';
       window.titleBarStyle = TitleBarStyle.hidden;
       window.isFullScreen = true;
       window.show();
@@ -32,6 +32,6 @@ Future<void> main() async {
     // На некоторых системах блокировка сна недоступна — не критично.
   }
 
-  runApp(const TvizionApp());
+  runApp(const TveasyApp());
   Watchdog.start();
 }

@@ -67,11 +67,11 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
   const html = (reply, title, body, { status = 200, head = '', wide = false } = {}) =>
     reply.code(status).type('text/html').header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').header('X-Frame-Options', 'DENY')
       .send(page(title, body).replace('</head>', () => `${head}</head>`).replace('card narrow', wide ? 'card doc' : 'card narrow'));
-  const closed = (reply) => html(reply, 'Демо TVIZION', `<h1>Регистрация сейчас закрыта</h1>
-    <p class="muted">Напишите на <a href="mailto:info@tvizion.ru">info@tvizion.ru</a>, и мы сообщим, когда можно подключиться.</p>`, { status: 403 });
-  const form = (reply, b = {}, error = '') => html(reply, 'Демо TVIZION', `
+  const closed = (reply) => html(reply, 'Демо TVEasy', `<h1>Регистрация сейчас закрыта</h1>
+    <p class="muted">Напишите на <a href="mailto:info@tveasy.ru">info@tveasy.ru</a>, и мы сообщим, когда можно подключиться.</p>`, { status: 403 });
+  const form = (reply, b = {}, error = '') => html(reply, 'Демо TVEasy', `
     <h1>${DEMO_DAYS} дней бесплатно</h1>
-    <p class="muted">Свой облачный сервер TVIZION: ${DEMO_GB} ГБ для картинок и видео, ${DEMO_DISPLAYS} экрана. Карта не нужна.</p>
+    <p class="muted">Свой облачный сервер TVEasy: ${DEMO_GB} ГБ для картинок и видео, ${DEMO_DISPLAYS} экрана. Карта не нужна.</p>
     <form method="post" action="/demo" class="grid">
       <label>Название компании<input name="company" value="${esc(b.company)}" maxlength="80" autocomplete="organization" required></label>
       <label>Почта<input name="email" type="email" value="${esc(b.email)}" maxlength="200" autocomplete="email" required></label>
@@ -94,7 +94,7 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
   };
 
   const newCode = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-  const mailCode = (email, code) => notify(email, `Код подтверждения: ${code}`, `Код для регистрации демо TVIZION: ${code}\n\n` +
+  const mailCode = (email, code) => notify(email, `Код подтверждения: ${code}`, `Код для регистрации демо TVEasy: ${code}\n\n` +
     `Он действует ${CODE_TTL_MIN} минут. Если вы не регистрировались, просто удалите это письмо.`);
 
   app.get('/demo', async (req, reply) => (open() ? form(reply) : closed(reply)));
@@ -138,7 +138,7 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
   });
 
   const requestOf = (token) => db.prepare('SELECT * FROM demo_requests WHERE token_hash = ? AND created_at > ?').get(sha(token), clock() - REQUEST_TTL_HOURS * 3600_000);
-  const stale = (reply) => html(reply, 'Демо TVIZION', '<h1>Ссылка устарела</h1><p><a href="/demo">Начать заново</a></p>', { status: 410 });
+  const stale = (reply) => html(reply, 'Демо TVEasy', '<h1>Ссылка устарела</h1><p><a href="/demo">Начать заново</a></p>', { status: 410 });
   const codeForm = (reply, token, r, error = '') => html(reply, 'Код из письма', `
     <h1>Код из письма</h1>
     <p class="muted">Мы отправили код на <b>${esc(r.email)}</b>. Если письма нет, проверьте папку «Спам».</p>
@@ -196,9 +196,9 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
       return codeForm(reply, token, r, 'Неверный код');
     }
     // Почта подтверждена, поэтому теперь можно сказать, что с ней уже есть аккаунт или демо.
-    const refuse = (text) => html(reply, 'Демо TVIZION', `<h1>Демо не создано</h1><p>${text}</p>`, { status: 409 });
-    if (demos.hadDemo(r.email)) return refuse('На эту почту демо уже выдавалось. Чтобы подключить тариф, напишите на <a href="mailto:info@tvizion.ru">info@tvizion.ru</a>.');
-    if (r.mismatch) return refuse('На эту почту уже есть аккаунт TVIZION с другим паролем. <a href="/demo">Начните заново</a> и введите пароль этого аккаунта. Если вы его забыли, напишите на <a href="mailto:info@tvizion.ru">info@tvizion.ru</a>.');
+    const refuse = (text) => html(reply, 'Демо TVEasy', `<h1>Демо не создано</h1><p>${text}</p>`, { status: 409 });
+    if (demos.hadDemo(r.email)) return refuse('На эту почту демо уже выдавалось. Чтобы подключить тариф, напишите на <a href="mailto:info@tveasy.ru">info@tveasy.ru</a>.');
+    if (r.mismatch) return refuse('На эту почту уже есть аккаунт TVEasy с другим паролем. <a href="/demo">Начните заново</a> и введите пароль этого аккаунта. Если вы его забыли, напишите на <a href="mailto:info@tveasy.ru">info@tveasy.ru</a>.');
     if (!open()) return closed(reply);
     db.exec('BEGIN');
     try {

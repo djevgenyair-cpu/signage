@@ -10,14 +10,14 @@ import 'exit_menu.dart';
 import 'kiosk.dart';
 import 'playlist_player.dart';
 
-class TvizionApp extends StatefulWidget {
-  const TvizionApp({super.key});
+class TveasyApp extends StatefulWidget {
+  const TveasyApp({super.key});
 
   @override
-  State<TvizionApp> createState() => _TvizionAppState();
+  State<TveasyApp> createState() => _TveasyAppState();
 }
 
-class _TvizionAppState extends State<TvizionApp> {
+class _TveasyAppState extends State<TveasyApp> {
   final controller = PlayerController();
 
   /// Сенсорный экран (телефон, планшет): 5 касаний за 3 секунды открывают настройки.
@@ -154,7 +154,7 @@ class _TvizionAppState extends State<TvizionApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'TVIZION Player',
+      title: 'TVEasy Player',
       navigatorKey: _navigator,
       theme: ThemeData(brightness: Brightness.dark, colorSchemeSeed: Colors.blue, useMaterial3: true),
       home: _handleBack(MouseRegion(

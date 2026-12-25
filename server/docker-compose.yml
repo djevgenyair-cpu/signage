@@ -1,9 +1,9 @@
-# Сервер TVIZION в Docker / Synology Container Manager: docs/server-synology.md.
+# Сервер TVEasy в Docker / Synology Container Manager: docs/server-synology.md.
 # Данные (база, ролики, лицензия) — в папке ./data рядом с этим файлом: делайте её резервную копию.
 services:
-  tvizion-server:
-    image: ghcr.io/djevgenyair-cpu/tvizion-server:latest
-    container_name: tvizion-server
+  tveasy-server:
+    image: ghcr.io/djevgenyair-cpu/tveasy-server:latest
+    container_name: tveasy-server
     restart: unless-stopped
     init: true
     # Сеть NAS напрямую: через проброс портов не проходит автопоиск сервера плеерами (UDP 41980).

@@ -26,13 +26,13 @@ export function newCode() {
   const bytes = crypto.randomBytes(16);
   let s = '';
   for (const b of bytes) s += CODE_ALPHABET[b % CODE_ALPHABET.length];
-  return `TVZ-${s.match(/.{4}/g).join('-')}`;
+  return `TVE-${s.match(/.{4}/g).join('-')}`;
 }
 
-/** 16 символов ключа без начала (TVZ-, у старых ключей SSG-) в виде XXXX-XXXX-XXXX-XXXX; null, если не похоже на код. */
+/** 16 символов ключа без начала (TVE-, у старых ключей TVZ- и SSG-) в виде XXXX-XXXX-XXXX-XXXX; null, если не похоже на код. */
 export function codeBody(input) {
   const raw = String(input ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
-  const m = /^(?:TVZ|SSG)?([0-9A-Z]{16})$/.exec(raw);
+  const m = /^(?:TVE|TVZ|SSG)?([0-9A-Z]{16})$/.exec(raw);
   return m && m[1].match(/.{4}/g).join('-');
 }
 /** Что добавляет ключ, для журнала: «5 экр., 2 акк., 10 ГБ». */
@@ -276,10 +276,10 @@ export function openStore(file, signingKey) {
     activate(codeInput, serverInput, ip, { transfer = false, cloud } = {}) {
       const body = codeBody(codeInput);
       const serverId = normalizeServerId(serverInput);
-      if (!body) throw new PortalError(400, 'Код должен быть вида TVZ-XXXX-XXXX-XXXX-XXXX');
+      if (!body) throw new PortalError(400, 'Код должен быть вида TVE-XXXX-XXXX-XXXX-XXXX');
       if (!serverId) throw new PortalError(400, 'Номер сервера — 16 символов, он показан в админке сервера в разделе «Лицензия»');
-      // Начало кода не сравниваем: серверы 0.5.1 дописывают SSG- и к новым ключам, введённым без начала.
-      const row = db.prepare('SELECT * FROM codes WHERE code IN (?, ?)').get(`TVZ-${body}`, `SSG-${body}`);
+      // Начало кода не сравниваем: серверы 0.5.1 и 0.6.0 дописывают своё (SSG- и TVZ-) и к новым ключам, введённым без начала.
+      const row = db.prepare('SELECT * FROM codes WHERE code IN (?, ?, ?)').get(`TVE-${body}`, `TVZ-${body}`, `SSG-${body}`);
       if (!row) throw new PortalError(404, 'Код не найден. Проверьте, что он введён без ошибок');
       if (row.status === 'revoked') throw new PortalError(409, 'Код отозван. Обратитесь к продавцу');
       touch(serverId, ip, cloud);

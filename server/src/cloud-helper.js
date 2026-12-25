@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Помощник облачных серверов (server/cloud/demo/docker-compose.yml, контейнер tvizion-helper).
+ * Помощник облачных серверов (server/cloud/demo/docker-compose.yml, контейнер tveasy-helper).
  *
  * Раз в несколько секунд сам спрашивает у портала, какие серверы должны работать, и приводит к этому Docker:
  * создаёт, останавливает, удаляет. К помощнику никто не подключается, и портал не имеет доступа к Docker.
@@ -22,9 +22,12 @@ import { fileURLToPath } from 'node:url';
  *   - не удаляет сервер, если портал о нём просто не упомянул или недоступен: нужна явная команда «удалён».
  */
 
-const LABEL = 'ru.tvizion.auto';
-const PREFIX = 'tvizion-auto-';
-const NETWORK = 'tvizion-auto';
+const LABEL = 'ru.tveasy.auto';
+const PREFIX = 'tveasy-auto-';
+const NETWORK = 'tveasy-auto';
+// До версии 0.7.0 сервис назывался TVIZION. Контейнеры с прежними именами помощник заменяет, данные остаются в папке.
+const OLD_LABEL = 'ru.tvizion.auto';
+const OLD_PREFIX = 'tvizion-auto-';
 export const TRASH_DAYS = 7;
 const DAY = 86_400_000;
 const START_LIMIT_MS = 3 * 60_000;
@@ -100,6 +103,13 @@ export function createHelper({ docker, settings: s, log = console, probe = probe
     if (c && c.Config?.Labels?.[LABEL] !== id) throw new Error(`Имя контейнера ${PREFIX + name} занято другим контейнером`);
     return c;
   }
+  /** Убирает контейнер этого сервера с прежним именем: он держит порт и папку данных. */
+  async function removeOld(id, name) {
+    const c = await inspect(OLD_PREFIX + name);
+    if (!c || c.Config?.Labels?.[OLD_LABEL] !== id) return;
+    log.info(`${name}: контейнер ${OLD_PREFIX + name} заменяется на ${PREFIX + name}`);
+    await stopAndRemove(c);
+  }
   async function stopAndRemove(c) {
     if (c.State.Running) await docker('POST', `/containers/${c.Id}/stop?t=20`);
     await docker('DELETE', `/containers/${c.Id}`, undefined, { ok404: true });
@@ -109,7 +119,7 @@ export function createHelper({ docker, settings: s, log = console, probe = probe
     const body = {
       Image: s.image,
       Env: [
-        'TVIZION_CLOUD=on',
+        'TVEASY_CLOUD=on',
         'DISCOVERY=off',
         'LOG_LEVEL=warn',
         `TZ=${s.tz}`,
@@ -154,8 +164,8 @@ export function createHelper({ docker, settings: s, log = console, probe = probe
     const free = freeGb(s.root);
     if (free < s.minFreeGb) throw new Error(`Мало места на диске: свободно ${Math.floor(free)} ГБ, нужно не меньше ${s.minFreeGb}`);
     if (fs.existsSync(dir('clients', d.name))) throw new Error(`Папка clients/${d.name} уже есть`);
-    // tvizion-<имя> — так называются контейнеры клиентов, заведённых вручную: адрес был бы общим.
-    if (await inspect(`tvizion-${d.name}`)) throw new Error(`Имя ${d.name} занято клиентом, заведённым вручную`);
+    // tveasy-<имя> (раньше tvizion-<имя>) — так называются контейнеры клиентов, заведённых вручную: адрес был бы общим.
+    if ((await inspect(`tveasy-${d.name}`)) || (await inspect(`tvizion-${d.name}`))) throw new Error(`Имя ${d.name} занято клиентом, заведённым вручную`);
     const rec = { name: d.name, port: await freePort([]), trashedAt: null };
     state.servers[d.id] = rec;
     save();
@@ -227,6 +237,7 @@ export function createHelper({ docker, settings: s, log = console, probe = probe
   async function apply(d) {
     let rec = Object.hasOwn(state.servers, d.id) ? state.servers[d.id] : null;
     if (rec && rec.name !== d.name) throw new Error(`У сервера ${d.id} другое имя: ${rec.name}`);
+    if (rec) await removeOld(d.id, rec.name);
     if (d.want === 'deleted') return remove(d, rec);
     if (!rec) {
       if (!d.fresh) throw new Error('У помощника нет данных этого сервера');
@@ -324,7 +335,7 @@ async function main() {
   };
   if (!URL.canParse(portalUrl)) fail('Укажите PORTAL_URL: адрес портала, например http://192.168.1.10:8090');
   if (!token) fail('Укажите HELPER_TOKEN: код из портала, раздел «Демо»');
-  if (domain ? !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain) : !/^[a-zA-Z0-9.-]+$/.test(lanHost)) fail('Укажите DOMAIN (tvizion.ru) или, для своей сети, LAN_HOST (IP этого NAS)');
+  if (domain ? !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain) : !/^[a-zA-Z0-9.-]+$/.test(lanHost)) fail('Укажите DOMAIN (tveasy.ru) или, для своей сети, LAN_HOST (IP этого NAS)');
 
   const docker = dockerApi();
   const root = env('CLOUD_DIR', '/cloud');
@@ -356,7 +367,7 @@ async function main() {
   for (;;) {
     let pause = every;
     try {
-      await helper.connectNetwork([self.Id, 'tvizion-https']);
+      await helper.connectNetwork([self.Id, 'tveasy-https']);
       const send = async () => {
         const r = await fetch(`${portalUrl}/api/helper/sync`, {
           method: 'POST',

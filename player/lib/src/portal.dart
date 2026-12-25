@@ -23,7 +23,7 @@ class PortalPairing {
         _client = client ?? http.Client();
 
   /// Адрес портала можно сменить при сборке (--dart-define=PORTAL_URL=…), пустой — отключает коды портала.
-  static const _defaultUrl = String.fromEnvironment('PORTAL_URL', defaultValue: 'https://portal.tvizion.ru');
+  static const _defaultUrl = String.fromEnvironment('PORTAL_URL', defaultValue: 'https://portal.tveasy.ru');
   static PortalPairing? fromEnvironment() => _defaultUrl.isEmpty ? null : PortalPairing(_defaultUrl);
 
   static const pollInterval = Duration(seconds: 5);

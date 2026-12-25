@@ -1,4 +1,4 @@
-package ru.tvizion.player
+package ru.tveasy.player
 
 import android.app.Activity
 import android.content.Context
@@ -17,7 +17,7 @@ import android.util.Log
  * Если плеер назначен владельцем устройства, всем управляет Kiosk, а возврат отключён.
  */
 object AutoStart {
-    private const val TAG = "TvizionAutoStart"
+    private const val TAG = "TveasyAutoStart"
     private const val PREFS = "autostart"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_EXITED = "exited"

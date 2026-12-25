@@ -10,9 +10,9 @@ if [ "$1" = "purge" ]; then
     db_purge || true
     db_stop || true
   fi
-  rm -rf /var/lib/tvizion-server /etc/tvizion-server
-  if getent passwd tvizion >/dev/null; then
-    deluser --system --quiet tvizion >/dev/null 2>&1 || true
+  rm -rf /var/lib/tveasy-server /etc/tveasy-server
+  if getent passwd tveasy >/dev/null; then
+    deluser --system --quiet tveasy >/dev/null 2>&1 || true
   fi
 fi
 exit 0

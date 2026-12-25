@@ -1,4 +1,4 @@
-package ru.tvizion.player
+package ru.tveasy.player
 
 import android.content.BroadcastReceiver
 import android.content.Context

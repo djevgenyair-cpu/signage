@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=TVIZION Player
+Name=TVEasy Player
 Comment=Плеер цифровых вывесок
-Exec=/opt/tvizion-player/tvizion-player-start
-Icon=tvizion-player
+Exec=/opt/tveasy-player/tveasy-player-start
+Icon=tveasy-player
 Terminal=false
 Categories=AudioVideo;

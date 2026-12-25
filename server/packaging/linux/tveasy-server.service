@@ -1,23 +1,23 @@
 [Unit]
-Description=TVIZION Server (админка и API цифровых вывесок)
+Description=TVEasy Server (админка и API цифровых вывесок)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=tvizion
-Group=tvizion
-EnvironmentFile=/etc/tvizion-server/tvizion-server.env
-Environment=DATA_DIR=/var/lib/tvizion-server
-WorkingDirectory=/opt/tvizion-server
-ExecStart=/opt/tvizion-server/node/bin/node src/index.js
+User=tveasy
+Group=tveasy
+EnvironmentFile=/etc/tveasy-server/tveasy-server.env
+Environment=DATA_DIR=/var/lib/tveasy-server
+WorkingDirectory=/opt/tveasy-server
+ExecStart=/opt/tveasy-server/node/bin/node src/index.js
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/tvizion-server
+ReadWritePaths=/var/lib/tveasy-server
 # Позволяет занять порт 80 без root, если указать PORT=80.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 

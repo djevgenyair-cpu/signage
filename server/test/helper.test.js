@@ -35,7 +35,7 @@ function fakeDocker() {
       if (busyPorts.has(c.port)) throw new Error('Docker: port is already allocated');
       c.State.Running = true;
       // Сервер при первом запуске создаёт базу.
-      fs.writeFileSync(path.join(c.HostConfig.Binds[0].replace(':/data', '').replace('/volume1/tvizion-demo', docker.root), 'signage.db'), 'db');
+      fs.writeFileSync(path.join(c.HostConfig.Binds[0].replace(':/data', '').replace('/volume1/tveasy-demo', docker.root), 'signage.db'), 'db');
     }
     if (op === 'stop') c.State.Running = false;
     if (method === 'DELETE') all.delete(c.Name);
@@ -49,7 +49,7 @@ function setup(over = {}) {
   const docker = fakeDocker();
   docker.root = root;
   const t = { now: Date.parse('2027-01-01') };
-  const settings = { root, hostRoot: '/volume1/tvizion-demo', image: 'sha256:1', portalUrl: 'http://p:8090', domain: '', lanHost: '10.0.0.5', bind: '0.0.0.0', portFrom: 8201, portTo: 8205, maxServers: 3, minFreeGb: 20, tz: 'UTC', ...over };
+  const settings = { root, hostRoot: '/volume1/tveasy-demo', image: 'sha256:1', portalUrl: 'http://p:8090', domain: '', lanHost: '10.0.0.5', bind: '0.0.0.0', portFrom: 8201, portTo: 8205, maxServers: 3, minFreeGb: 20, tz: 'UTC', ...over };
   const make = (more = {}) => createHelper({ docker, log: quiet, now: () => t.now, freeGb: () => over.free ?? 100, probe: async () => 'cccccccccccccccc', settings: { ...settings, ...more } });
   return { root, docker, t, make, helper: make(), file: (...p) => path.join(root, ...p) };
 }
@@ -64,8 +64,8 @@ test('данные портала проверяются', () => {
 test('создание, повтор, остановка, запуск', async () => {
   const { helper, docker, file } = setup();
   assert.deepEqual(await helper.reconcile([rec()]), [{ id: ID, state: 'running', url: 'http://10.0.0.5:8201', port: 8201, serverId: 'cccccccccccccccc' }]);
-  const c = docker.all.get('tvizion-auto-romashka');
-  assert.deepEqual(c.HostConfig.Binds, ['/volume1/tvizion-demo/clients/romashka:/data']);
+  const c = docker.all.get('tveasy-auto-romashka');
+  assert.deepEqual(c.HostConfig.Binds, ['/volume1/tveasy-demo/clients/romashka:/data']);
   assert.deepEqual(c.HostConfig.CapDrop, ['ALL']);
   assert.ok(!c.HostConfig.Privileged);
   assert.ok(c.Config.Env.includes(`ADMIN_PASSWORD_HASH=${HASH}`));
@@ -81,16 +81,16 @@ test('создание, повтор, остановка, запуск', async (
 test('новая версия и новый пароль пересоздают контейнер, данные и порт остаются', async () => {
   const { helper, make, docker } = setup();
   await helper.reconcile([rec()]);
-  const first = docker.all.get('tvizion-auto-romashka');
+  const first = docker.all.get('tveasy-auto-romashka');
   const next = make({ image: 'sha256:2' });
   assert.equal(next.helperId, helper.helperId);
   await next.reconcile([rec({ fresh: false })]);
-  const second = docker.all.get('tvizion-auto-romashka');
+  const second = docker.all.get('tveasy-auto-romashka');
   assert.notEqual(second.Id, first.Id);
   assert.equal(second.Image, 'sha256:2');
   assert.equal(second.port, first.port);
   await next.reconcile([rec({ fresh: false, passHash: HASH.replace(/b/g, 'd') })]);
-  assert.notEqual(docker.all.get('tvizion-auto-romashka').Id, second.Id);
+  assert.notEqual(docker.all.get('tveasy-auto-romashka').Id, second.Id);
 });
 
 test('сервер, о котором портал не упомянул, продолжает работать', async () => {
@@ -126,16 +126,36 @@ test('удаление: корзина, возврат, стирание с ко
 
 test('чужие контейнеры и папки не трогаются', async () => {
   const { helper, docker, file } = setup();
-  const alien = { Id: 'x1', Name: 'tvizion-auto-romashka', Config: { Labels: {} }, State: { Running: true }, port: 8201 };
+  const alien = { Id: 'x1', Name: 'tveasy-auto-romashka', Config: { Labels: {} }, State: { Running: true }, port: 8201 };
   docker.all.set(alien.Name, alien);
   for (const want of ['running', 'stopped', 'deleted']) await helper.reconcile([rec({ want })]);
   assert.equal(docker.all.get(alien.Name), alien);
   assert.equal(alien.State.Running, true);
   // Клиент, заведённый вручную, с тем же именем.
-  docker.all.set('tvizion-vasilek', { Id: 'x2', Name: 'tvizion-vasilek', Config: { Labels: {} }, State: { Running: true }, port: 8102 });
+  docker.all.set('tveasy-vasilek', { Id: 'x2', Name: 'tveasy-vasilek', Config: { Labels: {} }, State: { Running: true }, port: 8102 });
   assert.match((await helper.reconcile([rec({ id: 'f'.repeat(16), name: 'vasilek' })]))[0].error, /вручную/);
   fs.mkdirSync(file('clients/lotos'), { recursive: true });
   assert.match((await helper.reconcile([rec({ id: 'e'.repeat(16), name: 'lotos' })]))[0].error, /уже есть/);
+});
+
+test('контейнер с прежним именем (tvizion-auto-*) заменяется, данные и порт остаются', async () => {
+  const { helper, docker, file } = setup();
+  await helper.reconcile([rec()]);
+  const old = docker.all.get('tveasy-auto-romashka');
+  docker.all.delete(old.Name);
+  Object.assign(old, { Name: 'tvizion-auto-romashka' }).Config.Labels = { 'ru.tvizion.auto': ID };
+  docker.all.set(old.Name, old);
+  fs.writeFileSync(file('clients/romashka/signage.db'), 'данные клиента');
+  const [r] = await helper.reconcile([rec({ fresh: false })]);
+  assert.equal(r.state, 'running');
+  assert.equal(r.port, 8201);
+  assert.equal(docker.all.has('tvizion-auto-romashka'), false);
+  assert.equal(docker.all.get('tveasy-auto-romashka').State.Running, true);
+  // Контейнер с таким именем, но без метки помощника — чужой.
+  const alien = { Id: 'x9', Name: 'tvizion-auto-romashka', Config: { Labels: {} }, State: { Running: true }, port: 1 };
+  docker.all.set(alien.Name, alien);
+  await helper.reconcile([rec({ fresh: false })]);
+  assert.equal(docker.all.get(alien.Name), alien);
 });
 
 test('пропавшие данные не подменяются пустым сервером', async () => {
@@ -160,10 +180,10 @@ test('пределы: число серверов, место, занятый п
 });
 
 test('сертификат выпускается только для работающих серверов', async () => {
-  const { helper } = setup({ domain: 'tvizion.ru' });
-  assert.equal((await helper.reconcile([rec()]))[0].url, 'https://romashka.tvizion.ru');
-  assert.equal(helper.knows('Romashka.tvizion.ru'), true);
-  for (const h of ['x.tvizion.ru', 'tvizion.ru', 'a.romashka.tvizion.ru', '', null]) assert.equal(helper.knows(h), false);
+  const { helper } = setup({ domain: 'tveasy.ru' });
+  assert.equal((await helper.reconcile([rec()]))[0].url, 'https://romashka.tveasy.ru');
+  assert.equal(helper.knows('Romashka.tveasy.ru'), true);
+  for (const h of ['x.tveasy.ru', 'tveasy.ru', 'a.romashka.tveasy.ru', '', null]) assert.equal(helper.knows(h), false);
   await helper.reconcile([rec({ want: 'deleted' })]);
-  assert.equal(helper.knows('romashka.tvizion.ru'), false);
+  assert.equal(helper.knows('romashka.tveasy.ru'), false);
 });

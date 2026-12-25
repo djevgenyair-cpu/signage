@@ -11,10 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t tvizion-site:ci site
-      - run: site/test.sh tvizion-site:ci
+      - run: docker build -t tveasy-site:ci site
+      - run: site/test.sh tveasy-site:ci
 
-  # Образ сайта для Docker и Synology Container Manager: ghcr.io/<владелец>/tvizion-site:latest.
+  # Образ сайта для Docker и Synology Container Manager: ghcr.io/<владелец>/tveasy-site:latest.
   image:
     needs: test
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
@@ -38,8 +38,10 @@ jobs:
           context: site
           platforms: linux/amd64,linux/arm64
           push: true
-          # signage-site — прежнее имя: на него настроены уже установленные контейнеры.
+          # tvizion-site и signage-site — прежние имена: на них настроены уже установленные контейнеры.
           tags: |
+            ${{ steps.name.outputs.base }}/tveasy-site:latest
+            ${{ steps.name.outputs.base }}/tveasy-site:${{ github.sha }}
             ${{ steps.name.outputs.base }}/tvizion-site:latest
             ${{ steps.name.outputs.base }}/tvizion-site:${{ github.sha }}
             ${{ steps.name.outputs.base }}/signage-site:latest

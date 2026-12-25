@@ -1,4 +1,4 @@
-# Облачные серверы TVIZION: у каждого клиента свой контейнер и своя папка данных.
+# Облачные серверы TVEasy: у каждого клиента свой контейнер и своя папка данных.
 # Инструкция для Synology и перенос на арендованный сервер: docs/cloud-synology.md.
 #
 # Новый клиент — скопируйте блок «demo» целиком и замените в копии:
@@ -8,14 +8,14 @@
 # Папку clients/<имя> создайте заранее. Имя, папка и порт у клиентов не должны повторяться.
 
 x-client: &client
-  image: ghcr.io/djevgenyair-cpu/tvizion-server:latest
+  image: ghcr.io/djevgenyair-cpu/tveasy-server:latest
   pull_policy: always # «Собрать» скачивает новую версию сразу для всех
   restart: unless-stopped
   init: true
   mem_limit: 512m
 
 x-settings: &settings
-  TVIZION_CLOUD: "on" # место для файлов ограничено тарифом
+  TVEASY_CLOUD: "on" # место для файлов ограничено тарифом
   DISCOVERY: "off" # не отвечать на автопоиск плееров в сети этого NAS
   LOG_LEVEL: warn
   TZ: Europe/Moscow
@@ -24,7 +24,7 @@ services:
   # Копии данных всех клиентов: каждую ночь и при каждом запуске этого контейнера.
   backup:
     <<: *client
-    container_name: tvizion-backup
+    container_name: tveasy-backup
     command: ["node", "src/cloud-backup.js"]
     volumes:
       - ./:/cloud
@@ -36,11 +36,11 @@ services:
   # ---------- клиент demo ----------
   demo:
     <<: *client
-    container_name: tvizion-demo
+    container_name: tveasy-demo
     ports: ["${BIND:-0.0.0.0}:8101:8080"]
     volumes: ["./clients/demo:/data"]
     environment:
       <<: *settings
-      PUBLIC_URL: "https://demo.tvizion.ru"
+      PUBLIC_URL: "https://demo.tveasy.ru"
       ADMIN_LOGIN: "client@example.com"
       ADMIN_PASSWORD: "смените-этот-пароль"

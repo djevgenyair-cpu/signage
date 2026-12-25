@@ -1,17 +1,17 @@
-// Сторож TVIZION Player для Windows.
+// Сторож TVEasy Player для Windows.
 //
 // Запускается при входе пользователя (ярлык в автозагрузке) и держит плеер
-// запущенным: если tvizion_player.exe закрыли, он упал или перестал подавать
+// запущенным: если tveasy_player.exe закрыли, он упал или перестал подавать
 // «пульс» (завис), сторож запускает его снова.
 //
 // Сторожа можно закрыть — тогда перезапуски прекращаются:
 //   * значок в трее → «Остановить сторожа» (плеер продолжит работать)
 //                   → «Закрыть плеер и сторожа»
-//   * tvizion_watchdog.exe --stop          — закрыть плеер и сторожа
-//   * tvizion_watchdog.exe --stop-watchdog — только сторожа
+//   * tveasy_watchdog.exe --stop          — закрыть плеер и сторожа
+//   * tveasy_watchdog.exe --stop-watchdog — только сторожа
 //
-// Пульс плеера: %LOCALAPPDATA%\TvizionPlayer\player.heartbeat (обновляется раз в 5 с).
-// Журнал: %LOCALAPPDATA%\TvizionPlayer\watchdog.log.
+// Пульс плеера: %LOCALAPPDATA%\TveasyPlayer\player.heartbeat (обновляется раз в 5 с).
+// Журнал: %LOCALAPPDATA%\TveasyPlayer\watchdog.log.
 
 #include <windows.h>
 #include <shellapi.h>
@@ -24,11 +24,11 @@
 
 namespace {
 
-constexpr wchar_t kMutexName[] = L"Local\\TvizionPlayerWatchdog";
-constexpr wchar_t kStopAllEvent[] = L"Local\\TvizionPlayerWatchdogStopAll";
-constexpr wchar_t kStopSelfEvent[] = L"Local\\TvizionPlayerWatchdogStopSelf";
-constexpr wchar_t kPlayerExe[] = L"tvizion_player.exe";
-constexpr wchar_t kWindowClass[] = L"TvizionPlayerWatchdogWindow";
+constexpr wchar_t kMutexName[] = L"Local\\TveasyPlayerWatchdog";
+constexpr wchar_t kStopAllEvent[] = L"Local\\TveasyPlayerWatchdogStopAll";
+constexpr wchar_t kStopSelfEvent[] = L"Local\\TveasyPlayerWatchdogStopSelf";
+constexpr wchar_t kPlayerExe[] = L"tveasy_player.exe";
+constexpr wchar_t kWindowClass[] = L"TveasyPlayerWatchdogWindow";
 
 constexpr DWORD kTickMs = 2000;                    // как часто проверять
 constexpr ULONGLONG kStartupGraceMs = 90 * 1000;   // время на запуск плеера до проверки пульса
@@ -54,7 +54,7 @@ std::wstring DataDir() {
   wchar_t buf[MAX_PATH];
   DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
   std::wstring dir = (n > 0 && n < MAX_PATH) ? std::wstring(buf) : std::wstring(L".");
-  dir += L"\\TvizionPlayer";
+  dir += L"\\TveasyPlayer";
   CreateDirectoryW(dir.c_str(), nullptr);
   return dir;
 }
@@ -163,7 +163,7 @@ void AddTrayIcon() {
   nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
   nid.uCallbackMessage = WM_TRAY;
   nid.hIcon = g_icon;
-  wcscpy_s(nid.szTip, L"TVIZION Player — сторож включён");
+  wcscpy_s(nid.szTip, L"TVEasy Player — сторож включён");
   Shell_NotifyIconW(NIM_ADD, &nid);
 }
 
@@ -177,7 +177,7 @@ void RemoveTrayIcon() {
 
 void ShowTrayMenu() {
   HMENU menu = CreatePopupMenu();
-  AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Сторож TVIZION Player работает");
+  AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Сторож TVEasy Player работает");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kCmdRestart, L"Перезапустить плеер");
   AppendMenuW(menu, MF_STRING, kCmdOpenLog, L"Открыть журнал");
@@ -278,7 +278,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ wchar_t*
   wc.hInstance = instance;
   wc.lpszClassName = kWindowClass;
   RegisterClassW(&wc);
-  g_window = CreateWindowW(kWindowClass, L"TVIZION Player Watchdog", 0, 0, 0, 0, 0, nullptr,
+  g_window = CreateWindowW(kWindowClass, L"TVEasy Player Watchdog", 0, 0, 0, 0, 0, nullptr,
                            nullptr, instance, nullptr);
   g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
   std::wstring playerPath = g_appDir + L"\\" + kPlayerExe;

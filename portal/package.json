@@ -1,9 +1,9 @@
 {
-  "name": "tvizion-license-portal",
+  "name": "tveasy-license-portal",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Портал лицензий TVIZION: ключи активации, лицензии серверов, онлайн- и офлайн-активация",
+  "description": "Портал лицензий TVEasy: ключи активации, лицензии серверов, онлайн- и офлайн-активация",
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test"

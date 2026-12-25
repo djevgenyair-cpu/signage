@@ -1,12 +1,12 @@
 # Адреса клиентов на арендованном сервере.
 {
 	on_demand_tls {
-		ask http://tvizion-helper:9100/ask
+		ask http://tveasy-helper:9100/ask
 	}
 }
 
 # Клиенты, заведённые вручную: по одному блоку на каждого. Слева адрес, внутри имя из docker-compose.yml.
-demo.tvizion.ru {
+demo.tveasy.ru {
 	reverse_proxy demo:8080
 }
 
@@ -16,5 +16,5 @@ https:// {
 	tls {
 		on_demand
 	}
-	reverse_proxy tvizion-auto-{labels.2}:8080
+	reverse_proxy tveasy-auto-{labels.2}:8080
 }

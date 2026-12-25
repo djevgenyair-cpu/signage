@@ -272,9 +272,9 @@ export default async function adminRoutes(app, { ctx }) {
       return { publicUrl: pairing.publicUrl, warning: null };
     }
     const url = normalizePublicUrl(raw);
-    if (!url) throw bad('Введите адрес полностью, например https://tvizion.example.ru');
+    if (!url) throw bad('Введите адрес полностью, например https://tveasy.example.ru');
     const check = await pairing.checkPublicUrl(url);
-    if (check === 'other') throw bad('По этому адресу отвечает другой сервер TVIZION');
+    if (check === 'other') throw bad('По этому адресу отвечает другой сервер TVEasy');
     pairing.setPublicUrl(url);
     req.log.info(`Внешний адрес сервера: ${url} (проверка: ${check})`);
     return {
@@ -456,7 +456,7 @@ export default async function adminRoutes(app, { ctx }) {
       .type('application/zip')
       .header('content-length', zip.size)
       .header('cache-control', 'no-store')
-      .header('content-disposition', attachment(`tvizion-media-${day}.zip`));
+      .header('content-disposition', attachment(`tveasy-media-${day}.zip`));
     return reply.send(Readable.from(zip.content(), { objectMode: false }));
   });
 

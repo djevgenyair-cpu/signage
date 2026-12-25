@@ -58,7 +58,7 @@ test('облачный сервер: загрузка сверх лимита о
   const port = 20000 + Math.floor(Math.random() * 20000);
   const here = path.dirname(fileURLToPath(import.meta.url));
   const srv = spawn(process.execPath, [path.join(here, '..', 'src', 'index.js')], {
-    env: { ...process.env, DATA_DIR: dir, PORT: String(port), HOST: '127.0.0.1', DISCOVERY: 'off', TVIZION_CLOUD: 'on',
+    env: { ...process.env, DATA_DIR: dir, PORT: String(port), HOST: '127.0.0.1', DISCOVERY: 'off', TVIZION_CLOUD: 'on', /* так переменная называлась до 0.7.0 */
       ADMIN_LOGIN: 'admin', ADMIN_PASSWORD: 'secret', LICENSE_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
       LICENSE_PORTAL_URL: '', LOG_LEVEL: 'warn' },
     stdio: ['ignore', 'ignore', 'inherit'],

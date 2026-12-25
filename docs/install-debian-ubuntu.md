@@ -1,4 +1,4 @@
-# Установка TVIZION на Debian и Ubuntu с нуля
+# Установка TVEasy на Debian и Ubuntu с нуля
 
 Инструкция по шагам: сначала сервер (админка и хранилище роликов), затем плеер на экране.
 Сервер и плеер можно ставить на разные компьютеры или на один и тот же.
@@ -24,26 +24,26 @@
 dpkg --print-architecture      # amd64 или arm64
 ```
 
-Нужные файлы (вместо `0.6.0` — номер версии из выпуска):
+Нужные файлы (вместо `0.7.0` — номер версии из выпуска):
 
 | Что | amd64 | arm64 |
 |---|---|---|
-| Сервер | `tvizion-server_0.6.0_amd64.deb` | `tvizion-server_0.6.0_arm64.deb` |
-| Плеер | `tvizion-player_0.6.0_amd64.deb` | `tvizion-player_0.6.0_arm64.deb` |
+| Сервер | `tveasy-server_0.7.0_amd64.deb` | `tveasy-server_0.7.0_arm64.deb` |
+| Плеер | `tveasy-player_0.7.0_amd64.deb` | `tveasy-player_0.7.0_arm64.deb` |
 
 Скачать прямо на компьютер, где будете ставить (подставляет архитектуру сама):
 
 ```bash
-V=0.6.0
+V=0.7.0
 ARCH=$(dpkg --print-architecture)
 BASE=https://github.com/djevgenyair-cpu/signage/releases/download/v$V
 
-wget "$BASE/tvizion-server_${V}_${ARCH}.deb"   # для сервера
-wget "$BASE/tvizion-player_${V}_${ARCH}.deb"   # для плеера
+wget "$BASE/tveasy-server_${V}_${ARCH}.deb"   # для сервера
+wget "$BASE/tveasy-player_${V}_${ARCH}.deb"   # для плеера
 ```
 
 Если на компьютере нет интернета — скачайте файл в браузере на другом компьютере и перенесите
-на флешке или по сети: `scp tvizion-server_0.6.0_amd64.deb user@192.168.1.10:~`.
+на флешке или по сети: `scp tveasy-server_0.7.0_amd64.deb user@192.168.1.10:~`.
 
 ---
 
@@ -71,7 +71,7 @@ hostname -I
 В папке со скачанным файлом (после `wget` — текущая папка; из браузера — `~/Загрузки`) выполните:
 
 ```bash
-sudo apt install ./tvizion-server_0.6.0_amd64.deb
+sudo apt install ./tveasy-server_0.7.0_amd64.deb
 ```
 
 `./` в начале обязательно, иначе apt будет искать пакет в интернете.
@@ -84,7 +84,7 @@ sudo apt install ./tvizion-server_0.6.0_amd64.deb
 Если оставить пароль пустым, установщик создаст случайный и покажет его в конце:
 
 ```
-  TVIZION Server установлен.
+  TVEasy Server установлен.
   Админка:  http://192.168.1.10:8080
   Логин:    admin
   Пароль:   Xk3mP9qL2vRt
@@ -94,21 +94,21 @@ sudo apt install ./tvizion-server_0.6.0_amd64.deb
 установке, можно так:
 
 ```bash
-sudo grep ADMIN_ /etc/tvizion-server/tvizion-server.env
+sudo grep ADMIN_ /etc/tveasy-server/tveasy-server.env
 ```
 
 Установка без вопросов (например, скриптом) — заранее задайте ответы:
 
 ```bash
-echo "tvizion-server tvizion-server/admin-login string admin
-tvizion-server tvizion-server/admin-password password мой-пароль" | sudo debconf-set-selections
-sudo DEBIAN_FRONTEND=noninteractive apt install -y ./tvizion-server_0.6.0_amd64.deb
+echo "tveasy-server tveasy-server/admin-login string admin
+tveasy-server tveasy-server/admin-password password мой-пароль" | sudo debconf-set-selections
+sudo DEBIAN_FRONTEND=noninteractive apt install -y ./tveasy-server_0.7.0_amd64.deb
 ```
 
 ### 2.3. Проверка
 
 ```bash
-systemctl status tvizion-server
+systemctl status tveasy-server
 ```
 
 Должно быть `enabled` (запуск при загрузке) и `active (running)`. Выход — клавиша `q`.
@@ -137,7 +137,7 @@ sudo ufw allow 41980/udp
 заданный в админ-панели:
 
 ```bash
-sudo nano /etc/tvizion-server/tvizion-server.env
+sudo nano /etc/tveasy-server/tveasy-server.env
 ```
 
 ```ini
@@ -146,7 +146,7 @@ ADMIN_PASSWORD=новый-пароль
 ```
 
 ```bash
-sudo systemctl restart tvizion-server
+sudo systemctl restart tveasy-server
 ```
 
 Пока строки `ADMIN_LOGIN` и `ADMIN_PASSWORD` в файле не меняются, действуют логин и
@@ -155,7 +155,7 @@ sudo systemctl restart tvizion-server
 ### 2.6. Настройки: порт, размер файлов
 
 ```bash
-sudo nano /etc/tvizion-server/tvizion-server.env
+sudo nano /etc/tveasy-server/tveasy-server.env
 ```
 
 ```ini
@@ -166,7 +166,7 @@ MAX_UPLOAD_MB=2048
 Сохраните (`Ctrl+O`, `Enter`, `Ctrl+X`) и перезапустите сервер:
 
 ```bash
-sudo systemctl restart tvizion-server
+sudo systemctl restart tveasy-server
 ```
 
 Если поменяли порт, откройте новый порт в брандмауэре и смените адрес в плеерах.
@@ -175,17 +175,17 @@ sudo systemctl restart tvizion-server
 
 | | |
 |---|---|
-| База, ролики, ключ | `/var/lib/tvizion-server` |
-| Настройки | `/etc/tvizion-server/tvizion-server.env` |
-| Программа | `/opt/tvizion-server` (Node.js встроен) |
-| Журнал | `journalctl -u tvizion-server -f` |
+| База, ролики, ключ | `/var/lib/tveasy-server` |
+| Настройки | `/etc/tveasy-server/tveasy-server.env` |
+| Программа | `/opt/tveasy-server` (Node.js встроен) |
+| Журнал | `journalctl -u tveasy-server -f` |
 
 **Резервная копия** — это просто архив папки с данными:
 
 ```bash
-sudo systemctl stop tvizion-server
-sudo tar -czf ~/tvizion-backup-$(date +%F).tar.gz -C /var/lib tvizion-server
-sudo systemctl start tvizion-server
+sudo systemctl stop tveasy-server
+sudo tar -czf ~/tveasy-backup-$(date +%F).tar.gz -C /var/lib tveasy-server
+sudo systemctl start tveasy-server
 ```
 
 ---
@@ -195,7 +195,7 @@ sudo systemctl start tvizion-server
 ### 3.1. Подготовка компьютера
 
 1. Установите **Debian 12/13 с рабочим столом** (GNOME или Xfce), **Ubuntu Desktop 24.04**
-   или **Raspberry Pi OS 64-bit**. Создайте обычного пользователя, например `tvizion`.
+   или **Raspberry Pi OS 64-bit**. Создайте обычного пользователя, например `tveasy`.
 2. Обновите систему:
    ```bash
    sudo apt update && sudo apt upgrade -y
@@ -204,16 +204,16 @@ sudo systemctl start tvizion-server
 ### 3.2. Установка
 
 ```bash
-sudo apt install ./tvizion-player_0.6.0_amd64.deb
+sudo apt install ./tveasy-player_0.7.0_amd64.deb
 ```
 
 apt сам доставит нужные библиотеки (видео libmpv и GTK). Запустите плеер сразу, без выхода из системы:
 
 ```bash
-/opt/tvizion-player/tvizion-player-start
+/opt/tveasy-player/tveasy-player-start
 ```
 
-или через меню приложений → **TVIZION Player**.
+или через меню приложений → **TVEasy Player**.
 
 ### 3.3. Подключение к серверу
 
@@ -239,14 +239,14 @@ apt сам доставит нужные библиотеки (видео libmpv
 ```ini
 [daemon]
 AutomaticLoginEnable=true
-AutomaticLogin=tvizion
+AutomaticLogin=tveasy
 ```
 
 **Debian с Xfce, LXQt (LightDM)** — в файле `/etc/lightdm/lightdm.conf`, раздел `[Seat:*]`:
 
 ```ini
 [Seat:*]
-autologin-user=tvizion
+autologin-user=tveasy
 ```
 
 **Raspberry Pi OS** — `sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin.
@@ -286,14 +286,14 @@ systemd запустит его снова через 3 секунды.
 
 | Команда | Что делает |
 |---|---|
-| `systemctl --user status tvizion-player` | состояние |
-| `systemctl --user stop tvizion-player` | закрыть плеер, перезапусков не будет до следующего входа |
-| `/opt/tvizion-player/tvizion-player-start` | запустить снова |
-| `systemctl --user restart tvizion-player` | перезапустить |
-| `journalctl --user -u tvizion-player -f` | журнал |
+| `systemctl --user status tveasy-player` | состояние |
+| `systemctl --user stop tveasy-player` | закрыть плеер, перезапусков не будет до следующего входа |
+| `/opt/tveasy-player/tveasy-player-start` | запустить снова |
+| `systemctl --user restart tveasy-player` | перезапустить |
+| `journalctl --user -u tveasy-player -f` | журнал |
 
 Отключить плеер для этого пользователя совсем (без автозапуска и перезапусков):
-`systemctl --user mask tvizion-player`, включить обратно — `systemctl --user unmask tvizion-player`.
+`systemctl --user mask tveasy-player`, включить обратно — `systemctl --user unmask tveasy-player`.
 
 ---
 
@@ -302,36 +302,37 @@ systemd запустит его снова через 3 секунды.
 Скачайте новые `.deb` из выпуска и установите их поверх — так же, как при первой установке:
 
 ```bash
-sudo apt install ./tvizion-server_0.6.0_amd64.deb   # сервер: данные, логин и пароль сохранятся
-sudo apt install ./tvizion-player_0.6.0_amd64.deb   # плеер: сервер и кэш сохранятся
+sudo apt install ./tveasy-server_0.7.0_amd64.deb   # сервер: данные, логин и пароль сохранятся
+sudo apt install ./tveasy-player_0.7.0_amd64.deb   # плеер: сервер и кэш сохранятся
 ```
 
-Плеер после обновления перезапустите (`systemctl --user restart tvizion-player`) или перезагрузите компьютер.
+Плеер после обновления перезапустите (`systemctl --user restart tveasy-player`) или перезагрузите компьютер.
 
-**Переход с 0.5.1 и более ранних.** Раньше пакеты назывались `signage-server` и `signage-player`. Новые заменяют
-их сами. Сервер переносит базу, ролики, порт, логин и пароль в `/var/lib/tvizion-server` и
-`/etc/tvizion-server/tvizion-server.env`; служба теперь `tvizion-server`. Плеер нужно привязать к экрану заново.
-Остатки старого пакета сервера после проверки можно убрать: `sudo apt purge signage-server`.
+**Переход с 0.6.0 и более ранних.** Раньше пакеты назывались `tvizion-server` и `tvizion-player`, а до 0.5.1
+включительно — `signage-server` и `signage-player`. Новые заменяют
+их сами. Сервер переносит базу, ролики, порт, логин и пароль в `/var/lib/tveasy-server` и
+`/etc/tveasy-server/tveasy-server.env`; служба теперь `tveasy-server`. Плеер нужно привязать к экрану заново.
+Остатки старого пакета сервера после проверки можно убрать: `sudo apt purge tvizion-server signage-server`.
 
 ## 5. Удаление
 
 ```bash
-sudo apt remove tvizion-server     # удалить программу, данные останутся в /var/lib/tvizion-server
-sudo apt purge tvizion-server      # удалить вместе с данными и настройками
+sudo apt remove tveasy-server     # удалить программу, данные останутся в /var/lib/tveasy-server
+sudo apt purge tveasy-server      # удалить вместе с данными и настройками
 
-sudo apt remove tvizion-player     # удалить плеер
-rm -rf ~/.local/share/ru.tvizion.player   # кэш роликов и настройки плеера
+sudo apt remove tveasy-player     # удалить плеер
+rm -rf ~/.local/share/ru.tveasy.player   # кэш роликов и настройки плеера
 ```
 
 ## 6. Если что-то не работает
 
 | Проблема | Что проверить |
 |---|---|
-| Админка не открывается | `systemctl status tvizion-server`; брандмауэр (`sudo ufw status`); правильный ли IP (`hostname -I`) |
+| Админка не открывается | `systemctl status tveasy-server`; брандмауэр (`sudo ufw status`); правильный ли IP (`hostname -I`) |
 | Плеер не находит сервер сам | плеер и сервер в одной сети (не гостевой Wi-Fi с изоляцией, не разные VLAN); на сервере открыт `41980/udp` (`sudo ufw allow 41980/udp`); иначе введите в админке код `XXXX-XXXX` с экрана (нужен внешний адрес сервера) или адрес на плеере вручную |
 | Плеер не подключается к серверу | открывается ли `http://адрес:8080` в браузере на этом же компьютере; адрес начинается с `http://` |
-| Плеер не запускается после входа | `systemctl --user status tvizion-player`; включён ли автовход; `journalctl --user -u tvizion-player -b` |
+| Плеер не запускается после входа | `systemctl --user status tveasy-player`; включён ли автовход; `journalctl --user -u tveasy-player -b` |
 | `apt` пишет «Unable to locate package» | перед именем файла нет `./` или вы не в той папке (`ls *.deb`) |
 | `apt` не находит `libmpv2` | система старее Debian 12 / Ubuntu 24.04 — обновите систему |
 | Видео тормозит | на слабых платах используйте ролики 1080p, H.264 |
-| Забыли пароль админки | задать новый в `/etc/tvizion-server/tvizion-server.env` (`ADMIN_PASSWORD=…`) и `sudo systemctl restart tvizion-server` — см. п. 2.5 |
+| Забыли пароль админки | задать новый в `/etc/tveasy-server/tveasy-server.env` (`ADMIN_PASSWORD=…`) и `sudo systemctl restart tveasy-server` — см. п. 2.5 |

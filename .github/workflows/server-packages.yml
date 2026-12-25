@@ -32,30 +32,35 @@ jobs:
       - name: Smoke test (install and start)
         if: matrix.arch == 'amd64'
         run: |
-          # Переход с 0.5.1, где пакет назывался signage-server: данные, логин и пароль остаются.
-          curl -fsSLO "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.5.1/signage-server_0.5.1_amd64.deb"
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ./signage-server_0.5.1_amd64.deb
-          sleep 3
-          sudo sed -i 's/^PORT=.*/PORT=8086/' /etc/signage-server/signage-server.env
-          sudo systemctl restart signage-server; sleep 3
-          OLDPASS=$(sudo sed -n 's/^ADMIN_PASSWORD=//p' /etc/signage-server/signage-server.env)
           login86() { curl -fsS -H 'content-type: application/json' -d "{\"login\":\"$1\",\"password\":\"$2\"}" http://localhost:8086/api/admin/login; }
-          curl -fsS -X PUT -H "Authorization: Bearer $(login86 admin "$OLDPASS" | jq -r .token)" -H 'content-type: application/json' \
-            -d "{\"currentPassword\":\"$OLDPASS\",\"login\":\"old-user\",\"newPassword\":\"old-pass\"}" http://localhost:8086/api/admin/account >/dev/null
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ./server/dist/tvizion-server_*_amd64.deb
-          sleep 3
-          login86 old-user old-pass >/dev/null || { echo "::error::после перехода с 0.5.1 данные или порт потеряны"; journalctl -u tvizion-server --no-pager | tail -20; exit 1; }
-          if systemctl is-active signage-server; then echo "::error::старая служба работает"; exit 1; fi
-          sudo apt-get purge -y signage-server
-          sudo systemctl restart tvizion-server; sleep 3
-          login86 old-user old-pass >/dev/null || { echo "::error::apt purge signage-server стёр новые данные"; exit 1; }
-          sudo apt-get purge -y tvizion-server
+          # Переход с версий под прежними именами: данные, порт, логин и пароль остаются.
+          upgrade_from() { # версия, имя пакета
+            echo "== переход с $1 ($2)"
+            curl -fsSLO "https://github.com/$GITHUB_REPOSITORY/releases/download/v$1/$2_$1_amd64.deb"
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "./$2_$1_amd64.deb"
+            sleep 3
+            sudo sed -i 's/^PORT=.*/PORT=8086/' "/etc/$2/$2.env"
+            sudo systemctl restart "$2"; sleep 3
+            OLDPASS=$(sudo sed -n 's/^ADMIN_PASSWORD=//p' "/etc/$2/$2.env")
+            curl -fsS -X PUT -H "Authorization: Bearer $(login86 admin "$OLDPASS" | jq -r .token)" -H 'content-type: application/json' \
+              -d "{\"currentPassword\":\"$OLDPASS\",\"login\":\"old-user\",\"newPassword\":\"old-pass\"}" http://localhost:8086/api/admin/account >/dev/null
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ./server/dist/tveasy-server_*_amd64.deb
+            sleep 3
+            login86 old-user old-pass >/dev/null || { echo "::error::после перехода с $1 данные или порт потеряны"; journalctl -u tveasy-server --no-pager | tail -20; exit 1; }
+            if systemctl is-active "$2"; then echo "::error::старая служба работает"; exit 1; fi
+            sudo apt-get purge -y "$2"
+            sudo systemctl restart tveasy-server; sleep 3
+            login86 old-user old-pass >/dev/null || { echo "::error::apt purge $2 стёр новые данные"; exit 1; }
+            sudo apt-get purge -y tveasy-server
+          }
+          upgrade_from 0.5.1 signage-server
+          upgrade_from 0.6.0 tvizion-server
           # Установка без вопросов: логин admin и случайный пароль.
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ./server/dist/tvizion-server_*_amd64.deb
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ./server/dist/tveasy-server_*_amd64.deb
           sleep 3
-          systemctl status tvizion-server --no-pager
+          systemctl status tveasy-server --no-pager
           curl -fsS -o /dev/null http://localhost:8080/
-          ENVF=/etc/tvizion-server/tvizion-server.env
+          ENVF=/etc/tveasy-server/tveasy-server.env
           LOGIN=$(sudo sed -n 's/^ADMIN_LOGIN=//p' $ENVF); PASS=$(sudo sed -n 's/^ADMIN_PASSWORD=//p' $ENVF)
           [ "$LOGIN" = admin ] || { echo "::error::логин по умолчанию не admin: $LOGIN"; exit 1; }
           login() { curl -fsS -H 'content-type: application/json' -d "{\"login\":\"$1\",\"password\":\"$2\"}" http://localhost:8080/api/admin/login; }
@@ -64,15 +69,15 @@ jobs:
           curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
             -d "{\"currentPassword\":\"$PASS\",\"login\":\"panel-user\",\"newPassword\":\"panel-pass\"}" \
             http://localhost:8080/api/admin/account >/dev/null
-          sudo systemctl restart tvizion-server; sleep 3
+          sudo systemctl restart tveasy-server; sleep 3
           login panel-user panel-pass >/dev/null || { echo "::error::после перезапуска не входит с данными из админки"; exit 1; }
           if login "$LOGIN" "$PASS" >/dev/null 2>&1; then echo "::error::старый пароль всё ещё действует"; exit 1; fi
           # Сброс забытого пароля: новый пароль в файле настроек.
           sudo sed -i 's/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=reset-pass/' $ENVF
-          sudo systemctl restart tvizion-server; sleep 3
+          sudo systemctl restart tveasy-server; sleep 3
           login admin reset-pass >/dev/null || { echo "::error::сброс пароля через файл настроек не сработал"; exit 1; }
           # Автопоиск: сервер отвечает плееру на широковещательный UDP-запрос.
-          /opt/tvizion-server/node/bin/node -e '
+          /opt/tveasy-server/node/bin/node -e '
             const s = require("dgram").createSocket("udp4");
             const t = setTimeout(() => { console.error("::error::нет ответа на автопоиск"); process.exit(1); }, 3000);
             s.on("message", (m) => { const j = JSON.parse(m); if (j.signage !== 1 || j.port !== 8080) process.exit(1);
@@ -81,7 +86,7 @@ jobs:
           echo "OK"
       - uses: actions/upload-artifact@v4
         with:
-          name: tvizion-server-ubuntu-${{ matrix.arch }}
+          name: tveasy-server-ubuntu-${{ matrix.arch }}
           path: server/dist/*.deb
 
   ubuntu-install-test:
@@ -97,22 +102,22 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: tvizion-server-ubuntu-${{ matrix.arch }}
+          name: tveasy-server-ubuntu-${{ matrix.arch }}
       - name: Install and run
         run: |
           set -eu
           export DEBIAN_FRONTEND=noninteractive
           # Ответы на вопросы установки — как если бы их ввели в диалоге.
-          printf '%s\n' 'tvizion-server tvizion-server/admin-login string ci-admin' \
-            'tvizion-server tvizion-server/admin-password password ci-pass-1' | debconf-set-selections
+          printf '%s\n' 'tveasy-server tveasy-server/admin-login string ci-admin' \
+            'tveasy-server tveasy-server/admin-password password ci-pass-1' | debconf-set-selections
           for i in 1 2 3; do
-            apt-get update && apt-get install -y ./tvizion-server_*_${{ matrix.arch }}.deb curl && break
+            apt-get update && apt-get install -y ./tveasy-server_*_${{ matrix.arch }}.deb curl && break
             [ $i = 3 ] && exit 1; sleep 20
           done
-          set -a; . /etc/tvizion-server/tvizion-server.env; set +a
-          cd /opt/tvizion-server
+          set -a; . /etc/tveasy-server/tveasy-server.env; set +a
+          cd /opt/tveasy-server
           [ "$ADMIN_LOGIN" = ci-admin ] && [ "$ADMIN_PASSWORD" = ci-pass-1 ] || { echo "::error::ответы установки не записаны: $ADMIN_LOGIN"; exit 1; }
-          su -s /bin/sh tvizion -c "ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD PORT=8080 DATA_DIR=/var/lib/tvizion-server /opt/tvizion-server/node/bin/node src/index.js" > /tmp/server.log 2>&1 &
+          su -s /bin/sh tveasy -c "ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD PORT=8080 DATA_DIR=/var/lib/tveasy-server /opt/tveasy-server/node/bin/node src/index.js" > /tmp/server.log 2>&1 &
           for i in $(seq 30); do curl -fsS -o /dev/null http://localhost:8080/ && break; sleep 1; done
           curl -fsS -H 'content-type: application/json' -d "{\"login\":\"ci-admin\",\"password\":\"ci-pass-1\"}" http://localhost:8080/api/admin/login >/dev/null || { cat /tmp/server.log; exit 1; }
           echo "OK: ${{ matrix.image }} ${{ matrix.arch }}"
@@ -134,7 +139,7 @@ jobs:
           $node = ($index | Where-Object { $_.version -like 'v24.*' } | Select-Object -First 1).version
           Write-Host "Node.js $node"
           Invoke-WebRequest "https://nodejs.org/dist/$node/win-x64/node.exe" -OutFile "$stage\node.exe"
-          Invoke-WebRequest "https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe" -OutFile "$stage\tvizion-server.exe"
+          Invoke-WebRequest "https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe" -OutFile "$stage\tveasy-server.exe"
           Copy-Item -Recurse server/src, server/public, server/package.json, server/package-lock.json "$stage\server\"
           Push-Location "$stage\server"
           npm ci --omit=dev --ignore-scripts --no-audit --no-fund
@@ -148,41 +153,50 @@ jobs:
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc "/DAppVersion=$version" "/DStageDir=$env:STAGE" server/packaging/windows/tvizion-server.iss
+          & $iscc "/DAppVersion=$version" "/DStageDir=$env:STAGE" server/packaging/windows/tveasy-server.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Smoke test (silent install, service, login)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $setup = Get-ChildItem server/packaging/windows/output/*.exe | Select-Object -First 1
-          # Начинаем с 0.5.1 (Signage Server): переход на новые имена должен сохранить данные и настройки.
-          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.5.1/signage-server-setup-0.5.1.exe" -OutFile old-setup.exe
-          $p = Start-Process (Resolve-Path old-setup.exe).Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PORT=8085','/ADMINLOGIN=ci-admin','/ADMINPASSWORD=ci-test-pass','/LOG=install.log' -Wait -PassThru
-          Get-Content install.log -Tail 30
-          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
-          Start-Sleep 5
-          Get-Service SignageServer | Format-List Name,Status,StartType
-          Invoke-WebRequest http://localhost:8085/ -UseBasicParsing | Out-Null
           $login = { param($l, $p) Invoke-RestMethod http://localhost:8085/api/admin/login -Method Post -ContentType 'application/json' -Body (@{ login = $l; password = $p } | ConvertTo-Json) }
-          $r = & $login 'ci-admin' 'ci-test-pass'
-          # Смена в админке, затем обновление без пароля: должны остаться данные из админки.
-          Invoke-RestMethod http://localhost:8085/api/admin/account -Method Put -ContentType 'application/json' -Headers @{ Authorization = "Bearer $($r.token)" } `
-            -Body (@{ currentPassword = 'ci-test-pass'; login = 'panel-user'; newPassword = 'panel-pass' } | ConvertTo-Json) | Out-Null
-          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=upgrade.log' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { Get-Content upgrade.log -Tail 30; throw "upgrade exit code $($p.ExitCode)" }
-          Start-Sleep 5
-          Get-Content upgrade.log | Select-String 'Данные|Папку'
-          if ((Get-Service TvizionServer).DisplayName -ne 'TVIZION Server') { throw 'неверное имя службы' }
-          if (Get-Service SignageServer -ErrorAction SilentlyContinue) { throw 'старая служба осталась' }
-          foreach ($old in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Signage Server", "$env:ProgramFiles\Signage Server", "$env:ProgramData\Signage Server") {
-            if (Test-Path $old) { throw "осталась старая папка: $old" }
+          $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
+          # Переход с версий под прежними именами: данные и настройки должны сохраниться.
+          foreach ($old in @{ v = '0.5.1'; file = 'signage-server'; title = 'Signage Server'; svc = 'SignageServer' }, @{ v = '0.6.0'; file = 'tvizion-server'; title = 'TVIZION Server'; svc = 'TvizionServer' }) {
+            Write-Host "== переход с $($old.v) ($($old.title))"
+            Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$($old.v)/$($old.file)-setup-$($old.v).exe" -OutFile old-setup.exe
+            $p = Start-Process (Resolve-Path old-setup.exe).Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PORT=8085','/ADMINLOGIN=ci-admin','/ADMINPASSWORD=ci-test-pass','/LOG=install.log' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 30; throw "installer exit code $($p.ExitCode)" }
+            Start-Sleep 5
+            Get-Service $old.svc | Format-List Name,Status,StartType
+            $r = & $login 'ci-admin' 'ci-test-pass'
+            # Смена в админке, затем обновление без пароля: должны остаться данные из админки.
+            Invoke-RestMethod http://localhost:8085/api/admin/account -Method Put -ContentType 'application/json' -Headers @{ Authorization = "Bearer $($r.token)" } `
+              -Body (@{ currentPassword = 'ci-test-pass'; login = 'panel-user'; newPassword = 'panel-pass' } | ConvertTo-Json) | Out-Null
+            $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=upgrade.log' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Get-Content upgrade.log -Tail 30; throw "upgrade exit code $($p.ExitCode)" }
+            Start-Sleep 5
+            Get-Content upgrade.log | Select-String 'Данные|Папку'
+            if ((Get-Service TveasyServer).DisplayName -ne 'TVEasy Server') { throw 'неверное имя службы' }
+            if (Get-Service $old.svc -ErrorAction SilentlyContinue) { throw 'старая служба осталась' }
+            foreach ($d in "$menu\$($old.title)", "$env:ProgramFiles\$($old.title)", "$env:ProgramData\$($old.title)") {
+              if (Test-Path $d) { throw "осталась старая папка: $d" }
+            }
+            foreach ($new in "$menu\TVEasy Server", "$env:ProgramFiles\TVEasy Server\tveasy-server.exe", "$env:ProgramData\TVEasy Server\signage.db") {
+              if (-not (Test-Path $new)) { throw "нет $new" }
+            }
+            if (netsh advfirewall firewall show rule name="$($old.title)" | Select-String 'TCP') { throw 'старое правило брандмауэра осталось' }
+            & $login 'panel-user' 'panel-pass' | Out-Null
+            Write-Host "после перехода с $($old.v) действует логин из админки"
+            if ($old.v -eq '0.5.1') {
+              # Чистый компьютер для следующего перехода.
+              $u = Start-Process "$env:ProgramFiles\TVEasy Server\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+              Start-Sleep 5
+              if (Get-Service TveasyServer -ErrorAction SilentlyContinue) { throw 'служба осталась после удаления' }
+              Remove-Item -Recurse -Force "$env:ProgramData\TVEasy Server"
+            }
           }
-          foreach ($new in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\TVIZION Server", "$env:ProgramFiles\TVIZION Server\tvizion-server.exe", "$env:ProgramData\TVIZION Server\signage.db") {
-            if (-not (Test-Path $new)) { throw "нет $new" }
-          }
-          if (netsh advfirewall firewall show rule name="Signage Server" | Select-String 'TCP') { throw 'старое правило брандмауэра осталось' }
-          & $login 'panel-user' 'panel-pass' | Out-Null
-          Write-Host "после перехода с 0.5.1 действует логин из админки"
           # Новый пароль в установщике сбрасывает забытый.
           $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PORT=8085','/ADMINLOGIN=reset-user','/ADMINPASSWORD=reset-pass' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "reset exit code $($p.ExitCode)" }
@@ -197,9 +211,9 @@ jobs:
           $reply = [Text.Encoding]::UTF8.GetString($udp.Receive([ref]$from)) | ConvertFrom-Json
           if ($reply.signage -ne 1 -or $reply.port -ne 8085) { throw "неверный ответ автопоиска" }
           Write-Host "автопоиск: сервер $($reply.name), порт $($reply.port)"
-          if (-not (netsh advfirewall firewall show rule name="TVIZION Server Discovery" | Select-String 'UDP')) { throw 'нет правила брандмауэра для автопоиска' }
+          if (-not (netsh advfirewall firewall show rule name="TVEasy Server Discovery" | Select-String 'UDP')) { throw 'нет правила брандмауэра для автопоиска' }
           Write-Host "OK"
       - uses: actions/upload-artifact@v4
         with:
-          name: tvizion-server-windows-setup
+          name: tveasy-server-windows-setup
           path: server/packaging/windows/output/*.exe

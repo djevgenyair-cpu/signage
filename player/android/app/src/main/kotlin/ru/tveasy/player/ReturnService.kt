@@ -1,4 +1,4 @@
-package ru.tvizion.player
+package ru.tveasy.player
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -75,7 +75,7 @@ class ReturnService : Service() {
         )
         val notification = builder
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("TVIZION Player")
+            .setContentTitle("TVEasy Player")
             .setContentText("Плеер вернётся на экран автоматически")
             .setContentIntent(open)
             .setOngoing(true)
@@ -94,7 +94,7 @@ class ReturnService : Service() {
     }
 
     companion object {
-        private const val TAG = "TvizionReturn"
+        private const val TAG = "TveasyReturn"
         private const val CHANNEL = "player"
         private const val NOTIFICATION_ID = 1
         private const val RETURN_DELAY_MS = 30_000L

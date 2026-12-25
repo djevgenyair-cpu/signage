@@ -13,9 +13,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>TVIZION Player</string>
+	<string>TVEasy Player</string>
 	<key>CFBundleDisplayName</key>
-	<string>TVIZION Player</string>
+	<string>TVEasy Player</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- Сервер в локальной сети часто работает по HTTP. -->

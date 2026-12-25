@@ -80,13 +80,11 @@ object AutoStart {
         activity.finishAndRemoveTask()
     }
 
-    /** Один раз после установки плеер сам предлагает выдать разрешение. */
-    fun takeFirstAsk(ctx: Context): Boolean {
-        if (Kiosk.isOwner(ctx) || !isEnabled(ctx) || hasPermission(ctx)) return false
-        if (prefs(ctx).getBoolean(KEY_ASKED, false)) return false
-        prefs(ctx).edit().putBoolean(KEY_ASKED, true).apply()
-        return true
-    }
+    /** После установки плеер сам предлагает выдать разрешение, пока вопрос не показан до конца (setAsked). */
+    fun shouldAsk(ctx: Context): Boolean =
+        !Kiosk.isOwner(ctx) && isEnabled(ctx) && !hasPermission(ctx) && !prefs(ctx).getBoolean(KEY_ASKED, false)
+
+    fun setAsked(ctx: Context) = prefs(ctx).edit().putBoolean(KEY_ASKED, true).apply()
 
     /** Открывает системный экран разрешения. false — на этой приставке его нет, нужен adb. */
     fun openPermissionSettings(activity: Activity): Boolean {

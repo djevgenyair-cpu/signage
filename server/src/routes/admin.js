@@ -169,7 +169,7 @@ export default async function adminRoutes(app, { ctx }) {
       usedUsers: 1 + auth.userCount,
       freezeAt: over.freezeAt,
       frozen: over.frozen,
-      license: l && { licenseId: l.licenseId, customer: l.customer, account: l.account, codes: l.codes, issuedAt: l.issuedAt },
+      license: l && { licenseId: l.licenseId, customer: l.customer, account: l.account, accountNumber: l.accountNumber, codes: l.codes, issuedAt: l.issuedAt },
       problem: license.problem,
       portalUrl: license.portalUrl || null,
       check: license.check,

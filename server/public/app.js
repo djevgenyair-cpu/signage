@@ -2692,6 +2692,9 @@ function licenseCard(lic) {
   return `
     <section class="card" id="license-card">
       <h2>Лицензия</h2>
+      ${l?.accountNumber ? `<ul class="addr-list" style="margin-bottom:12px"><li><span class="muted small">Номер аккаунта</span><code>${l.accountNumber}</code>
+        <button class="secondary" data-copy="${l.accountNumber}" data-copy-toast="Номер аккаунта скопирован">Копировать</button>
+        <span class="muted small">Назовите его, когда пишете или звоните в TVEasy</span></li></ul>` : ''}
       <div class="license-stats">
         <div><span class="muted small">Экраны</span><b>${lic.usedDisplays} из ${lic.maxDisplays}</b>
           <span class="muted small">свободно: ${Math.max(0, lic.maxDisplays - lic.usedDisplays)}</span></div>

@@ -247,6 +247,7 @@ test('сервер TVEasy активирует код на портале и п�
   assert.equal(info.account.ok, true, JSON.stringify(info.account));
   assert.equal(info.maxDisplays, 8);
   assert.equal(info.license.account, 'test@example.ru');
+  assert.equal(info.license.accountNumber, cust.number, 'клиент видит свой номер в настройках сервера');
   // Повторный вход из карточки лицензии — с паролем админки, кода уже не нужно.
   assert.equal((await scall('/api/admin/license/account', { password: 'нет' }, stoken)).status, 400);
   assert.equal((await scall('/api/admin/license/account', { password: 'secret' }, stoken)).data.account.ok, true);

@@ -212,6 +212,7 @@ export function openStore(file, signingKey, clock = () => Date.now()) {
       licenseId: `L-${serverId}`,
       customer: rows.findLast((r) => r.customer)?.customer ?? '',
       account: rows.findLast((r) => r.email)?.email ?? '',
+      accountNumber: serverOwner(serverId)?.number ?? null, // клиент видит его в настройках сервера и называет продавцу
       serverId,
       // Экраны облачного тарифа вместо бесплатного; ключи, активированные в облаке раньше, продолжают действовать.
       maxDisplays: Math.max((cl.paid && cl.displays ? cl.displays : FREE_DISPLAYS) + rows.reduce((a, r) => a + r.displays, 0), demo?.displays ?? 0),

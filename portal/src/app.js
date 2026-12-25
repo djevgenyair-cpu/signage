@@ -65,7 +65,8 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   // Офлайн-активация: сервер без интернета показывает ссылку, её открывают на телефоне или другом компьютере.
   const page = (title, body) => `<!doctype html><html lang="ru"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"></head><body class="public"><main class="card narrow">${body}</main></body></html>`;
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"></head><body class="public">
+    <picture class="brand"><source srcset="/logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="/logo.svg" alt="TVEasy"></picture><main class="card narrow">${body}</main></body></html>`;
   const activateForm = (code, server, error, transfer) => page('Активация лицензии', `
     <h1>Активация лицензии</h1>
     <p class="muted">Для сервера без интернета. Введите код и номер сервера (он показан в админке сервера:
@@ -209,14 +210,35 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       notActivated: one(`SELECT count(*) AS n FROM codes WHERE status = 'new'`).n,
       servers: one(`SELECT count(DISTINCT server_id) AS n FROM codes WHERE status = 'active'`).n,
       customers: one('SELECT count(*) AS n FROM customers').n,
+      cloud: one(`SELECT count(*) AS servers, coalesce(sum(tariff_displays),0) AS displays FROM servers
+                  WHERE cloud AND tariff_gb > 0 AND date(tariff_until, '+${TARIFF_GRACE_DAYS} days') >= date('now')`),
     };
   });
 
+  /** Имя и адрес облачного сервера, который создал портал. */
+  const placeOf = (serverId) => db.prepare('SELECT name, url FROM demos WHERE server_id = ? AND gone_at IS NULL').get(serverId) ?? { name: null, url: null };
+
+  // Серверы с ключами клиента и те, где он входил в админку: облачному серверу тариф задают и до первого ключа.
+  const serversOf = (customerId) => db
+    .prepare(`SELECT s.server_id AS serverId, s.last_seen AS lastSeen, coalesce(sum(c.displays), 0) AS displays,
+                     coalesce(sum(c.users), 0) AS users, coalesce(sum(c.storage_gb), 0) AS storageGb
+              FROM servers s LEFT JOIN codes c ON c.server_id = s.server_id AND c.customer_id = ? AND c.status = 'active'
+              WHERE s.customer_id = ? OR c.id IS NOT NULL GROUP BY s.server_id ORDER BY s.last_seen DESC`)
+    .all(customerId, customerId);
+
+  // displays и users — итог лицензий всех серверов клиента, как в его карточке; newDisplays и newUsers — в ключах, которые он ещё не активировал.
   app.get('/api/admin/customers', async () =>
-    db.prepare(`SELECT cu.id, cu.number, cu.name, cu.email, cu.note, cu.created_at, cu.pass_hash IS NOT NULL AS hasPassword, cu.email_verified AS emailVerified, (SELECT coalesce(sum(displays),0) FROM codes c WHERE c.customer_id = cu.id AND c.status != 'revoked') AS displays,
-                       (SELECT coalesce(sum(users),0) FROM codes c WHERE c.customer_id = cu.id AND c.status != 'revoked') AS users,
+    db.prepare(`SELECT cu.id, cu.number, cu.name, cu.email, cu.note, cu.created_at, cu.pass_hash IS NOT NULL AS hasPassword, cu.email_verified AS emailVerified,
+                       (SELECT coalesce(sum(displays),0) FROM codes c WHERE c.customer_id = cu.id AND c.status = 'new') AS newDisplays,
+                       (SELECT coalesce(sum(users),0) FROM codes c WHERE c.customer_id = cu.id AND c.status = 'new') AS newUsers,
                        (SELECT count(*) FROM codes c WHERE c.customer_id = cu.id) AS codes
-                FROM customers cu ORDER BY cu.name COLLATE NOCASE`).all());
+                FROM customers cu ORDER BY cu.name COLLATE NOCASE`).all()
+      .map((c) => {
+        const servers = serversOf(c.id).map((s) => s.serverId);
+        const licenses = servers.map((id) => store.licenseFor(id).license);
+        return { ...c, displays: licenses.reduce((n, l) => n + l.maxDisplays, 0), users: licenses.reduce((n, l) => n + l.maxUsers, 0),
+          tariffs: servers.map((id) => store.tariffOf(id)).filter(Boolean) };
+      }));
 
   app.post('/api/admin/customers', async (req) => {
     const name = String(req.body?.name ?? '').trim();
@@ -251,7 +273,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     const active = db.prepare("SELECT count(*) AS n FROM codes WHERE customer_id = ? AND status = 'active'").get(c.id).n;
     if (active) throw new PortalError(409, `У клиента активированных ключей: ${active}. Сначала отвяжите или отзовите их`);
     const cloud = db.prepare('SELECT name FROM demos WHERE customer_id = ? AND gone_at IS NULL').get(c.id);
-    if (cloud) throw new PortalError(409, `У клиента есть облачный сервер ${cloud.name}. Сначала удалите его в разделе «Демо»`);
+    if (cloud) throw new PortalError(409, `У клиента есть облачный сервер ${cloud.name}. Сначала удалите его в разделе «Облако»`);
     const keys = db.prepare('SELECT count(*) AS n FROM codes WHERE customer_id = ?').get(c.id).n;
     db.prepare('DELETE FROM customers WHERE id = ?').run(c.id);
     log('admin', 'customer-delete', `${c.name}, № ${c.number}${c.email ? ` (${c.email})` : ''}${keys ? `, ключей без клиента: ${keys}` : ''}`);
@@ -268,17 +290,11 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   app.get('/api/admin/customers/:id', async (req) => {
     const c = db.prepare('SELECT id, number, name, email, note, created_at, pass_hash IS NOT NULL AS hasPassword, email_verified AS emailVerified, invite_expires AS inviteExpires FROM customers WHERE id = ?').get(Number(req.params.id));
     if (!c) throw new PortalError(404, 'Клиент не найден');
-    // Серверы с ключами клиента и те, где он входил в админку: облачному серверу тариф задают и до первого ключа.
-    const servers = db
-      .prepare(`SELECT s.server_id AS serverId, s.last_seen AS lastSeen, coalesce(sum(c.displays), 0) AS displays,
-                       coalesce(sum(c.users), 0) AS users, coalesce(sum(c.storage_gb), 0) AS storageGb
-                FROM servers s LEFT JOIN codes c ON c.server_id = s.server_id AND c.customer_id = ? AND c.status = 'active'
-                WHERE s.customer_id = ? OR c.id IS NOT NULL GROUP BY s.server_id ORDER BY s.last_seen DESC`)
-      .all(c.id, c.id)
+    const servers = serversOf(c.id)
       .map((s) => {
         const { maxDisplays, maxUsers, maxStorageGb = null } = store.licenseFor(s.serverId).license;
         const { cloud, paid, gb, displays: tariffDisplays, until } = store.cloudOf(s.serverId);
-        return { ...s, maxDisplays, maxUsers, maxStorageGb, cloud, tariffGb: gb, tariffDisplays, tariffUntil: until, tariffPaid: paid, offline: store.isOffline(s.serverId), copy: store.checks.copyOf(s.serverId) };
+        return { ...s, ...placeOf(s.serverId), tariff: store.tariffOf(s.serverId), maxDisplays, maxUsers, maxStorageGb, cloud, tariffGb: gb, tariffDisplays, tariffUntil: until, tariffPaid: paid, offline: store.isOffline(s.serverId), copy: store.checks.copyOf(s.serverId) };
       });
     return { ...c, servers };
   });
@@ -386,7 +402,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
         const { maxDisplays, maxUsers } = store.licenseFor(s.serverId).license;
         const places = store.checks.places(s.serverId);
         const c = s.customerId ? owner.get(s.customerId) : null;
-        return { ...s, cloud: !!s.cloud, offline: !!s.offline, customer: c?.name ?? null, customerNumber: c?.number ?? null, maxDisplays, maxUsers,
+        return { ...s, ...placeOf(s.serverId), cloud: !!s.cloud, offline: !!s.offline, customer: c?.name ?? null, customerNumber: c?.number ?? null, maxDisplays, maxUsers, tariff: store.tariffOf(s.serverId),
           copy: store.checks.copyOf(s.serverId), places, claimed: places.some((p) => p.retired) };
       })
       .sort((a, b) => !!b.copy - !!a.copy);
@@ -403,6 +419,22 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     if (offline && store.cloudOf(serverId).cloud) throw bad('Облачный сервер всегда на связи с порталом');
     db.prepare('UPDATE servers SET offline = ? WHERE server_id = ?').run(offline ? 1 : 0, serverId);
     log('admin', 'offline', `сервер ${serverId}: ${offline ? 'включена' : 'выключена'}`);
+    return { ok: true };
+  });
+  // Убрать сервер из списка портала. На сам сервер и его файлы это не влияет; если он работает, то при сверке появится снова,
+  // уже без клиента. Купленное так потерять нельзя: ключи, действующий тариф и неоплаченный счёт сначала убирают явно.
+  app.delete('/api/admin/servers/:serverId', async (req) => {
+    const serverId = ownServer(req);
+    const keys = db.prepare("SELECT count(*) AS n FROM codes WHERE server_id = ? AND status = 'active'").get(serverId).n;
+    if (keys) throw new PortalError(409, `На сервере активированных ключей: ${keys}. Сначала отвяжите или отзовите их в разделе «Ключи»`);
+    const cloud = db.prepare('SELECT name, gone_at AS goneAt FROM demos WHERE server_id = ? ORDER BY gone_at IS NULL DESC').get(serverId);
+    if (cloud && !cloud.goneAt) throw new PortalError(409, `Облачный сервер ${cloud.name} ещё существует. Сначала удалите его и сотрите данные в разделе «Облако»`);
+    if (!cloud && store.cloudOf(serverId).paid) throw new PortalError(409, 'У сервера действует облачный тариф. Сначала снимите его в карточке клиента: поставьте 0 экранов');
+    const invoice = db.prepare("SELECT number FROM payments WHERE server_id = ? AND number IS NOT NULL AND status = 'new'").get(serverId);
+    if (invoice) throw new PortalError(409, `На сервер выписан неоплаченный счёт № ${invoice.number}. Сначала отмените его в разделе «Платежи»`);
+    store.checks.reset(serverId);
+    db.prepare('DELETE FROM servers WHERE server_id = ?').run(serverId);
+    log('admin', 'server-delete', `сервер ${serverId}`);
     return { ok: true };
   });
   app.post('/api/admin/servers/:serverId/not-copy', async (req) => {

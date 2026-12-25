@@ -6,10 +6,10 @@ import { normalizeServerUrl } from './pairing.js';
 import { hashPassword, normalizeEmail, normalizeServerId, verifyPassword } from './store.js';
 
 /**
- * Регистрация демо с сайта (/demo), документы (/legal/…), обмен с помощником (/api/helper/sync) и раздел «Демо».
+ * Регистрация демо с сайта (/demo), документы (/legal/…), обмен с помощником (/api/helper/sync) и раздел «Облако».
  *
  * Регистрация закрыта, пока продавец не включит её сам, а включить её нельзя без почты, данных оператора и
- * отметки, что тексты проверил юрист. Демо из раздела «Демо» продавец может создавать и при закрытой регистрации.
+ * отметки, что тексты проверил юрист. Демо из раздела «Облако» продавец может создавать и при закрытой регистрации.
  */
 const CODE_TTL_MIN = 30;
 const CODE_TRIES = 5;
@@ -247,7 +247,7 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
     const token = String(req.headers.authorization ?? '').replace(/^Bearer /, '');
     if (!get('helper_hash') || !same(sha(token), get('helper_hash'))) {
       helperFails(req.ip);
-      return reply.code(401).send({ error: 'Код помощника не подходит. Возьмите новый на портале, в разделе «Демо»' });
+      return reply.code(401).send({ error: 'Код помощника не подходит. Возьмите новый на портале, в разделе «Облако»' });
     }
     const helperId = normalizeServerId(req.body?.helperId);
     if (!helperId) throw bad('Неверный номер помощника');
@@ -255,7 +255,7 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
       set('helper_id', helperId);
       log('system', 'demo-helper', `подключён помощник ${helperId}`);
     } else if (get('helper_id') !== helperId) {
-      throw new PortalError(409, 'К порталу уже подключён другой помощник. Чтобы заменить его, создайте новый код в разделе «Демо»');
+      throw new PortalError(409, 'К порталу уже подключён другой помощник. Чтобы заменить его, создайте новый код в разделе «Облако»');
     }
     set('helper_seen', clock());
     set('helper_purge', req.body?.canPurge === true ? 1 : 0); // прежние версии помощника стирают только по сроку
@@ -268,13 +268,13 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
     return { servers: demos.wanted() };
   });
 
-  // ---------- Раздел «Демо» ----------
+  // ---------- Раздел «Облако» ----------
   app.get('/api/admin/demos', async () => ({
     demos: demos.live().map((d) => {
       const p = demos.plan(d);
       const at = (ms) => (ms ? new Date(ms).toISOString() : null);
       const c = db.prepare('SELECT id, number, name, email FROM customers WHERE id = ?').get(d.customer_id);
-      return { id: d.id, name: d.name, url: d.url, source: d.source, customerId: c?.id ?? null, customer: c?.name ?? null, customerNumber: c?.number ?? null, login: c?.email ?? d.login, createdAt: d.created_at, paidAt: d.paid_at,
+      return { id: d.id, name: d.name, url: d.url, source: d.source, customerId: c?.id ?? null, customer: c?.name ?? null, customerNumber: c?.number ?? null, login: c?.email ?? d.login, createdAt: d.created_at, paidAt: d.paid_at, tariff: d.server_id ? store.tariffOf(d.server_id) : null,
         keep: !!d.keep, serverId: d.server_id, state: d.state, error: d.error, phase: p.phase, expiresAt: at(p.expires), stopsAt: at(p.stopsAt), deletesAt: at(p.deletesAt), deletedAt: d.deleted_at, purgeAt: d.purge_at, mail: demos.mailOf(d) };
     }),
     running: demos.running(),

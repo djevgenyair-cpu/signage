@@ -27,6 +27,7 @@ const auth = createAuth(DATA_DIR, db);
 const license = createLicense({
   dataDir: DATA_DIR,
   serverId: auth.serverId,
+  proof: auth.licenseProof,
   cloud: /^(1|on|true)$/i.test(process.env.TVEASY_CLOUD ?? process.env.TVIZION_CLOUD ?? ''),
 });
 const ctx = {
@@ -68,8 +69,8 @@ sweepExpired();
 setInterval(sweepExpired, 60_000).unref();
 
 // Раз в час (и через минуту после запуска) лицензия сверяется с порталом: отзыв ключей и их перенос
-// на другой сервер доходят до этого сервера сами. Если портал недоступен, действует последний файл
-// лицензии — уже подключённые экраны работают дальше. LICENSE_CHECK_MINUTES меняет период.
+// на другой сервер доходят до этого сервера сами. Если портал недоступен, последний файл лицензии
+// действует ещё 30 дней — уже подключённые экраны работают дальше. LICENSE_CHECK_MINUTES меняет период.
 const refreshLicense = async () => {
   try {
     await ctx.license.refresh();

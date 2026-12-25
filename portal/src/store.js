@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createChecks } from './checks.js';
 
 /** Сколько экранов и аккаунтов сервер даёт бесплатно; портал прибавляет к ним купленные. */
 export const FREE_DISPLAYS = 1;
@@ -27,6 +28,14 @@ export const FREE_STORAGE_GB = 1;
 export const STORAGE_KEYS = [1, 5, 10, 15, 30];
 /** Сколько дней после конца оплаты тариф ещё действует. */
 export const TARIFF_GRACE_DAYS = 3;
+
+/** Сколько дней лицензия действует без сверки с порталом. */
+export const CHECK_DAYS = 30;
+/** Сколько дней действует файл лицензии для сервера без интернета. */
+export const OFFLINE_DAYS = 365;
+
+/** Страница активации не выдаёт файл повторно серверу, который сверялся сам за последние дни. */
+const PAGE_BLOCK_DAYS = 14;
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // без 0/O, 1/I/L
 
@@ -82,7 +91,7 @@ export function loadSigningKey(dataDir, log = console) {
 }
 
 /** demos — см. demos.js; подключается после открытия базы: store.demos = openDemos(…). */
-export function openStore(file, signingKey) {
+export function openStore(file, signingKey, clock = () => Date.now()) {
   const db = new DatabaseSync(file);
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -140,10 +149,13 @@ export function openStore(file, signingKey) {
   // cloud — сервер сам сообщил, что он облачный; tariff_displays и tariff_until (день включительно) задаёт продавец,
   // tariff_gb считается по числу экранов. Тариф без tariff_displays задан до оплаты за экраны: в нём только место.
   const srvCols = db.prepare('PRAGMA table_info(servers)').all().map((c) => c.name);
-  for (const [col, type] of [['cloud', 'INTEGER NOT NULL DEFAULT 0'], ['tariff_gb', 'INTEGER'], ['tariff_until', 'TEXT'], ['tariff_displays', 'INTEGER']]) {
+  for (const [col, type] of [['cloud', 'INTEGER NOT NULL DEFAULT 0'], ['tariff_gb', 'INTEGER'], ['tariff_until', 'TEXT'], ['tariff_displays', 'INTEGER'],
+    ['offline', 'INTEGER NOT NULL DEFAULT 0']]) { // offline — продавец разрешил серверу работать без интернета
     if (!srvCols.includes(col)) db.exec(`ALTER TABLE servers ADD COLUMN ${col} ${type}`);
   }
   const log = (actor, action, details) => db.prepare('INSERT INTO log (actor, action, details) VALUES (?, ?, ?)').run(actor, action, details ?? null);
+  const checks = createChecks({ db, log, clock });
+  const isOffline = (serverId) => !!db.prepare('SELECT offline FROM servers WHERE server_id = ?').get(serverId)?.offline;
 
   /** Облачный ли сервер и действует ли его тариф. */
   function cloudOf(serverId) {
@@ -168,8 +180,8 @@ export function openStore(file, signingKey) {
   /** Условие SQL: какие ключи могут переехать на этот сервер. Остальные остаются на прежнем или ждут подходящего. */
   const movableTo = (serverId) => `${displayRefusal(serverId) ? 'AND displays = 0' : ''} ${storageRefusal(serverId) ? 'AND storage_gb = 0' : ''}`;
 
-  /** Подписанный файл лицензии сервера: сумма всех его активных кодов плюс бесплатные места. */
-  function licenseFor(serverId) {
+  /** Подписанный файл лицензии сервера: сумма всех его активных кодов плюс бесплатные места. limited — без купленного: см. checks.js. */
+  function licenseFor(serverId, { limited = false } = {}) {
     const rows = db
       .prepare(`SELECT c.code, c.displays, c.users, c.storage_gb, cu.name AS customer, cu.email FROM codes c LEFT JOIN customers cu ON cu.id = c.customer_id
                 WHERE c.server_id = ? AND c.status = 'active' ORDER BY c.activated_at, c.id`)
@@ -190,14 +202,24 @@ export function openStore(file, signingKey) {
         storageUntil: cl.gb ? cl.until : null,
         demoUntil: demo?.until ?? null,
       }),
+      ...(limited && { maxDisplays: FREE_DISPLAYS, maxUsers: FREE_USERS }),
       codes: rows.map((r) => r.code),
-      issuedAt: new Date().toISOString(),
+      issuedAt: new Date(clock()).toISOString(),
+      // Без сверки с порталом файл действует checkDays дней, у сервера без интернета — до offlineUntil.
+      checkDays: CHECK_DAYS,
+      ...(isOffline(serverId) && { offlineUntil: new Date(clock() + OFFLINE_DAYS * 86_400_000).toISOString() }),
     };
     const data = Buffer.from(JSON.stringify(lic));
     return {
       license: lic,
       file: JSON.stringify({ license: data.toString('base64url'), sig: crypto.sign(null, data, signingKey.privateKey).toString('base64url') }),
     };
+  }
+
+  /** Лицензия в ответ серверу: { license, file, check: { token } | null, copy }. Без check — страница активации и прежние версии сервера. */
+  function answer(serverId, ip, check) {
+    const r = checks.checkIn(serverId, check, ip);
+    return { ...licenseFor(serverId, { limited: r ? r.limited : !!checks.copyOf(serverId)?.limited }), check: r && { token: r.token }, copy: r?.copy ?? null };
   }
 
   // cloud — true/false от сервера; undefined (страница активации, прежние версии сервера) ничего не меняет.
@@ -282,15 +304,17 @@ export function openStore(file, signingKey) {
     log,
     licenseFor,
     cloudOf,
+    checks,
+    isOffline,
     PortalError,
 
     /**
      * Активация кода сервером. Повтор на том же сервере — не ошибка. Возвращает { license, file }.
      * Если код уже активирован на другом сервере: без transfer — ошибка 409 с fromServer (сервер клиента
      * спросит, переносить ли); с transfer — все ключи старого сервера переходят на новый. Ограничений
-     * на число переносов нет: старый сервер теряет экраны при ближайшем обновлении лицензии.
+     * на число переносов нет, кроме серверов без интернета: старый сервер теряет экраны при ближайшем обновлении лицензии.
      */
-    activate(codeInput, serverInput, ip, { transfer = false, cloud } = {}) {
+    activate(codeInput, serverInput, ip, { transfer = false, cloud, check, page = false } = {}) {
       const body = codeBody(codeInput);
       const serverId = normalizeServerId(serverInput);
       if (!body) throw new PortalError(400, 'Код должен быть вида TVE-XXXX-XXXX-XXXX-XXXX');
@@ -305,6 +329,8 @@ export function openStore(file, signingKey) {
       const movable = movableTo(serverId);
       if (row.status === 'active' && row.server_id !== serverId) {
         const from = row.server_id;
+        // Файл для работы без интернета портал отозвать не может, поэтому такие ключи переносит продавец.
+        if (isOffline(from)) throw new PortalError(409, `Код активирован на сервере без интернета (${from}). Чтобы перенести лицензии, напишите на info@tveasy.ru`);
         if (!transfer) {
           const n = db.prepare(`SELECT count(*) AS n, sum(displays) AS d, sum(storage_gb) AS gb FROM codes WHERE server_id = ? AND status = 'active' ${movable}`).get(from);
           const e = new PortalError(409, `Код уже активирован на другом сервере (${from}). Можно перенести на этот сервер все его лицензии: ключей ${n.n}, экранов ${n.d}${n.gb ? `, места ${n.gb} ГБ` : ''}`);
@@ -314,11 +340,18 @@ export function openStore(file, signingKey) {
         const moved = db.prepare(`UPDATE codes SET server_id = ?, activated_at = datetime('now') WHERE server_id = ? AND status = 'active' ${movable}`).run(serverId, from);
         log(`server:${serverId}`, 'transfer', `${moved.changes} ключ(ей) с сервера ${from} по коду ${row.code}`);
       }
+      if (page && row.status === 'active' && row.server_id === serverId && !isOffline(serverId)) {
+        // Иначе файл со страницы можно раз в месяц загружать в копию, отключённую от интернета.
+        const seen = checks.lastCheck(serverId);
+        if (seen && clock() - Date.parse(seen) < PAGE_BLOCK_DAYS * 86_400_000) {
+          throw new PortalError(409, 'Этот сервер недавно сам получил лицензию через интернет, файл ему не нужен. Если интернета у сервера больше не будет, напишите на info@tveasy.ru');
+        }
+      }
       if (row.status === 'new') {
         db.prepare("UPDATE codes SET status = 'active', server_id = ?, activated_at = datetime('now') WHERE id = ?").run(serverId, row.id);
         log(`server:${serverId}`, 'activate', `${row.code} (${keyContents(row)})`);
       }
-      return licenseFor(serverId);
+      return answer(serverId, ip, check);
     },
 
     /** Ссылка-приглашение: клиент задаёт по ней пароль. Действует 7 дней, новая отменяет прежнюю. */
@@ -352,7 +385,7 @@ export function openStore(file, signingKey) {
      * переносит сюда все ключи того сервера (он должен быть этого аккаунта).
      * Возвращает { license, file, servers, account, created } — servers: другие серверы аккаунта с лицензиями.
      */
-    attach(emailInput, password, serverInput, ip, { fromServer, emailCode, cloud } = {}) {
+    attach(emailInput, password, serverInput, ip, { fromServer, emailCode, cloud, check } = {}) {
       const email = normalizeEmail(emailInput);
       const serverId = normalizeServerId(serverInput);
       if (!email) throw new PortalError(400, 'Логин админки должен быть e-mail, чтобы привязать сервер к аккаунту лицензий');
@@ -384,6 +417,7 @@ export function openStore(file, signingKey) {
       if (fresh.changes) log(`account:${email}`, 'activate', `${fresh.changes} ключ(ей) на сервер ${serverId}`);
       if (fromServer) {
         const from = normalizeServerId(fromServer);
+        if (from && isOffline(from)) throw new PortalError(409, 'Тот сервер работает без интернета. Чтобы перенести его лицензии, напишите на info@tveasy.ru');
         const moved = db.prepare(`UPDATE codes SET server_id = ?, activated_at = datetime('now') WHERE customer_id = ? AND server_id = ? AND status = 'active' ${movable}`).run(serverId, c.id, from);
         if (!moved.changes) throw new PortalError(404, 'На том сервере нет ваших лицензий');
         log(`account:${email}`, 'transfer', `${moved.changes} ключ(ей) с сервера ${from} на ${serverId}`);
@@ -392,9 +426,9 @@ export function openStore(file, signingKey) {
       const servers = db
         .prepare(`SELECT c.server_id AS serverId, sum(c.displays) AS displays, sum(c.users) AS users, sum(c.storage_gb) AS storageGb, s.last_seen AS lastSeen
                   FROM codes c LEFT JOIN servers s ON s.server_id = c.server_id
-                  WHERE c.customer_id = ? AND c.status = 'active' AND c.server_id != ? ${movable} GROUP BY c.server_id ORDER BY s.last_seen DESC`)
+                  WHERE c.customer_id = ? AND c.status = 'active' AND c.server_id != ? AND NOT coalesce(s.offline, 0) ${movable} GROUP BY c.server_id ORDER BY s.last_seen DESC`)
         .all(c.id, serverId);
-      return { ...licenseFor(serverId), servers, account: email, created };
+      return { ...answer(serverId, ip, check), servers, account: email, created };
     },
 
     /** Смена пароля аккаунта вместе с паролем админки сервера. Только для подтверждённой почты. */
@@ -407,12 +441,12 @@ export function openStore(file, signingKey) {
       log(`account:${email}`, 'password', 'смена пароля с сервера');
     },
 
-    /** Текущая лицензия сервера для ежедневного обновления: перенос и отзыв ключей доходят до серверов. */
-    refresh(serverInput, ip, cloud) {
+    /** Текущая лицензия сервера для регулярной сверки: перенос и отзыв ключей доходят до серверов. check — см. checks.js. */
+    refresh(serverInput, ip, cloud, check) {
       const serverId = normalizeServerId(serverInput);
       if (!serverId) throw new PortalError(400, 'Неверный номер сервера');
       touch(serverId, ip, cloud);
-      return licenseFor(serverId);
+      return answer(serverId, ip, check);
     },
   };
   return store;

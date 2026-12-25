@@ -17,8 +17,8 @@ button.secondary { background: var(--surface); color: var(--text); border-color:
 button.small { padding: 3px 9px; font-size: 13px; }
 button:disabled { opacity: .5; cursor: default; }
 .muted { color: var(--muted); } .small { font-size: 13px; } .error { color: var(--danger); margin: 0; min-height: 1em; }
-.top { display: flex; align-items: center; gap: 20px; padding: 12px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
-.top nav { display: flex; gap: 4px; flex: 1; }
+.top { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; padding: 12px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.top nav { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
 .top nav a { color: var(--muted); text-decoration: none; padding: 6px 12px; border-radius: 8px; }
 .top nav a.active { background: var(--surface-2); color: var(--text); font-weight: 600; }
 #view { padding: 20px 24px; max-width: 1400px; }

@@ -173,6 +173,8 @@ export default async function adminRoutes(app, { ctx }) {
       problem: license.problem,
       portalUrl: license.portalUrl || null,
       check: license.check,
+      confirm: license.confirm,
+      copy: license.copy,
       login: auth.login,
       loginIsEmail: isEmail(auth.login),
       account: license.account,
@@ -180,10 +182,10 @@ export default async function adminRoutes(app, { ctx }) {
   };
   app.get('/license', async () => licenseInfo());
 
-  // Срок подписки облачного сервера, для всех администраторов. На своём сервере — null.
+  // Срок подписки облачного сервера (на своём сервере — null) и предупреждение о лицензии, для всех администраторов.
   app.get('/subscription', async () => {
     await license.checkPayment();
-    return { subscription: subscription.state(), serverId: auth.serverId };
+    return { subscription: subscription.state(), license: license.notice, serverId: auth.serverId };
   });
 
   // Продление облачной подписки: { displays } → цены; { displays, months, email } → страница оплаты банка.
@@ -221,6 +223,16 @@ export default async function adminRoutes(app, { ctx }) {
   app.post('/license/refresh', async () => {
     try {
       await license.refresh();
+    } catch (e) {
+      throw bad(e.message);
+    }
+    return licenseInfo();
+  });
+
+  // Портал нашёл копию этого сервера: закрепить лицензию здесь, копия перейдёт в бесплатный режим.
+  app.post('/license/claim', async () => {
+    try {
+      await license.refresh({ claim: true });
     } catch (e) {
       throw bad(e.message);
     }

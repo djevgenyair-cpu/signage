@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url';
  * ограничения контейнера задаёт этот файл, а всё, что пришло от портала, проверяется в parseWanted().
  *
  *   <CLOUD_DIR>/clients/<имя>     — данные серверов (их же копирует cloud-backup.js)
- *   <CLOUD_DIR>/trash/<id>        — удалённые: стираются через TRASH_DAYS дней, до этого их можно вернуть
+ *   <CLOUD_DIR>/trash/<id>        — удалённые: стираются через TRASH_DAYS дней (или сразу, если продавец
+ *                                   нажал «Стереть сейчас»), до этого их можно вернуть
  *   <CLOUD_DIR>/helper.json       — что создано: id → { name, port, trashedAt }
  *
  * Чего помощник не делает никогда:
@@ -43,7 +44,7 @@ export function parseWanted(d) {
   if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) throw new Error('неверный id');
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw new Error('неверное имя');
   if (!['running', 'stopped', 'deleted'].includes(want)) throw new Error('неизвестное состояние');
-  if (want === 'deleted') return { id, name, want };
+  if (want === 'deleted') return { id, name, want, purge: d.purge === true };
   if (typeof login !== 'string' || login.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login) || /[\u0000-\u001f\u007f]/.test(login)) throw new Error('неверный логин');
   if (typeof passHash !== 'string' || !HASH_RE.test(passHash)) throw new Error('неверный хеш пароля');
   return { id, name, want, login, passHash, fresh: d.fresh === true };
@@ -219,7 +220,7 @@ export function createHelper({ docker, settings: s, log = console, probe = probe
       save();
       log.info(`${rec.name}: удалён, данные ещё ${TRASH_DAYS} дн. в trash/${d.id}`);
     }
-    if (now() - Date.parse(rec.trashedAt) < TRASH_DAYS * DAY) return { state: 'trash' };
+    if (!d.purge && now() - Date.parse(rec.trashedAt) < TRASH_DAYS * DAY) return { state: 'trash' };
     fs.rmSync(dir('trash', d.id), { recursive: true, force: true });
     // Копии этого сервера. Имя до сих пор числится за ним, поэтому чужих копий здесь быть не может.
     if (!fs.existsSync(dir('clients', rec.name))) {
@@ -374,7 +375,7 @@ async function main() {
         const r = await fetch(`${portalUrl}/api/helper/sync`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ helperId: helper.helperId, servers: report }),
+          body: JSON.stringify({ helperId: helper.helperId, canPurge: true, servers: report }),
           redirect: 'error',
           signal: AbortSignal.timeout(20_000),
         });

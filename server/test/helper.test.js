@@ -124,6 +124,20 @@ test('удаление: корзина, возврат, стирание с ко
   assert.match((await helper.reconcile([rec({ fresh: false })]))[0].error, /нет данных/);
 });
 
+test('«Стереть сейчас»: данные и копии стираются сразу, но только у удалённого сервера', async () => {
+  const { helper, docker, file } = setup();
+  await helper.reconcile([rec()]);
+  for (const d of ['backups/latest/romashka', 'backups/days/2027-01-01/romashka', 'backups/latest/other']) fs.mkdirSync(file(d), { recursive: true });
+  assert.equal((await helper.reconcile([rec({ purge: true })]))[0].state, 'running', 'без команды «удалён» ничего не стирается');
+  assert.ok(fs.existsSync(file('clients/romashka/signage.db')));
+  await helper.reconcile([rec({ want: 'deleted', purge: 'да' })]);
+  assert.ok(fs.existsSync(file('trash', ID, 'signage.db')), 'принимается только true');
+  assert.equal((await helper.reconcile([rec({ want: 'deleted', purge: true })]))[0].state, 'gone');
+  assert.equal(docker.all.size, 0);
+  for (const p of [['trash', ID], ['clients/romashka'], ['backups/latest/romashka'], ['backups/days/2027-01-01/romashka']]) assert.ok(!fs.existsSync(file(...p)), p[0]);
+  assert.ok(fs.existsSync(file('backups/latest/other')));
+});
+
 test('чужие контейнеры и папки не трогаются', async () => {
   const { helper, docker, file } = setup();
   const alien = { Id: 'x1', Name: 'tveasy-auto-romashka', Config: { Labels: {} }, State: { Running: true }, port: 8201 };

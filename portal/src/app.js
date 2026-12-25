@@ -206,7 +206,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   });
 
   app.get('/api/admin/customers', async () =>
-    db.prepare(`SELECT cu.id, cu.name, cu.email, cu.note, cu.created_at, cu.pass_hash IS NOT NULL AS hasPassword, cu.email_verified AS emailVerified, (SELECT coalesce(sum(displays),0) FROM codes c WHERE c.customer_id = cu.id AND c.status != 'revoked') AS displays,
+    db.prepare(`SELECT cu.id, cu.number, cu.name, cu.email, cu.note, cu.created_at, cu.pass_hash IS NOT NULL AS hasPassword, cu.email_verified AS emailVerified, (SELECT coalesce(sum(displays),0) FROM codes c WHERE c.customer_id = cu.id AND c.status != 'revoked') AS displays,
                        (SELECT coalesce(sum(users),0) FROM codes c WHERE c.customer_id = cu.id AND c.status != 'revoked') AS users,
                        (SELECT count(*) FROM codes c WHERE c.customer_id = cu.id) AS codes
                 FROM customers cu ORDER BY cu.name COLLATE NOCASE`).all());
@@ -218,8 +218,9 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     if (exists) throw new PortalError(409, `Клиент «${name}» уже есть`);
     const email = emailOf(req.body?.email);
     const r = db.prepare('INSERT INTO customers (name, email, note) VALUES (?, ?, ?)').run(name, email, String(req.body?.note ?? '').trim() || null);
-    log('admin', 'customer', name);
-    return { id: Number(r.lastInsertRowid) };
+    const { id, number } = db.prepare('SELECT id, number FROM customers WHERE id = ?').get(r.lastInsertRowid);
+    log('admin', 'customer', `${name}, № ${number}`);
+    return { id, number };
   });
 
   // { name, email, note } — изменить клиента. Смена e-mail меняет логин его аккаунта.
@@ -246,7 +247,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     if (cloud) throw new PortalError(409, `У клиента есть облачный сервер ${cloud.name}. Сначала удалите его в разделе «Демо»`);
     const keys = db.prepare('SELECT count(*) AS n FROM codes WHERE customer_id = ?').get(c.id).n;
     db.prepare('DELETE FROM customers WHERE id = ?').run(c.id);
-    log('admin', 'customer-delete', `${c.name}${c.email ? ` (${c.email})` : ''}${keys ? `, ключей без клиента: ${keys}` : ''}`);
+    log('admin', 'customer-delete', `${c.name}, № ${c.number}${c.email ? ` (${c.email})` : ''}${keys ? `, ключей без клиента: ${keys}` : ''}`);
     return { ok: true };
   });
 
@@ -258,7 +259,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
 
   // Карточка клиента: ключи и итог по каждому серверу.
   app.get('/api/admin/customers/:id', async (req) => {
-    const c = db.prepare('SELECT id, name, email, note, created_at, pass_hash IS NOT NULL AS hasPassword, email_verified AS emailVerified, invite_expires AS inviteExpires FROM customers WHERE id = ?').get(Number(req.params.id));
+    const c = db.prepare('SELECT id, number, name, email, note, created_at, pass_hash IS NOT NULL AS hasPassword, email_verified AS emailVerified, invite_expires AS inviteExpires FROM customers WHERE id = ?').get(Number(req.params.id));
     if (!c) throw new PortalError(404, 'Клиент не найден');
     // Серверы с ключами клиента и те, где он входил в админку: облачному серверу тариф задают и до первого ключа.
     const servers = db
@@ -277,19 +278,19 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
 
   const codeRows = (where = '', args = []) =>
     db.prepare(`SELECT c.id, c.code, c.displays, c.users, c.storage_gb AS storageGb, c.basis, c.status, c.server_id AS serverId, c.activated_at AS activatedAt,
-                       c.created_at AS createdAt, c.customer_id AS customerId, cu.name AS customer
+                       c.created_at AS createdAt, c.customer_id AS customerId, cu.name AS customer, cu.number AS customerNumber
                 FROM codes c LEFT JOIN customers cu ON cu.id = c.customer_id ${where} ORDER BY c.id DESC LIMIT 1000`).all(...args);
 
   app.get('/api/admin/codes', async (req) => {
-    const q = String(req.query?.q ?? '').trim();
+    const q = String(req.query?.q ?? '').replace(/^\s*№/, '').trim();
     const status = String(req.query?.status ?? '');
     const where = [];
     const args = [];
     if (['new', 'active', 'revoked'].includes(status)) where.push('c.status = ?'), args.push(status);
     if (q) {
-      where.push('(c.code LIKE ? OR c.server_id LIKE ? OR cu.name LIKE ? OR c.basis LIKE ?)');
+      where.push('(c.code LIKE ? OR c.server_id LIKE ? OR cu.name LIKE ? OR c.basis LIKE ? OR cu.email LIKE ? OR cu.number LIKE ?)');
       const like = `%${q}%`;
-      args.push(like, like.toLowerCase(), like, like);
+      args.push(like, like.toLowerCase(), like, like, like.toLowerCase(), like);
     }
     return codeRows(where.length ? `WHERE ${where.join(' AND ')}` : '', args);
   });
@@ -372,12 +373,13 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     const rows = db.prepare(`SELECT s.server_id AS serverId, s.last_seen AS lastSeen, s.ip, s.cloud, s.offline,
                                     (SELECT cu.id FROM customers cu WHERE cu.id = coalesce(s.customer_id, (SELECT c.customer_id FROM codes c WHERE c.server_id = s.server_id AND c.status = 'active' AND c.customer_id IS NOT NULL LIMIT 1))) AS customerId
                              FROM servers s ORDER BY s.last_seen DESC LIMIT 1000`).all();
-    const name = db.prepare('SELECT name FROM customers WHERE id = ?');
+    const owner = db.prepare('SELECT name, number FROM customers WHERE id = ?');
     return rows
       .map((s) => {
         const { maxDisplays, maxUsers } = store.licenseFor(s.serverId).license;
         const places = store.checks.places(s.serverId);
-        return { ...s, cloud: !!s.cloud, offline: !!s.offline, customer: s.customerId ? name.get(s.customerId).name : null, maxDisplays, maxUsers,
+        const c = s.customerId ? owner.get(s.customerId) : null;
+        return { ...s, cloud: !!s.cloud, offline: !!s.offline, customer: c?.name ?? null, customerNumber: c?.number ?? null, maxDisplays, maxUsers,
           copy: store.checks.copyOf(s.serverId), places, claimed: places.some((p) => p.retired) };
       })
       .sort((a, b) => !!b.copy - !!a.copy);

@@ -207,10 +207,19 @@ function cloudPrice(t, displays, storageGb) {
   const n = Math.max(t.minDisplays, displays);
   return Math.min(n, t.volumeFrom) * t.price + Math.max(0, n - t.volumeFrom) * t.volumePrice + Math.ceil(storageGb / t.extraGb) * t.extraPrice;
 }
-const cloudPriceText = (t, displays, storageGb) => (displays ? `${cloudPrice(t, displays, storageGb).toLocaleString('ru-RU')} ₽/мес` : 'без тарифа');
+const cloudPriceText = (t, displays, storageGb) => {
+  if (!displays) return 'без тарифа';
+  const month = cloudPrice(t, displays, storageGb);
+  return `${month.toLocaleString('ru-RU')} ₽/мес или ${Math.round((month * 12 * (100 - t.yearDiscount)) / 100).toLocaleString('ru-RU')} ₽/год`;
+};
+const paidRows = (rows) => `<div class="table-wrap"><table><thead><tr><th>Когда</th><th>Клиент</th><th>Сумма</th><th>За что</th><th>Оплачено до</th></tr></thead><tbody>
+  ${rows.map((p) => `<tr><td class="small">${date(p.paidAt)}</td><td>${p.customerId ? `<a href="#customers/${p.customerId}">${esc(p.customer)}</a>` : `<code>${esc(p.serverId)}</code>`}<div class="muted small">${esc(p.email)}</div></td>
+    <td>${(p.amount / 100).toLocaleString('ru-RU')} ₽${p.status === 'refunded' ? ' <span class="error">возврат</span>' : ''}</td><td>${p.displays} экр., ${p.months === 12 ? 'год' : 'месяц'}</td>
+    <td>${esc(p.until.split('-').reverse().join('.'))}</td></tr>`).join('')}</tbody></table></div>`;
 
 async function viewCustomer(view, id) {
-  const [c, codes, { cloud, freeStorageGb, graceDays }] = await Promise.all([api(`/customers/${id}`), api('/codes'), api('/settings')]);
+  const [c, codes, { cloud, freeStorageGb, graceDays }, payments] = await Promise.all([api(`/customers/${id}`), api('/codes'), api('/settings'), api('/payments')]);
+  const paid = payments.filter((p) => c.servers.some((s) => s.serverId === p.serverId));
   const mine = codes.filter((r) => r.customerId === c.id);
   view.innerHTML = `
     <p><a href="#customers">← Клиенты</a></p>
@@ -246,6 +255,7 @@ async function viewCustomer(view, id) {
       </tbody></table></div>` : '<p class="muted">Клиент ещё не подключал серверы.</p>'}
       ${c.servers.some((s) => s.cloud) ? `<p class="muted small">Тариф действует до указанного дня и ещё ${graceDays} дн. Затем остаются 1 экран и ${freeStorageGb} ГБ: новые файлы не загрузить,
         а лишние экраны через 14 дней перестают обновляться, пока вы не продлите тариф. В тариф входит ${cloud.gbPerDisplay} ГБ на экран, не меньше ${cloud.minGb} ГБ.</p>` : ''}
+      ${paid.length ? `<h2 style="margin-top:16px">Платежи на сайте</h2>${paidRows(paid)}` : ''}
       <h2 style="margin-top:16px">Ключи</h2>
       ${mine.length ? `<div class="table-wrap"><table><thead><tr><th>Ключ</th><th>Экраны</th><th>Аккаунты</th><th>Место</th><th>Статус</th><th>Сервер</th><th>Основание</th></tr></thead><tbody>
         ${mine.map((r) => `<tr><td><code>${esc(r.code)}</code></td><td>${r.displays}</td><td>${r.users}</td><td>${gb(r.storageGb)}</td>
@@ -407,7 +417,7 @@ async function viewDemo(view) {
 }
 
 // ---------- Журнал и настройки ----------
-const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', pair: 'Подключение экрана' };
+const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', payment: 'Оплата подписки', 'payment-refund': 'Возврат', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', pair: 'Подключение экрана' };
 async function viewLog(view) {
   const rows = await api('/log');
   view.innerHTML = `<section class="card"><div class="table-wrap"><table><thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead><tbody>
@@ -416,8 +426,16 @@ async function viewLog(view) {
   </tbody></table></div></section>`;
 }
 async function viewSettings(view) {
-  const s = await api('/settings');
+  const [s, payments] = await Promise.all([api('/settings'), api('/payments')]);
+  const pay = s.payments;
   view.innerHTML = `
+    <section class="card">
+      <h2>Оплата подписки через Т-Банк</h2>
+      <p>${pay.enabled ? `Подключена${pay.test ? '. <b>Терминал тестовый: деньги не списываются, а подписка продлевается.</b> Для настоящих оплат впишите ключ рабочего терминала' : ''}.` : 'Не подключена. Клиенты видят в настройках сервера почту и телефон для продления.'}</p>
+      <p class="muted small">${pay.enabled ? `Чеки: ${pay.receipt ? `передаются в кассу, система налогообложения <code>${esc(pay.taxation)}</code>, НДС <code>${esc(pay.tax)}</code>` : 'не передаются'}. ` : ''}Ключ терминала
+        и пароль задаются в настройках контейнера портала: <code>TBANK_TERMINAL_KEY</code> и <code>TBANK_PASSWORD</code>.</p>
+      ${payments.length ? paidRows(payments) : ''}
+    </section>
     <section class="card">
       <h2>Открытый ключ проверки лицензий</h2>
       <p class="muted small">Этот ключ нужно вписать в сервер TVEasy (<code>server/src/license-keys.js</code>), иначе сервер не примет лицензии

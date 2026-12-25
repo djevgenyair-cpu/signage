@@ -19,4 +19,11 @@ services:
       # Почта для кодов подтверждения. Пример для Яндекса (пароль приложения, @ в логине — %40):
       SMTP_URL: "smtps://you%40yandex.ru:пароль-приложения@smtp.yandex.ru:465"
       MAIL_FROM: "TVEasy <you@yandex.ru>"
+      # Оплата облачной подписки через интернет-эквайринг Т-Банка: ключ терминала и пароль из кабинета Т-Бизнеса.
+      # Пусто — оплата выключена. Нужен PORTAL_URL с https://. Терминал с DEMO в конце — тестовый, без списаний.
+      TBANK_TERMINAL_KEY: ""
+      TBANK_PASSWORD: ""
+      # Чеки: система налогообложения (УСН «доходы») и НДС (none — без НДС). TBANK_RECEIPT: "off" — не передавать чек.
+      TBANK_TAXATION: usn_income
+      TBANK_TAX: none
       TZ: Europe/Moscow

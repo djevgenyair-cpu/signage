@@ -8,6 +8,7 @@ import 'controller.dart';
 import 'discovery.dart';
 import 'exit_menu.dart';
 import 'kiosk.dart';
+import 'notice_bar.dart';
 import 'playlist_player.dart';
 
 class TveasyApp extends StatefulWidget {
@@ -237,9 +238,15 @@ class _TveasyAppState extends State<TveasyApp> {
         final m = c.manifest;
         final p = c.active;
         if (m == null || p == null) {
-          return _Message(title: m?.displayName ?? '', lines: const ['Нет контента по расписанию']);
+          return WithNotice(
+            notice: m?.notice,
+            child: _Message(title: m?.displayName ?? '', lines: const ['Нет контента по расписанию']),
+          );
         }
-        return PlaylistPlayer(key: ValueKey('${m.version}/${p.id}'), playlist: p, manifest: m, cache: c.cache);
+        return WithNotice(
+          notice: m.notice,
+          child: PlaylistPlayer(key: ValueKey('${m.version}/${p.id}'), playlist: p, manifest: m, cache: c.cache),
+        );
     }
   }
 }

@@ -89,7 +89,7 @@ class ScheduleEntry {
 }
 
 class Manifest {
-  Manifest({required this.version, required this.displayName, required this.playlists, required this.media, required this.schedule, this.muted = false});
+  Manifest({required this.version, required this.displayName, required this.playlists, required this.media, required this.schedule, this.muted = false, this.notice});
 
   factory Manifest.fromJson(Map<String, dynamic> j) => Manifest(
         version: j['version'] as String,
@@ -98,6 +98,7 @@ class Manifest {
         media: (j['media'] as List).map((e) => MediaInfo.fromJson(e as Map<String, dynamic>)).toList(),
         schedule: (j['schedule'] as List).map((e) => ScheduleEntry.fromJson(e as Map<String, dynamic>)).toList(),
         muted: j['muted'] == true,
+        notice: j['notice'] as String?,
       );
 
   final String version;
@@ -108,6 +109,9 @@ class Manifest {
 
   /// Видео без звука (переключается в админке, не входит в version).
   final bool muted;
+
+  /// Предупреждение сервера поверх показа, например о неоплаченной подписке (не входит в version).
+  final String? notice;
 
   late final Map<int, MediaInfo> mediaById = {for (final m in media) m.id: m};
 

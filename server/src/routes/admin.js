@@ -32,7 +32,7 @@ const norm = (s) => String(s ?? '').trim().toLocaleLowerCase('ru');
 const nameTaken = (rows, name, exceptId = null) => rows.some((r) => r.id !== exceptId && norm(r.name) === norm(name));
 
 export default async function adminRoutes(app, { ctx }) {
-  const { db, auth, license, excess, pairing, storage, mediaDir } = ctx;
+  const { db, auth, license, excess, subscription, pairing, storage, mediaDir } = ctx;
   const pairedCount = () => db.prepare('SELECT count(*) AS n FROM displays WHERE paired = 1').get().n;
   const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s ?? '').trim());
 
@@ -179,6 +179,29 @@ export default async function adminRoutes(app, { ctx }) {
     };
   };
   app.get('/license', async () => licenseInfo());
+
+  // Срок подписки облачного сервера, для всех администраторов. На своём сервере — null.
+  app.get('/subscription', async () => {
+    await license.checkPayment();
+    return { subscription: subscription.state(), serverId: auth.serverId };
+  });
+
+  // Продление облачной подписки: { displays } → цены; { displays, months, email } → страница оплаты банка.
+  const viaPortalPay = async (fn) => {
+    try {
+      return await fn();
+    } catch (e) {
+      throw bad(e.message);
+    }
+  };
+  app.post('/license/pay/offer', async (req) => {
+    const o = await viaPortalPay(() => license.payOffer(req.body?.displays ?? Math.max(2, pairedCount())));
+    return { ...o, email: isEmail(auth.login) ? auth.login : '', usedDisplays: pairedCount() };
+  });
+  app.post('/license/pay', async (req) => {
+    const { displays, months, email } = req.body || {};
+    return viaPortalPay(() => license.payStart({ displays, months, email, returnUrl: pairing.publicUrl }));
+  });
 
   // Сверить лицензию с порталом сейчас (кнопка «Проверить сейчас»). Ошибка связи файл не меняет.
   app.post('/license/refresh', async () => {

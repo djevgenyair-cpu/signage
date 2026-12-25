@@ -938,9 +938,6 @@ function storageBar(s) {
 }
 function storageCard(s, isOwner) {
   const over = s.limit != null && s.used > s.limit;
-  const until = s.until ? new Date(`${s.until}T00:00:00`).toLocaleDateString('ru-RU') : null;
-  const demo = s.demoUntil && !until ? new Date(s.demoUntil) : null;
-  const demoText = demo && `${demo > new Date() ? 'Бесплатное демо до' : 'Демо закончилось'} ${demo.toLocaleDateString('ru-RU')}. Чтобы сервер работал дальше, оплатите тариф. `;
   return `
     <section class="card" id="storage-card">
       <h2>Место для файлов</h2>
@@ -952,7 +949,7 @@ function storageCard(s, isOwner) {
       ${over ? `<p class="warn-text">Файлов больше, чем места. Показ на экранах продолжается, но новые файлы не загрузить,
         пока вы не удалите лишние или не добавите место.</p>` : ''}
       <p class="muted small">${s.limit == null ? 'Сервер работает на вашем оборудовании: лимита нет, место ограничено только диском.'
-        : `${until ? `Тариф оплачен до ${esc(until)}. ` : demoText || 'Облачный тариф не оплачен. '}${isOwner ? 'Добавить место можно ключом: введите его в карточке «Лицензия».' : 'Добавить место может главный администратор.'}`}</p>
+        : isOwner ? 'Добавить место можно ключом: введите его в карточке «Лицензия».' : 'Добавить место может главный администратор.'}</p>
       ${s.used ? '<div class="row"><button class="secondary" id="storage-clean">Выбрать файлы для удаления</button></div>' : ''}
     </section>`;
 }
@@ -2327,6 +2324,7 @@ async function viewSettings(view) {
     : `<div class="theme-preview tp-${k}"><div class="tp-side"><i class="a"></i><i></i><i></i></div>
        <div class="tp-main"><i style="width:60%"></i><div class="tp-card"></div><div class="tp-card"></div></div></div>`;
   view.innerHTML = `
+    ${subscription ? subscriptionCard(subscription, isOwner) : ''}
     ${lic && isOwner ? licenseCard(lic) : ''}
     ${space ? storageCard(space, isOwner) : ''}
     ${admins ? adminsCard(admins) : ''}
@@ -2433,6 +2431,7 @@ async function viewSettings(view) {
     }
   };
   if (lic && isOwner) bindLicenseCard(view);
+  if (subscription && isOwner) bindPay(view);
   const clean = $('#storage-clean', view);
   if (clean) clean.onclick = safe(async () => {
     if (await askCleanup({ need: space.limit == null ? 0 : Math.max(0, space.used - space.limit) })) route();
@@ -2510,13 +2509,131 @@ function bindAdminsCard(view) {
   }));
 }
 
+// ---------------- Подписка облачного сервера ----------------
+let subscription = null; // на своём сервере null: лицензия бессрочная
+let subscriptionServer = '';
+
+async function loadSubscription() {
+  const r = await api('/subscription').catch(() => null);
+  if (!r) return; // связь пропала: остаётся прежнее предупреждение
+  subscription = r.subscription;
+  subscriptionServer = r.serverId;
+  const warn = ['ending', 'grace', 'expired'].includes(subscription?.status);
+  const el = $('#sub-banner');
+  el.hidden = !warn;
+  el.classList.toggle('bad', warn && subscription.status !== 'ending');
+  const html = warn ? `<b>${subscriptionText(subscription)}</b> <a href="#settings">${subscription.kind === 'tariff' ? 'Продлить' : 'Оплатить'} подписку</a>` : '';
+  if (el.dataset.html !== html) el.innerHTML = el.dataset.html = html; // без повторного чтения вслух
+}
+
+const ruDay = (d) => new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString('ru-RU');
+
+function subscriptionText(s) {
+  const demo = s.kind === 'demo';
+  const until = s.until && esc(ruDay(s.until));
+  switch (s.status) {
+    case 'none': return 'Подписка не оплачена.';
+    case 'grace': return `Подписка закончилась ${until}. По ${esc(ruDay(s.graceUntil))} всё работает как обычно, потом на экранах появится строка о неоплаченной подписке.`;
+    case 'expired': return `${demo ? 'Демо закончилось' : 'Подписка закончилась'} ${until}. На экранах поверх показа идёт строка о неоплаченной подписке.`;
+    default: return `${demo ? 'Бесплатное демо действует' : 'Подписка оплачена'} до ${until}, ${plural(s.daysLeft, 'остался', 'осталось', 'осталось')} ${s.daysLeft} ${plural(s.daysLeft, 'день', 'дня', 'дней')}.`;
+  }
+}
+
+const payText = () => `Чтобы ${subscription.kind === 'tariff' ? 'продлить' : 'оплатить'} подписку, напишите на
+  <a href="mailto:info@tveasy.ru?subject=${encodeURIComponent(`Оплата подписки TVEasy, сервер ${subscriptionServer}`)}">info@tveasy.ru</a>
+  или позвоните: <a href="tel:+79062581714">8&nbsp;906&nbsp;258-17-14</a>.`;
+
+function subscriptionCard(s, isOwner) {
+  return `
+    <section class="card" id="subscription-card">
+      <h2>Подписка</h2>
+      ${s.until ? `<div class="license-stats">
+        <div><span class="muted small">${s.kind === 'demo' ? 'Демо до' : 'Оплачена до'}</span><b>${esc(ruDay(s.until))}</b></div>
+        <div><span class="muted small">Осталось дней</span><b>${s.daysLeft}</b></div>
+      </div>` : `<p class="muted">${subscriptionText(s)}</p>`}
+      <div id="pay">${isOwner ? '' : '<p class="muted small">Продлить подписку может главный администратор.</p>'}</div>
+    </section>`;
+}
+
+const fmtRub = (n) => `${n.toLocaleString('ru-RU')}&nbsp;₽`;
+
+/** Форма продления. Если оплата на портале не подключена или портал недоступен, остаются почта и телефон. */
+async function bindPay(view) {
+  const box = $('#pay', view);
+  if (!box) return;
+  const contacts = `<p class="muted small">${payText()} После оплаты новый срок появится здесь в течение часа.</p>`;
+  let o = await api('/license/pay/offer', { method: 'POST', body: {} }).catch(() => null);
+  if (!o?.enabled) {
+    box.innerHTML = contacts;
+    return;
+  }
+  box.innerHTML = `
+    <form id="pay-form" class="pay-form">
+      <label class="fld">Экраны
+        <input name="displays" type="number" min="${o.minDisplays}" max="${o.maxDisplays}" value="${o.displays}" required ${o.fixed ? 'readonly' : ''}></label>
+      <fieldset class="pay-terms"><legend>Срок</legend>
+        <label><input type="radio" name="months" value="12" checked><span>Год <em>скидка ${o.yearDiscount}%</em></span><b data-year></b></label>
+        <label><input type="radio" name="months" value="1"><span>Месяц</span><b data-month></b></label>
+      </fieldset>
+      <label class="fld">Почта для чека
+        <input name="email" type="email" value="${esc(o.email)}" autocomplete="email" required></label>
+      <p class="muted small" data-note></p>
+      <button>Перейти к оплате</button>
+      <p class="error" data-error></p>
+    </form>`;
+  const f = $('#pay-form', box);
+  const error = $('[data-error]', f);
+  const button = $('button', f);
+  const show = () => {
+    $('[data-year]', f).innerHTML = fmtRub(o.year);
+    $('[data-month]', f).innerHTML = fmtRub(o.month);
+    const n = Number(f.displays.value);
+    $('[data-note]', f).innerHTML = `Место для файлов: ${o.storageGb} ГБ. ${o.fixed
+      ? `Чтобы изменить число экранов до конца оплаченного срока, напишите на <a href="mailto:info@tveasy.ru">info@tveasy.ru</a>.`
+      : n < o.usedDisplays ? `<span class="warn-text">Подключено экранов: ${o.usedDisplays}. Лишние через 14 дней перестанут обновляться.</span>` : ''}
+      ${o.test ? '<b>Тестовый режим: деньги не списываются.</b>' : ''}`;
+  };
+  show();
+  let timer;
+  let last = 0;
+  f.displays.oninput = () => {
+    clearTimeout(timer);
+    button.disabled = true; // цена на экране должна совпадать со счётом
+    timer = setTimeout(async () => {
+      const id = ++last;
+      try {
+        const next = await api('/license/pay/offer', { method: 'POST', body: { displays: Number(f.displays.value) } });
+        if (id !== last) return;
+        o = next;
+        error.textContent = '';
+        show();
+        button.disabled = false;
+      } catch (e) {
+        if (id === last) error.textContent = e.message;
+      }
+    }, 300);
+  };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    button.disabled = true;
+    error.textContent = '';
+    try {
+      const { url } = await api('/license/pay', { method: 'POST', body: { displays: Number(f.displays.value), months: Number(f.months.value), email: f.email.value } });
+      location.href = url;
+    } catch (ex) {
+      error.textContent = ex.message;
+      button.disabled = false;
+    }
+  };
+}
+
 // ---------------- Лицензия ----------------
 /** Экранов больше, чем лицензий: что с ними будет. o — { frozen, freezeAt }. */
 function overText(n, o) {
   return `Экранов больше, чем лицензий, на ${n}. ${o.frozen
     ? 'Экраны, добавленные последними, показывают последний плейлист без обновлений.'
     : `До ${esc(fmtDateTime(new Date(o.freezeAt)))} все работают как обычно, потом экраны, добавленные последними, перестанут получать обновления.`}
-    Добавьте лицензии или удалите лишние экраны.`;
+    ${subscription ? 'Продлите подписку, увеличьте число экранов в тарифе' : 'Добавьте лицензии'} или удалите лишние экраны.`;
 }
 
 function licenseCard(lic) {
@@ -2740,6 +2857,7 @@ const route = safe(async () => {
   $('#page-title').textContent = TITLES[name][0];
   $('#page-sub').textContent = TITLES[name][1];
   document.title = `${TITLES[name][0]} — TVEasy`;
+  await loadSubscription();
   await views[name]($('#view'));
 });
 
@@ -2783,6 +2901,9 @@ $('#login-form').onsubmit = async (e) => {
 $('#logout').onclick = async () => {
   if (await canLeave()) logout();
 };
+
+// Админка может быть открыта сутками: предупреждение обновляется и без перехода между разделами.
+setInterval(() => { if (token) loadSubscription(); }, 30 * 60_000);
 
 if (token) {
   $('#app').hidden = false;

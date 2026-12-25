@@ -57,16 +57,17 @@
 // Калькулятор цен. Облачные цены те же, что в CLOUD на портале (portal/src/store.js).
 {
   const OWN = { free: 1, price: 2000 };
-  const CLOUD = { price: 490, volumeFrom: 20, volumePrice: 390, minDisplays: 2, gbPerDisplay: 2, minGb: 5, extraGb: 10, extraPrice: 500 };
+  const CLOUD = { price: 490, volumeFrom: 20, volumePrice: 390, minDisplays: 2, gbPerDisplay: 2, minGb: 5, extraGb: 10, extraPrice: 500, yearDiscount: 20 };
   const el = (id) => document.getElementById(id);
+  const form = el('calc-form');
   const displays = el('calc-displays');
   const gb = el('calc-gb');
   const range = (input) => document.querySelector(`[data-for="${input.id}"]`);
   const value = (input) => Math.min(input.max, Math.max(input.min, Math.ceil(input.valueAsNumber) || 0));
   const rub = (n) => `${n >= 10000 ? n.toLocaleString('ru-RU') : n}\u00a0₽`;
   const screens = (n) => {
-    const form = new Intl.PluralRules('ru').select(n);
-    return `${n}\u00a0${{ one: 'экран', few: 'экрана' }[form] ?? 'экранов'}`;
+    const kind = new Intl.PluralRules('ru').select(n);
+    return `${n}\u00a0${{ one: 'экран', few: 'экрана' }[kind] ?? 'экранов'}`;
   };
 
   const show = () => {
@@ -83,10 +84,14 @@
     const volume = billed - base;
     const included = Math.max(CLOUD.minGb, billed * CLOUD.gbPerDisplay);
     const extra = Math.ceil(Math.max(0, need - included) / CLOUD.extraGb);
-    el('cloud-price').textContent = rub(base * CLOUD.price + volume * CLOUD.volumePrice + extra * CLOUD.extraPrice);
+    const month = base * CLOUD.price + volume * CLOUD.volumePrice + extra * CLOUD.extraPrice;
+    const yearly = form.elements.term.value === '12';
+    const year = Math.round((month * 12 * (100 - CLOUD.yearDiscount)) / 100);
+    el('cloud-price').textContent = rub(yearly ? year : month);
+    el('cloud-per').textContent = yearly ? `в год вместо ${rub(month * 12)}` : 'в месяц';
     el('cloud-why').textContent = [
       `${screens(base)} по ${rub(CLOUD.price)}${volume ? `, ещё ${volume} по ${rub(CLOUD.volumePrice)}` : ''}${n < billed ? ' (это минимум)' : ''}.`,
-      `В цену входит ${included}\u00a0ГБ${extra ? `, ещё ${extra * CLOUD.extraGb}\u00a0ГБ стоят ${rub(extra * CLOUD.extraPrice)}` : ''}.`,
+      `В цену входит ${included}\u00a0ГБ${extra ? `, ещё ${extra * CLOUD.extraGb}\u00a0ГБ стоят ${rub(extra * CLOUD.extraPrice)} в\u00a0месяц` : ''}.`,
     ].join(' ');
   };
   for (const input of [displays, gb]) {
@@ -96,7 +101,8 @@
     slider.addEventListener('input', () => { input.value = slider.value; show(); });
     slider.value = value(input); // браузер мог восстановить поле после перезагрузки
   }
-  el('calc-form').addEventListener('submit', (e) => e.preventDefault());
+  for (const input of form.elements.term) input.addEventListener('change', show);
+  form.addEventListener('submit', (e) => e.preventDefault());
   show();
 }
 

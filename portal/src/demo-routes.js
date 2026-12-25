@@ -254,6 +254,7 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
       throw new PortalError(409, 'К порталу уже подключён другой помощник. Чтобы заменить его, создайте новый код в разделе «Демо»');
     }
     set('helper_seen', clock());
+    set('helper_purge', req.body?.canPurge === true ? 1 : 0); // прежние версии помощника стирают только по сроку
     const states = ['starting', 'running', 'stopped', 'trash', 'gone', 'error'];
     for (const r of Array.isArray(req.body?.servers) ? req.body.servers.slice(0, 1000) : []) {
       if (!normalizeServerId(r?.id) || !states.includes(r.state)) continue;
@@ -268,9 +269,9 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
     demos: demos.live().map((d) => {
       const p = demos.plan(d);
       const at = (ms) => (ms ? new Date(ms).toISOString() : null);
-      const c = db.prepare('SELECT id, name, email FROM customers WHERE id = ?').get(d.customer_id);
-      return { id: d.id, name: d.name, url: d.url, source: d.source, customerId: c?.id ?? null, customer: c?.name ?? null, login: c?.email ?? d.login, createdAt: d.created_at, paidAt: d.paid_at,
-        keep: !!d.keep, serverId: d.server_id, state: d.state, error: d.error, phase: p.phase, expiresAt: at(p.expires), stopsAt: at(p.stopsAt), deletesAt: at(p.deletesAt), deletedAt: d.deleted_at };
+      const c = db.prepare('SELECT id, number, name, email FROM customers WHERE id = ?').get(d.customer_id);
+      return { id: d.id, name: d.name, url: d.url, source: d.source, customerId: c?.id ?? null, customer: c?.name ?? null, customerNumber: c?.number ?? null, login: c?.email ?? d.login, createdAt: d.created_at, paidAt: d.paid_at,
+        keep: !!d.keep, serverId: d.server_id, state: d.state, error: d.error, phase: p.phase, expiresAt: at(p.expires), stopsAt: at(p.stopsAt), deletesAt: at(p.deletesAt), deletedAt: d.deleted_at, purgeAt: d.purge_at };
     }),
     running: demos.running(),
     settings: { signup: get('signup') === '1', legalOk: get('legal_ok') === '1', maxDemos: demos.maxDemos(), reservedNames: get('reserved_names'), operator: operator() },
@@ -308,6 +309,7 @@ export function registerDemo(app, store, { page, esc, secret, clock, publicUrl, 
   act('/start', 'POST', (id) => demos.start(id));
   act('/keep', 'POST', (id, b) => demos.keep(id, b.keep === true));
   act('/restore', 'POST', (id) => demos.restore(id));
+  act('/purge', 'POST', (id, b) => demos.purge(id, b.confirm));
   act('', 'DELETE', (id, b) => demos.remove(id, b.confirm));
 
   // Новый код отключает прежнего помощника. Показывается один раз: в базе только его отпечаток.

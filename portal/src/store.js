@@ -37,6 +37,9 @@ export const OFFLINE_DAYS = 365;
 /** Страница активации не выдаёт файл повторно серверу, который сверялся сам за последние дни. */
 const PAGE_BLOCK_DAYS = 14;
 
+/** Номер аккаунта первого клиента: все номера шестизначные. */
+export const FIRST_NUMBER = 100001;
+
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // без 0/O, 1/I/L
 
 export function newCode() {
@@ -138,6 +141,23 @@ export function openStore(file, signingKey, clock = () => Date.now()) {
     if (!custCols.includes(col)) db.exec(`ALTER TABLE customers ADD COLUMN ${col} ${type}`);
   }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS customers_email ON customers(email) WHERE email IS NOT NULL');
+  // Номер аккаунта: по порядку с FIRST_NUMBER, после удаления клиента не повторяется. Его ставит триггер, поэтому номер
+  // получает любой новый клиент: заведённый вручную, при выпуске ключа, с сервера или с сайта.
+  if (!custCols.includes('number')) {
+    db.exec(`
+      BEGIN;
+      ALTER TABLE customers ADD COLUMN number INTEGER;
+      UPDATE customers SET number = ${FIRST_NUMBER - 1} + (SELECT count(*) FROM customers c WHERE c.id <= customers.id);
+      CREATE UNIQUE INDEX customers_number ON customers(number);
+      CREATE TABLE customer_counter (last INTEGER NOT NULL);
+      INSERT INTO customer_counter SELECT coalesce(max(number), ${FIRST_NUMBER - 1}) FROM customers;
+      CREATE TRIGGER customers_set_number AFTER INSERT ON customers WHEN NEW.number IS NULL BEGIN
+        UPDATE customer_counter SET last = last + 1;
+        UPDATE customers SET number = (SELECT last FROM customer_counter) WHERE id = NEW.id;
+      END;
+      COMMIT;
+    `);
+  }
   // Сервер, на котором клиент входил в админку, запоминается за его аккаунтом (даже без ключей).
   if (!db.prepare('PRAGMA table_info(servers)').all().some((c) => c.name === 'customer_id')) {
     db.exec('ALTER TABLE servers ADD COLUMN customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL');
@@ -192,6 +212,7 @@ export function openStore(file, signingKey, clock = () => Date.now()) {
       licenseId: `L-${serverId}`,
       customer: rows.findLast((r) => r.customer)?.customer ?? '',
       account: rows.findLast((r) => r.email)?.email ?? '',
+      accountNumber: serverOwner(serverId)?.number ?? null, // клиент видит его в настройках сервера и называет продавцу
       serverId,
       // Экраны облачного тарифа вместо бесплатного; ключи, активированные в облаке раньше, продолжают действовать.
       maxDisplays: Math.max((cl.paid && cl.displays ? cl.displays : FREE_DISPLAYS) + rows.reduce((a, r) => a + r.displays, 0), demo?.displays ?? 0),

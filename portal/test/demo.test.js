@@ -45,7 +45,7 @@ async function start(t, { mailWorks = true } = {}) {
   };
   const license = async (serverId) => (await call('POST', '/api/license', { serverId, cloud: true })).data;
   const storage = async (serverId) => JSON.parse(Buffer.from(JSON.parse((await license(serverId)).licenseFile).license, 'base64url'));
-  return { app, store, call, admin, sync, demo, want, post, ready, license, storage, mail, state, pass: (ms) => (now += ms), tick: () => store.demos.tick(), now: () => now };
+  return { app, store, call, admin, sync, helperToken, demo, want, post, ready, license, storage, mail, state, pass: (ms) => (now += ms), tick: () => store.demos.tick(), now: () => now };
 }
 
 const openSignup = (p, extra = {}) => p.admin('PUT', '/demo-settings', { signup: true, legalOk: true, maxDemos: 10, operator: { name: 'ИП Тест', inn: '1234567890', address: 'Москва', email: 'op@example.ru' }, ...extra });
@@ -133,6 +133,27 @@ test('демо от продавца: лицензия, сроки, письма
   await p.sync([{ id: w.id, state: 'gone' }]);
   assert.equal(await p.demo('romashka'), undefined);
   assert.equal(p.store.db.prepare('SELECT login, pass_hash FROM demos').get().login, '');
+});
+
+test('«Стереть сейчас»: только из корзины, с именем и с новым помощником', async (t) => {
+  const p = await start(t);
+  const { id } = await p.ready('Ромашка', 'r@example.ru', '3333333333333333');
+  const purge = (confirm) => p.admin('POST', `/demos/${id}/purge`, { confirm });
+  const wanted = async (canPurge) => (await p.call('POST', '/api/helper/sync', { helperId: HELPER, canPurge, servers: [] }, { authorization: `Bearer ${p.helperToken}` })).data.servers[0];
+  await wanted(true);
+  assert.match((await purge('romashka')).data.error, /Сначала удалите/);
+  await p.admin('DELETE', `/demos/${id}`, { confirm: 'romashka' });
+  assert.equal((await purge('другое')).status, 400);
+  assert.equal((await wanted(false)).purge, undefined);
+  assert.match((await purge('romashka')).data.error, /Обновите/);
+  assert.equal((await wanted(true)).purge, undefined, 'без команды продавца данные лежат в корзине');
+  assert.equal((await purge('romashka')).status, 200);
+  assert.deepEqual([(await wanted(true)).want, (await wanted(true)).purge], ['deleted', true]);
+  assert.equal((await p.admin('POST', `/demos/${id}/restore`, {})).status, 409);
+  assert.equal((await p.admin('POST', `/demos/${id}/extend`, { days: 5 })).status, 409);
+  await p.sync([{ id, state: 'gone' }]);
+  assert.equal(await p.demo('romashka'), undefined);
+  assert.equal((await p.admin('POST', '/demos', { company: 'Ромашка', email: 'r2@example.ru' })).data.name, 'romashka', 'имя свободно');
 });
 
 test('без ушедшего письма данные не удаляются', async (t) => {

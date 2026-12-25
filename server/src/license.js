@@ -11,8 +11,8 @@ import { DEFAULT_LICENSE_PORTAL_URL, TRUSTED_LICENSE_KEYS } from './license-keys
  *
  *   { "license": "<base64url JSON>", "sig": "<base64url подпись Ed25519>" }
  *
- * JSON внутри: { licenseId, customer, account, serverId, maxDisplays, maxUsers, maxStorageGb, storageUntil, demoUntil, codes, issuedAt, checkDays, offlineUntil }
- * (account — e-mail аккаунта клиента на портале, maxStorageGb — место на облачном
+ * JSON внутри: { licenseId, customer, account, accountNumber, serverId, maxDisplays, maxUsers, maxStorageGb, storageUntil, demoUntil, codes, issuedAt, checkDays, offlineUntil }
+ * (account и accountNumber — e-mail и номер аккаунта клиента на портале, maxStorageGb — место на облачном
  * сервере, storageUntil — до какого дня оплачен его тариф, demoUntil — конец
  * бесплатного демо: см. storage.js).
  * Подпись проверяется открытыми ключами из license-keys.js.
@@ -91,6 +91,7 @@ export function verifyLicense(text, serverId, keys = publicKeys()) {
       licenseId: String(lic.licenseId ?? ''),
       customer: String(lic.customer ?? ''),
       account: String(lic.account ?? ''),
+      accountNumber: n(lic.accountNumber) || null,
       serverId: lic.serverId,
       maxDisplays: n(lic.maxDisplays),
       maxUsers: n(lic.maxUsers),

@@ -81,6 +81,9 @@ export function openDemos({ db, log, PortalError, secret, notify, clock }) {
     CREATE INDEX IF NOT EXISTS demos_server ON demos(server_id);
   `);
 
+  // purge_at — продавец велел стереть данные из корзины, не дожидаясь TRASH_DAYS.
+  if (!db.prepare('PRAGMA table_info(demos)').all().some((c) => c.name === 'purge_at')) db.exec('ALTER TABLE demos ADD COLUMN purge_at TEXT');
+
   const get = (key, def = '') => db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? def;
   const set = (key, value) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
   const byId = (id) => {
@@ -213,7 +216,7 @@ export function openDemos({ db, log, PortalError, secret, notify, clock }) {
     markPaid(serverId) {
       const d = db.prepare('SELECT * FROM demos WHERE server_id = ? AND gone_at IS NULL').get(serverId);
       if (!d || (d.paid_at && !d.deleted_at)) return;
-      db.prepare('UPDATE demos SET paid_at = coalesce(paid_at, ?), deleted_at = NULL WHERE id = ?').run(iso(clock()), d.id);
+      db.prepare('UPDATE demos SET paid_at = coalesce(paid_at, ?), deleted_at = NULL, purge_at = NULL WHERE id = ?').run(iso(clock()), d.id);
       log('admin', 'demo-paid', d.name);
     },
 
@@ -225,6 +228,7 @@ export function openDemos({ db, log, PortalError, secret, notify, clock }) {
     extend(id, days) {
       const d = byId(id);
       if (d.paid_at) throw new PortalError(409, 'Это уже не демо: срок задаётся тарифом в карточке клиента');
+      if (d.purge_at) throw new PortalError(409, 'Данные сервера уже стираются');
       if (!d.expires_at) throw new PortalError(409, 'Сервер ещё создаётся');
       const until = iso(Math.max(clock(), Date.parse(d.expires_at)) + days * DAY);
       db.prepare("UPDATE demos SET expires_at = ?, notices = json_object('ready', ?), keep = 0, stopped_at = NULL, deleted_at = NULL WHERE id = ?").run(until, d.created_at, d.id);
@@ -252,17 +256,29 @@ export function openDemos({ db, log, PortalError, secret, notify, clock }) {
       db.prepare('UPDATE demos SET deleted_at = ? WHERE id = ?').run(iso(clock()), d.id);
       log('admin', 'demo-delete', d.name);
     },
+    /** Стереть из корзины сейчас, вместе с копиями. Отменить нельзя: помощник мог уже начать. */
+    purge(id, confirm) {
+      const d = byId(id);
+      if (!d.deleted_at) throw new PortalError(409, 'Сначала удалите сервер: стереть можно только то, что в корзине');
+      if (confirm !== d.name) throw new PortalError(400, 'Чтобы стереть данные, введите имя сервера');
+      if (get('helper_purge') !== '1') throw new PortalError(409, 'Помощник старой версии не умеет стирать сразу. Обновите его и повторите');
+      if (d.purge_at) return;
+      db.prepare('UPDATE demos SET purge_at = ? WHERE id = ?').run(iso(clock()), d.id);
+      log('admin', 'demo-purge', d.name);
+    },
     /** Вернуть из корзины. keep: иначе автоматика тут же удалила бы его снова. */
     restore(id) {
       const d = byId(id);
       if (!d.deleted_at) throw new PortalError(409, 'Сервер не удалён');
+      if (d.purge_at) throw new PortalError(409, 'Данные сервера уже стираются, вернуть его нельзя');
       db.prepare('UPDATE demos SET deleted_at = NULL, keep = 1 WHERE id = ?').run(d.id);
       log('admin', 'demo-restore', d.name);
     },
 
     /** Список для помощника. fresh — сервер ещё ни разу не работал: только такой можно создать с пустой папкой. */
     wanted: () =>
-      live().map((d) => ({ id: d.id, name: d.name, want: plan(d).want, login: d.login, passHash: d.pass_hash.replace(/^scrypt\$(?=[0-9a-f]{32}\$)/, 'scrypt$16384$'), fresh: !d.server_id })),
+      live().map((d) => ({ id: d.id, name: d.name, want: plan(d).want, login: d.login, passHash: d.pass_hash.replace(/^scrypt\$(?=[0-9a-f]{32}\$)/, 'scrypt$16384$'), fresh: !d.server_id,
+        ...(d.deleted_at && d.purge_at && { purge: true }) })),
 
     /** Отчёт помощника об одном сервере (поля уже проверены). */
     report(r) {

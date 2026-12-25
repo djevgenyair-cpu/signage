@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { buildPortal } from '../src/app.js';
 
@@ -42,6 +43,46 @@ test('ключи SSG-, выданные до переименования, де�
     const r = await call('/api/activate', { method: 'POST', body: { code, serverId: 'a1b2c3d4e5f60718' } });
     assert.equal(r.data.maxDisplays, 3, code);
   }
+});
+
+test('номер аккаунта: получает каждый клиент, поиск ключей, номер удалённого не повторяется', async (t) => {
+  const { app, store, call, token } = await startPortal();
+  t.after(() => app.close());
+  const post = (url, body) => call(url, { method: 'POST', token, body });
+  const a = (await post('/api/admin/customers', { name: 'Ромашка', email: 'r@example.ru' })).data;
+  assert.equal(a.number, 100001);
+  const [k] = (await post('/api/admin/codes', { customerName: 'Василёк', displays: 1 })).data;
+  assert.equal(k.customerNumber, 100002);
+  await call('/api/account/attach', { method: 'POST', body: { email: 'new@example.ru', password: 'secret', serverId: 'a1b2c3d4e5f60718' } });
+  assert.deepEqual((await call('/api/admin/customers', { token })).data.map((c) => c.number).sort(), [100001, 100002, 100003]);
+
+  const last = store.db.prepare('SELECT id FROM customers WHERE number = 100003').get().id;
+  await call(`/api/admin/customers/${last}`, { method: 'DELETE', token });
+  assert.equal((await post('/api/admin/customers', { name: 'Лютик' })).data.number, 100004);
+
+  await post('/api/admin/codes', { customerId: a.id, displays: 1 });
+  for (const q of ['100001', '№ 100001', 'R@example.ru']) {
+    assert.deepEqual((await call(`/api/admin/codes?q=${encodeURIComponent(q)}`, { token })).data.map((r) => r.customer), ['Ромашка'], q);
+  }
+  assert.equal((await call(`/api/admin/customers/${a.id}`, { token })).data.number, 100001);
+});
+
+test('номер аккаунта: клиенты прежней версии портала получают номера один раз', async (t) => {
+  const dataDir = tmp();
+  const old = new DatabaseSync(path.join(dataDir, 'portal.db'));
+  old.exec(`CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+            INSERT INTO customers (id, name) VALUES (2, 'Первый'), (7, 'Второй')`);
+  old.close();
+  const open = () => buildPortal({ dataDir, adminLogin: 'owner', adminPassword: 'pw', sendCode: async () => {} });
+  const numbers = (p) => p.store.db.prepare('SELECT name, number FROM customers ORDER BY number').all().map((r) => [r.name, r.number]);
+  const p1 = await open();
+  assert.deepEqual(numbers(p1), [['Первый', 100001], ['Второй', 100002]]);
+  p1.store.db.exec("INSERT INTO customers (name) VALUES ('Третий')");
+  p1.store.db.close();
+  await p1.app.close();
+  const p2 = await open();
+  t.after(() => p2.app.close());
+  assert.deepEqual(numbers(p2), [['Первый', 100001], ['Второй', 100002], ['Третий', 100003]]);
 });
 
 test('портал: ключи, активация, повтор, чужой сервер, отвязка, отзыв', async (t) => {
@@ -206,6 +247,7 @@ test('сервер TVEasy активирует код на портале и п�
   assert.equal(info.account.ok, true, JSON.stringify(info.account));
   assert.equal(info.maxDisplays, 8);
   assert.equal(info.license.account, 'test@example.ru');
+  assert.equal(info.license.accountNumber, cust.number, 'клиент видит свой номер в настройках сервера');
   // Повторный вход из карточки лицензии — с паролем админки, кода уже не нужно.
   assert.equal((await scall('/api/admin/license/account', { password: 'нет' }, stoken)).status, 400);
   assert.equal((await scall('/api/admin/license/account', { password: 'secret' }, stoken)).data.account.ok, true);

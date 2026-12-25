@@ -358,7 +358,7 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
 
   app.get('/api/admin/payments', async () =>
     db.prepare(`SELECT p.id, p.server_id AS serverId, p.displays, p.months, p.amount, p.email, p.status, p.until, p.created_at AS createdAt, p.paid_at AS paidAt, p.number, p.buyer, p.inn,
-                       s.customer_id AS customerId, cu.name AS customer
+                       s.customer_id AS customerId, cu.name AS customer, cu.number AS customerNumber
                 FROM payments p LEFT JOIN servers s ON s.server_id = p.server_id LEFT JOIN customers cu ON cu.id = s.customer_id
                 WHERE p.status IN ('paid', 'refunded') OR (p.number IS NOT NULL AND p.status = 'new')
                 ORDER BY p.status = 'new' DESC, coalesce(p.paid_at, p.created_at) DESC LIMIT 300`).all());

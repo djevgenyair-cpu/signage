@@ -1,4 +1,4 @@
-package ru.tvizion.player
+package ru.tveasy.player
 
 import android.app.Activity
 import android.app.ActivityManager
@@ -22,12 +22,12 @@ import android.util.Log
  * Без прав владельца устройства все методы ничего не делают.
  */
 object Kiosk {
-    private const val TAG = "TvizionKiosk"
+    private const val TAG = "TveasyKiosk"
     private const val PREFS = "kiosk"
     private const val KEY_ENABLED = "enabled"
 
     private fun dpm(ctx: Context) = ctx.getSystemService(DevicePolicyManager::class.java)
-    private fun admin(ctx: Context) = ComponentName(ctx, TvizionAdminReceiver::class.java)
+    private fun admin(ctx: Context) = ComponentName(ctx, TveasyAdminReceiver::class.java)
     private fun homeAlias(ctx: Context) = ComponentName(ctx.packageName, "${ctx.packageName}.HomeAlias")
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 

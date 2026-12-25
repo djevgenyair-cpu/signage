@@ -12,5 +12,6 @@ export const TRUSTED_LICENSE_KEYS = [
 ];
 
 /** Адрес портала лицензий по умолчанию. Переменная LICENSE_PORTAL_URL его заменяет (пустая — отключает).
- * До версии 0.5.1 включительно здесь был https://gethelps.ru: он должен вести на тот же портал, пока такие серверы работают. */
-export const DEFAULT_LICENSE_PORTAL_URL = 'https://portal.tvizion.ru';
+ * До версии 0.5.1 включительно здесь был https://gethelps.ru: он должен вести на тот же портал, пока такие серверы работают.
+ * В 0.6.0 был https://portal.tvizion.ru. Этого домена у нас нет: такие серверы нужно обновить. */
+export const DEFAULT_LICENSE_PORTAL_URL = 'https://portal.tveasy.ru';

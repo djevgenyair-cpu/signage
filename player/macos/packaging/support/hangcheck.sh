@@ -1,12 +1,12 @@
 #!/bin/sh
-# Проверка зависания TVIZION Player. Работает постоянно (launchd держит её запущенной)
+# Проверка зависания TVEasy Player. Работает постоянно (launchd держит её запущенной)
 # и проверяет раз в 15 с: плеер обновляет файл-пульс раз в 5 с; если пульса нет
 # больше 60 с при двух проверках подряд — плеер закрывается, launchd запускает его снова.
 # Свой цикл вместо StartInterval: таймеры фоновых заданий macOS может откладывать.
-STOP=/private/tmp/tvizion-player-watchdog.stopped
-BEAT="$HOME/Library/Application Support/TvizionPlayer/player.heartbeat"
-MARK="${TMPDIR:-/tmp}/tvizion-player-hang.$(id -u)"
-LOGDIR="$HOME/Library/Logs/TvizionPlayer"
+STOP=/private/tmp/tveasy-player-watchdog.stopped
+BEAT="$HOME/Library/Application Support/TveasyPlayer/player.heartbeat"
+MARK="${TMPDIR:-/tmp}/tveasy-player-hang.$(id -u)"
+LOGDIR="$HOME/Library/Logs/TveasyPlayer"
 
 log() {
   mkdir -p "$LOGDIR"
@@ -15,7 +15,7 @@ log() {
 
 check() {
   if [ -e "$STOP" ]; then rm -f "$MARK"; return; fi
-  PID=$(pgrep -u "$(id -u)" -x tvizion_player | head -1)
+  PID=$(pgrep -u "$(id -u)" -x tveasy_player | head -1)
   if [ -z "$PID" ]; then rm -f "$MARK"; return; fi
 
   NOW=$(date +%s)

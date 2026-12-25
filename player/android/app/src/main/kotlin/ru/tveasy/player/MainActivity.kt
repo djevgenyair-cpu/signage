@@ -1,4 +1,4 @@
-package ru.tvizion.player
+package ru.tveasy.player
 
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -7,7 +7,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tvizion/kiosk").setMethodCallHandler { call, result ->
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tveasy/kiosk").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
                     "status" -> result.success(
@@ -26,7 +26,7 @@ class MainActivity : FlutterActivity() {
                 result.error("kiosk", e.message, null)
             }
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tvizion/autostart").setMethodCallHandler { call, result ->
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tveasy/autostart").setMethodCallHandler { call, result ->
             when (call.method) {
                 "status" -> result.success(
                     mapOf(

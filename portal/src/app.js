@@ -70,7 +70,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
     <p class="muted">Для сервера без интернета. Введите код и номер сервера (он показан в админке сервера:
       Настройки → Лицензия), скачайте файл лицензии и загрузите его в админку сервера.</p>
     <form method="post" action="/activate" class="grid">
-      <label>Код активации<input name="code" value="${esc(code)}" placeholder="TVZ-XXXX-XXXX-XXXX-XXXX" required></label>
+      <label>Код активации<input name="code" value="${esc(code)}" placeholder="TVE-XXXX-XXXX-XXXX-XXXX" required></label>
       <label>Номер сервера<input name="server" value="${esc(server)}" placeholder="16 символов" required></label>
       ${error ? `<p class="error">${esc(error)}</p>` : ''}
       ${transfer ? `<input type="hidden" name="transfer" value="1">
@@ -122,7 +122,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   const inviteForm = (token, c, error) => page('Пароль для входа', `
     <h1>Пароль для входа</h1>
     <p class="muted">Аккаунт лицензий <b>${esc(c.email)}</b>${c.name && c.name !== c.email ? ` (${esc(c.name)})` : ''}. Задайте тот же пароль,
-      что и для входа в админку вашего сервера TVIZION: сервер входит в аккаунт с логином и паролем админки.</p>
+      что и для входа в админку вашего сервера TVEasy: сервер входит в аккаунт с логином и паролем админки.</p>
     <form method="post" action="/invite/${esc(token)}" class="grid">
       <label>Пароль<input type="password" name="password" autocomplete="new-password" minlength="4" required></label>
       <label>Ещё раз<input type="password" name="password2" autocomplete="new-password" minlength="4" required></label>
@@ -145,7 +145,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       return reply.code(e.statusCode).type('text/html').send(inviteForm(req.params.token, c, e.message));
     }
     return reply.type('text/html').send(page('Пароль сохранён', `<h1>Пароль сохранён</h1>
-      <p class="muted">Войдите в админку своего сервера TVIZION с логином <b>${esc(c.email)}</b> и этим паролем —
+      <p class="muted">Войдите в админку своего сервера TVEasy с логином <b>${esc(c.email)}</b> и этим паролем —
       сервер подключится к аккаунту лицензий сам.</p>`));
   });
 

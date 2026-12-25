@@ -9,13 +9,13 @@ export function createMailer({ smtpUrl = process.env.SMTP_URL, from = process.en
   /** true — письмо передано почтовому серверу, false — почта не настроена. Ошибка отправки — исключение. */
   async function send(to, subject, text) {
     if (!transport) return false;
-    await transport.sendMail({ from: from || 'TVIZION <no-reply@localhost>', to, subject, text });
+    await transport.sendMail({ from: from || 'TVEasy <no-reply@localhost>', to, subject, text });
     return true;
   }
   async function sendCode(email, code) {
-    const sent = await send(email, `Код подтверждения: ${code}`, `Код подтверждения почты для лицензий TVIZION: ${code}\n\n` +
-      'Введите его в админке сервера TVIZION, в «Настройки → Лицензия». Код действует 30 минут.\n' +
-      'Если вы не устанавливали сервер TVIZION, просто удалите это письмо.');
+    const sent = await send(email, `Код подтверждения: ${code}`, `Код подтверждения почты для лицензий TVEasy: ${code}\n\n` +
+      'Введите его в админке сервера TVEasy, в «Настройки → Лицензия». Код действует 30 минут.\n' +
+      'Если вы не устанавливали сервер TVEasy, просто удалите это письмо.');
     if (!sent) log.warn?.(`SMTP_URL не задан, письмо не отправлено. Код для ${email}: ${code}`);
   }
   return { enabled: !!transport, send, sendCode };

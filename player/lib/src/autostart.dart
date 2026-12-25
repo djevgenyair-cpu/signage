@@ -19,8 +19,8 @@ class AutoStartStatus {
 }
 
 class AutoStart {
-  static const _channel = MethodChannel('tvizion/autostart');
-  static const adbCommand = 'adb shell appops set ru.tvizion.player SYSTEM_ALERT_WINDOW allow\n'
+  static const _channel = MethodChannel('tveasy/autostart');
+  static const adbCommand = 'adb shell appops set ru.tveasy.player SYSTEM_ALERT_WINDOW allow\n'
       'adb shell appops write-settings';
 
   static bool get supported => Platform.isAndroid;

@@ -2,13 +2,13 @@
 set -e
 if [ "$1" = "configure" ]; then
   # Включаем автозапуск для всех пользователей (при следующем входе в сеанс).
-  systemctl --global enable tvizion-player.service >/dev/null 2>&1 || true
+  systemctl --global enable tveasy-player.service >/dev/null 2>&1 || true
   echo ""
-  echo "  TVIZION Player установлен."
+  echo "  TVEasy Player установлен."
   echo "  Плеер запустится при следующем входе в графический сеанс и будет"
   echo "  перезапускаться при закрытии, сбое или зависании."
-  echo "  Запустить сейчас:  /opt/tvizion-player/tvizion-player-start"
-  echo "  Остановить:        systemctl --user stop tvizion-player"
+  echo "  Запустить сейчас:  /opt/tveasy-player/tveasy-player-start"
+  echo "  Остановить:        systemctl --user stop tveasy-player"
   echo "  Для экрана без клавиатуры включите автовход пользователя"
   echo "  (Настройки → Пользователи → Автоматический вход)."
   echo ""

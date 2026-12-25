@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:tvizion_player/src/api.dart';
-import 'package:tvizion_player/src/portal.dart';
+import 'package:tveasy_player/src/api.dart';
+import 'package:tveasy_player/src/portal.dart';
 
 void main() {
   test('код, ожидание, адрес сервера, замена устаревшего кода', () async {

@@ -35,7 +35,7 @@ function unzip(buf) {
 }
 
 test('скачивание одного файла и выбранных файлов архивом', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tvizion-download-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tveasy-download-'));
   const srv = spawn(process.execPath, [fileURLToPath(new URL('../src/index.js', import.meta.url))], {
     env: { ...process.env, DATA_DIR: dir, PORT: String(PORT), DISCOVERY: 'off', LICENSE_PORTAL_URL: '', ADMIN_LOGIN: 'a@b.ru', ADMIN_PASSWORD: 'right-pass' },
     stdio: 'ignore',
@@ -75,7 +75,7 @@ test('скачивание одного файла и выбранных фай�
   assert.equal((await fetch(`${base}/api/admin/media/zip/${z.key}`)).status, 401);
   const res = await fetch(`${base}/api/admin/media/zip/${z.key}?t=${token}`);
   assert.equal(res.status, 200);
-  assert.match(res.headers.get('content-disposition'), /tvizion-media-\d{4}-\d\d-\d\d\.zip/);
+  assert.match(res.headers.get('content-disposition'), /tveasy-media-\d{4}-\d\d-\d\d\.zip/);
   const buf = Buffer.from(await res.arrayBuffer());
   assert.equal(buf.length, z.size);
   assert.equal(Number(res.headers.get('content-length')), z.size);

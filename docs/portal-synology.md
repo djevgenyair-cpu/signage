@@ -5,29 +5,29 @@
 
 ## 1. Папка проекта
 
-1. **File Station** → папка `docker` → создайте `signage-portal`, в ней пустую папку `data`.
-2. Скопируйте в `docker/signage-portal` файл [`portal/docker-compose.yml`](../portal/docker-compose.yml) и
+1. **File Station** → папка `docker` → создайте `tveasy-portal`, в ней пустую папку `data`.
+2. Скопируйте в `docker/tveasy-portal` файл [`portal/docker-compose.yml`](../portal/docker-compose.yml) и
    отредактируйте его (текстовым редактором DSM или на компьютере):
    - `PORTAL_ADMIN_PASSWORD` — ваш пароль входа в портал;
    - `PORTAL_URL` — будущий адрес портала с `https://`;
    - `SMTP_URL` и `MAIL_FROM` — почта, с которой уходят коды подтверждения. Для Яндекса или Mail.ru нужен
      «пароль приложения» из настроек почтового ящика; `@` в логине записывается как `%40`.
 
-Образ `ghcr.io/djevgenyair-cpu/signage-portal:latest` собирается в GitHub Actions после слияния в main
-(amd64 и arm64). Если GitHub покажет его как приватный: репозиторий → Packages → `signage-portal` →
+Образ `ghcr.io/djevgenyair-cpu/tveasy-portal:latest` собирается в GitHub Actions после слияния в main
+(amd64 и arm64). Если GitHub покажет его как приватный: репозиторий → Packages → `tveasy-portal` →
 Package settings → Change visibility → Public. Другой вариант — без образа: скопируйте всю папку `portal`
-из репозитория в `docker/signage-portal`, в compose закомментируйте `image:` и раскомментируйте `build: .`.
+из репозитория в `docker/tveasy-portal`, в compose закомментируйте `image:` и раскомментируйте `build: .`.
 
 ## 2. Проект в Container Manager
 
 **Container Manager** → **Проект** → **Создать**:
-- Имя: `signage-portal`;
-- Путь: `/docker/signage-portal`;
+- Имя: `tveasy-portal`;
+- Путь: `/docker/tveasy-portal`;
 - Источник: «Использовать существующий docker-compose.yml»;
 - Портал веб-службы не включайте → **Готово**. Контейнер скачается и запустится.
 
-Проверка: `http://<IP-NAS>:8090` открывает вход в портал. В **Контейнер → signage-portal → Журнал**
-есть строка «Открытый ключ проверки лицензий…»: его нужно вписать в `server/src/license-keys.js` сервера TVIZION (или передать серверу в `LICENSE_PUBLIC_KEY`).
+Проверка: `http://<IP-NAS>:8090` открывает вход в портал. В **Контейнер → tveasy-portal → Журнал**
+есть строка «Открытый ключ проверки лицензий…»: его нужно вписать в `server/src/license-keys.js` сервера TVEasy (или передать серверу в `LICENSE_PUBLIC_KEY`).
 
 ## 3. HTTPS через обратный прокси DSM
 
@@ -44,28 +44,32 @@ Package settings → Change visibility → Public. Другой вариант �
 
 ## 4. Резервная копия ключа подписи
 
-`docker/signage-portal/data/signing-key.pem` — закрытый ключ, которым подписываются все лицензии.
-Добавьте папку `docker/signage-portal/data` в **Hyper Backup** (там же база ключей `portal.db`) и
+`docker/tveasy-portal/data/signing-key.pem` — закрытый ключ, которым подписываются все лицензии.
+Добавьте папку `docker/tveasy-portal/data` в **Hyper Backup** (там же база ключей `portal.db`) и
 храните копию отдельно от NAS. Без ключа нельзя выпускать лицензии, с ним их может выпускать кто угодно.
 
 ## 5. Обновление
 
-**Container Manager → Проект → signage-portal → Действие → Собрать** (или «Остановить», затем
-**Образ → signage-portal → Обновить** и «Запустить»). Данные в `data` сохраняются.
+**Container Manager → Проект → tveasy-portal → Действие → Собрать** (или «Остановить», затем
+**Образ → tveasy-portal → Обновить** и «Запустить»). Данные в `data` сохраняются.
 
-## Переезд на другой адрес (gethelps.ru → portal.tvizion.ru)
+**Если проект уже стоит под именем `signage-portal` или `tvizion-portal`,** переделывать его не нужно: образы с этими
+именами обновляются вместе с новым. Чтобы перейти на новое имя, замените в своём `docker-compose.yml` только строку
+`image:` на `ghcr.io/djevgenyair-cpu/tveasy-portal:latest` и нажмите **Собрать**. Папку проекта и `data` не переименовывайте.
+
+## Переезд на другой адрес (gethelps.ru → portal.tveasy.ru)
 
 Серверы Signage до версии 0.5.1 включительно обращаются к `https://gethelps.ru`. Старый адрес должен вести
 на тот же портал, пока их не обновят. Контейнер, папка `data` и ключ подписи не меняются.
 
-1. **DNS** домена `tvizion.ru`: добавьте запись типа `A`, имя `portal`, значение — тот же внешний IP, что у
+1. **DNS** домена `tveasy.ru`: добавьте запись типа `A`, имя `portal`, значение — тот же внешний IP, что у
    `gethelps.ru`. Записи `gethelps.ru` не трогайте и продлевайте этот домен, пока есть старые серверы.
-2. **Сертификат**: получите Let's Encrypt для `portal.tvizion.ru`. Сертификат `gethelps.ru` оставьте.
-3. **Обратный прокси**: добавьте второе правило, HTTPS `portal.tvizion.ru` 443 → HTTP `localhost` 8090, и
+2. **Сертификат**: получите Let's Encrypt для `portal.tveasy.ru`. Сертификат `gethelps.ru` оставьте.
+3. **Обратный прокси**: добавьте второе правило, HTTPS `portal.tveasy.ru` 443 → HTTP `localhost` 8090, и
    выберите для него новый сертификат. Правило для `gethelps.ru` пока оставьте.
-4. Проверьте с телефона через мобильный интернет: `https://portal.tvizion.ru` открывает портал.
-5. В `docker-compose.yml` портала укажите `PORTAL_URL: "https://portal.tvizion.ru"` и обновите портал (раздел 5).
-6. Обновите серверы, затем плееры. Новые версии обращаются к `portal.tvizion.ru` сами.
+4. Проверьте с телефона через мобильный интернет: `https://portal.tveasy.ru` открывает портал.
+5. В `docker-compose.yml` портала укажите `PORTAL_URL: "https://portal.tveasy.ru"` и обновите портал (раздел 5).
+6. Обновите серверы, затем плееры. Новые версии обращаются к `portal.tveasy.ru` сами.
 
 Старые ссылки `https://gethelps.ru/activate` и `/invite/…` тоже продолжают работать: это тот же портал.
 
@@ -73,5 +77,5 @@ Package settings → Change visibility → Public. Другой вариант �
 
 - без перенаправления (это POST-запросы серверов): `/api/activate`, `/api/license`, `/api/account/attach`,
   `/api/account/password`, с заголовком `X-Forwarded-For`, к которому дописан адрес клиента;
-- перенаправлением 307 на `https://portal.tvizion.ru` с тем же путём и параметрами: `/activate` и `/invite/…`
+- перенаправлением 307 на `https://portal.tveasy.ru` с тем же путём и параметрами: `/activate` и `/invite/…`
   (уже отправленные клиентам ссылки).

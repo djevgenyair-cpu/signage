@@ -585,7 +585,7 @@ async function viewDisplays(view) {
       if (!ex.data?.askPublicUrl) throw ex;
       const url = await askDialog({
         title: 'Внешний адрес сервера',
-        input: { value: suggestPublicUrl(), placeholder: 'https://tvizion.example.ru' },
+        input: { value: suggestPublicUrl(), placeholder: 'https://tveasy.example.ru' },
         text: 'Этот экран в другой сети. По какому адресу сервер открывается из интернета?',
         ok: 'Сохранить и подключить',
       });
@@ -2371,7 +2371,7 @@ async function viewSettings(view) {
         в «Экраны → Добавить экран», и портал сообщает плееру этот адрес. Экранам в сети сервера он не нужен.</p>
       ${isOwner ? `
       <form id="public-url" class="row">
-        <input name="url" value="${esc(info?.publicUrl ?? '')}" placeholder="https://tvizion.example.ru" autocapitalize="none" spellcheck="false" maxlength="200" style="flex:1;min-width:220px">
+        <input name="url" value="${esc(info?.publicUrl ?? '')}" placeholder="https://tveasy.example.ru" autocapitalize="none" spellcheck="false" maxlength="200" style="flex:1;min-width:220px">
         <button>Сохранить</button>
       </form>
       <p class="muted small" id="public-url-note" style="margin:12px 0 0"></p>`
@@ -2379,7 +2379,7 @@ async function viewSettings(view) {
     </section>
     <section class="card">
       <h2>О системе</h2>
-      <p class="muted" style="margin:0">TVIZION ${esc(info?.version ?? '')} · экранов: ${info?.displays ?? '—'} · файлов: ${info?.media ?? '—'} · плейлистов: ${info?.playlists ?? '—'}</p>
+      <p class="muted" style="margin:0">TVEasy ${esc(info?.version ?? '')} · экранов: ${info?.displays ?? '—'} · файлов: ${info?.media ?? '—'} · плейлистов: ${info?.playlists ?? '—'}</p>
     </section>`;
   view.querySelectorAll('[data-theme-opt]').forEach((b) => (b.onclick = () => {
     setTheme(b.dataset.themeOpt);
@@ -2532,7 +2532,7 @@ function licenseCard(lic) {
       ${accountBlock(lic)}
       <p class="muted small" style="margin:6px 0 10px">Код активации:</p>
       <form id="license-form" class="row" autocomplete="off">
-        <input name="code" placeholder="TVZ-XXXX-XXXX-XXXX-XXXX" maxlength="32" spellcheck="false" autocapitalize="characters"
+        <input name="code" placeholder="TVE-XXXX-XXXX-XXXX-XXXX" maxlength="32" spellcheck="false" autocapitalize="characters"
           style="flex:1;min-width:240px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace" required>
         <button>Активировать</button>
       </form>
@@ -2690,7 +2690,7 @@ function bindLicenseCard(view) {
     const { url } = await api('/license/offline', { method: 'POST', body: { code } });
     const out = $('#license-offline-url', view);
     if (!url) {
-      out.textContent = code ? 'Проверьте код: он должен быть вида TVZ-XXXX-XXXX-XXXX-XXXX. Если адрес портала не задан, активируйте код на портале вручную.' : 'Сначала введите код активации.';
+      out.textContent = code ? 'Проверьте код: он должен быть вида TVE-XXXX-XXXX-XXXX-XXXX. Если адрес портала не задан, активируйте код на портале вручную.' : 'Сначала введите код активации.';
       return;
     }
     out.innerHTML = `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>`;
@@ -2728,7 +2728,7 @@ const route = safe(async () => {
   markNav(`#${name}`);
   $('#page-title').textContent = TITLES[name][0];
   $('#page-sub').textContent = TITLES[name][1];
-  document.title = `${TITLES[name][0]} — TVIZION`;
+  document.title = `${TITLES[name][0]} — TVEasy`;
   await views[name]($('#view'));
 });
 

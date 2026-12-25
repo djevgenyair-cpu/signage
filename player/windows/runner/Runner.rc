@@ -90,14 +90,14 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             // CompanyName и ProductName не менять: из них складывается папка настроек
-            // плеера %APPDATA%\TVIZION\TVIZION Player.
-            VALUE "CompanyName", "TVIZION" "\0"
-            VALUE "FileDescription", "TVIZION Player" "\0"
+            // плеера %APPDATA%\TVEasy\TVEasy Player.
+            VALUE "CompanyName", "TVEasy" "\0"
+            VALUE "FileDescription", "TVEasy Player" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "tvizion_player" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 TVIZION" "\0"
-            VALUE "OriginalFilename", "tvizion_player.exe" "\0"
-            VALUE "ProductName", "TVIZION Player" "\0"
+            VALUE "InternalName", "tveasy_player" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 TVEasy" "\0"
+            VALUE "OriginalFilename", "tveasy_player.exe" "\0"
+            VALUE "ProductName", "TVEasy Player" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

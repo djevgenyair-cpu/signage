@@ -26,9 +26,9 @@ const DAY = 86_400_000;
 const iso = (ms) => new Date(ms).toISOString();
 const ruDate = (ms) => new Date(ms).toLocaleDateString('ru-RU', { timeZone: process.env.TZ || 'Europe/Moscow' });
 
-/** Имена, которые заняты самим TVIZION или выглядят как служебные. */
+/** Имена, которые заняты самим TVEasy или выглядят как служебные. */
 const RESERVED = new Set(['portal', 'www', 'mail', 'smtp', 'imap', 'pop', 'ftp', 'ns', 'ns1', 'ns2', 'mx', 'admin', 'api', 'app', 'backup', 'helper', 'https',
-  'demo', 'test', 'cloud', 'server', 'own', 'license', 'licenses', 'support', 'help', 'info', 'pay', 'billing', 'account', 'login', 'site', 'tvizion', 'autoconfig', 'autodiscover']);
+  'demo', 'test', 'cloud', 'server', 'own', 'license', 'licenses', 'support', 'help', 'info', 'pay', 'billing', 'account', 'login', 'site', 'tveasy', 'tvizion', 'autoconfig', 'autodiscover']);
 const TRANSLIT = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't',
   у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
 
@@ -57,7 +57,7 @@ export function openDemos({ db, log, PortalError, secret, notify, clock }) {
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS demos (
       id          TEXT PRIMARY KEY,
-      name        TEXT NOT NULL,              -- имя сервера: <name>.tvizion.ru
+      name        TEXT NOT NULL,              -- имя сервера: <name>.tveasy.ru
       customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
       login       TEXT NOT NULL,              -- вход в админку сервера; стирается вместе с данными
       pass_hash   TEXT NOT NULL,
@@ -130,16 +130,16 @@ export function openDemos({ db, log, PortalError, secret, notify, clock }) {
   }
 
   const text = {
-    ready: (d) => ['Ваш сервер TVIZION готов', `Сервер работает: ${d.url}\nЛогин: ${d.login}\nПароль — тот, что вы задали при регистрации.\n\n` +
+    ready: (d) => ['Ваш сервер TVEasy готов', `Сервер работает: ${d.url}\nЛогин: ${d.login}\nПароль — тот, что вы задали при регистрации.\n\n` +
       `Демо действует до ${ruDate(plan(d).expires)}: ${DEMO_GB} ГБ для файлов и ${DEMO_DISPLAYS} экрана.`],
-    soon: (d, p) => [`Демо TVIZION закончится ${ruDate(p.expires)}`, `Бесплатный период сервера ${d.url} закончится ${ruDate(p.expires)}.\n` +
-      `Чтобы сервер работал дальше, оплатите тариф: напишите в ответ на это письмо или на info@tvizion.ru. Файлы, плейлисты и экраны сохранятся.`],
-    ended: (d, p) => ['Демо TVIZION закончилось', `Бесплатный период сервера ${d.url} закончился. Экраны продолжат показ до ${ruDate(p.stopsAt)}, затем сервер остановится.\n` +
-      'Чтобы этого не случилось, оплатите тариф: напишите на info@tvizion.ru.'],
-    stopped: (d, p) => ['Сервер TVIZION остановлен', `Сервер ${d.url} остановлен: демо закончилось. ${p.deletesAt ? `Файлы и настройки хранятся до ${ruDate(p.deletesAt)}. ` : ''}` +
-      'Оплатите тариф, и он снова заработает: напишите на info@tvizion.ru.'],
-    delete: (d) => [`Данные сервера TVIZION будут удалены`, `Не раньше чем через ${WARN_DAYS} дней, после ${ruDate(Math.max(plan(d).stopsAt + KEEP_DAYS * DAY, clock() + WARN_DAYS * DAY))}, мы удалим файлы, плейлисты и настройки сервера ${d.url}.\n` +
-      'Если они вам нужны, напишите до этого дня на info@tvizion.ru.'],
+    soon: (d, p) => [`Демо TVEasy закончится ${ruDate(p.expires)}`, `Бесплатный период сервера ${d.url} закончится ${ruDate(p.expires)}.\n` +
+      `Чтобы сервер работал дальше, оплатите тариф: напишите в ответ на это письмо или на info@tveasy.ru. Файлы, плейлисты и экраны сохранятся.`],
+    ended: (d, p) => ['Демо TVEasy закончилось', `Бесплатный период сервера ${d.url} закончился. Экраны продолжат показ до ${ruDate(p.stopsAt)}, затем сервер остановится.\n` +
+      'Чтобы этого не случилось, оплатите тариф: напишите на info@tveasy.ru.'],
+    stopped: (d, p) => ['Сервер TVEasy остановлен', `Сервер ${d.url} остановлен: демо закончилось. ${p.deletesAt ? `Файлы и настройки хранятся до ${ruDate(p.deletesAt)}. ` : ''}` +
+      'Оплатите тариф, и он снова заработает: напишите на info@tveasy.ru.'],
+    delete: (d) => [`Данные сервера TVEasy будут удалены`, `Не раньше чем через ${WARN_DAYS} дней, после ${ruDate(Math.max(plan(d).stopsAt + KEEP_DAYS * DAY, clock() + WARN_DAYS * DAY))}, мы удалим файлы, плейлисты и настройки сервера ${d.url}.\n` +
+      'Если они вам нужны, напишите до этого дня на info@tveasy.ru.'],
   };
   /** Отправляет письмо один раз. Запоминается, только если оно действительно ушло. */
   async function send(d, key, kind = key) {
@@ -148,7 +148,7 @@ export function openDemos({ db, log, PortalError, secret, notify, clock }) {
     const [subject, body] = text[kind](d, plan(d));
     let ok = false;
     try {
-      ok = await notify(to, subject, `${body}\n\nTVIZION`);
+      ok = await notify(to, subject, `${body}\n\nTVEasy`);
     } catch {
       /* повторим при следующей проверке */
     }

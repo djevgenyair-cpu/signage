@@ -2,10 +2,10 @@
 # Данные (база и ключ подписи signing-key.pem) — в папке ./data рядом с этим файлом: делайте её резервную копию.
 services:
   portal:
-    image: ghcr.io/djevgenyair-cpu/signage-portal:latest
+    image: ghcr.io/djevgenyair-cpu/tveasy-portal:latest
     # Или собрать из исходников (папка portal целиком рядом с этим файлом): закомментируйте image и раскомментируйте build.
     # build: .
-    container_name: signage-portal
+    container_name: tveasy-portal
     restart: unless-stopped
     ports:
       - "8090:8090"
@@ -18,5 +18,5 @@ services:
       PORTAL_URL: "https://licenses.example.com"
       # Почта для кодов подтверждения. Пример для Яндекса (пароль приложения, @ в логине — %40):
       SMTP_URL: "smtps://you%40yandex.ru:пароль-приложения@smtp.yandex.ru:465"
-      MAIL_FROM: "TVIZION <you@yandex.ru>"
+      MAIL_FROM: "TVEasy <you@yandex.ru>"
       TZ: Europe/Moscow

@@ -1,4 +1,4 @@
-# TVIZION Player
+# TVEasy Player
 
 A new Flutter project.
 

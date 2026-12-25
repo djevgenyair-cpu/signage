@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-/// Сервер TVIZION, найденный в локальной сети.
+/// Сервер TVEasy, найденный в локальной сети.
 class FoundServer {
   const FoundServer({required this.id, required this.name, required this.url, this.version});
 

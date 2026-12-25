@@ -24,7 +24,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
-        android:label="TVIZION Player"
+        android:label="TVEasy Player"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"
@@ -62,9 +62,9 @@
         </activity-alias>
 
         <receiver
-            android:name=".TvizionAdminReceiver"
+            android:name=".TveasyAdminReceiver"
             android:exported="true"
-            android:label="TVIZION Player"
+            android:label="TVEasy Player"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data
                 android:name="android.app.device_admin"
@@ -80,7 +80,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Returns the TVIZION player to the screen after it was closed or crashed" />
+                android:value="Returns the TVEasy player to the screen after it was closed or crashed" />
         </service>
 
         <receiver android:name=".BootReceiver" android:exported="true">

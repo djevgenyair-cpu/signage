@@ -10,7 +10,7 @@ PORTAL_ADMIN_LOGIN=admin PORTAL_ADMIN_PASSWORD=секрет npm start     # http
 npm test
 ```
 
-Docker: `docker compose up -d` с [docker-compose.yml](docker-compose.yml) (образ `ghcr.io/djevgenyair-cpu/signage-portal`
+Docker: `docker compose up -d` с [docker-compose.yml](docker-compose.yml) (образ `ghcr.io/djevgenyair-cpu/tveasy-portal`
 собирается в GitHub Actions из ветки main). Портал должен быть доступен из интернета по HTTPS (за обратным прокси).
 Пошагово для Synology: [docs/portal-synology.md](../docs/portal-synology.md). Обычный хостинг с Passenger
 (например, Джино) — через `app.js` и `portal.env`: [docs/portal-jino.md](../docs/portal-jino.md).
@@ -28,7 +28,7 @@ Docker: `docker compose up -d` с [docker-compose.yml](docker-compose.yml) (об
 
 - **Ключи.** Форма «Новый ключ»: клиент, число экранов, число аккаунтов, сколько ключей создать,
   основание (счёт, оплата картой). Ключи можно скопировать или скачать CSV.
-- **Облачные тарифы и место.** Облачный сервер (запущен с `TVIZION_CLOUD=on`) сам сообщает о себе порталу. В карточке клиента
+- **Облачные тарифы и место.** Облачный сервер (запущен с `TVEASY_CLOUD=on`) сам сообщает о себе порталу. В карточке клиента
   у него выбирают тариф и день, до которого он оплачен; тариф действует ещё 3 дня после этого дня, затем остаётся 1 ГБ.
   Ключ на место выпускается отдельно от экранов, прибавляется к тарифу и действует, пока тариф оплачен. На своём сервере
   клиента портал его не активирует. Тарифы, цены и размеры ключей заданы в начале `src/store.js`.
@@ -69,4 +69,4 @@ Docker: `docker compose up -d` с [docker-compose.yml](docker-compose.yml) (об
 | `DATA_DIR` | `portal/data` | база, ключ подписи |
 | `PORTAL_URL` | из запроса | публичный адрес портала для ссылок, например `https://licenses.example.com` |
 | `SMTP_URL` | — | почта для кодов подтверждения, например `smtps://user%40yandex.ru:пароль@smtp.yandex.ru:465`. Без неё код пишется в журнал контейнера, а данные демо не удаляются |
-| `MAIL_FROM` | — | отправитель, например `TVIZION <user@yandex.ru>` |
+| `MAIL_FROM` | — | отправитель, например `TVEasy <user@yandex.ru>` |

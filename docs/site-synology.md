@@ -1,4 +1,4 @@
-# Сайт tvizion.ru на Synology
+# Сайт tveasy.ru на Synology
 
 Сайт лежит в папке [`site`](../site): страница `public/index.html`, стили, картинки и nginx. С порталом
 лицензий он не связан: портал работает в своём контейнере и на своём домене.
@@ -8,18 +8,22 @@
 
 ## Включение
 
-1. У регистратора домена направьте `tvizion.ru` на внешний IP вашего NAS (запись A). На роутере должны быть
+1. У регистратора домена направьте `tveasy.ru` на внешний IP вашего NAS (запись A). На роутере должны быть
    проброшены порты 80 и 443, как для портала.
-2. **File Station**: создайте `docker/signage-site` и положите туда [`site/docker-compose.yml`](../site/docker-compose.yml).
-3. **Container Manager → Проект → Создать**: путь `/docker/signage-site`, существующий docker-compose.yml.
+2. **File Station**: создайте `docker/tveasy-site` и положите туда [`site/docker-compose.yml`](../site/docker-compose.yml).
+3. **Container Manager → Проект → Создать**: путь `/docker/tveasy-site`, существующий docker-compose.yml.
    Проверьте: `http://<IP-NAS>:8091` открывает сайт.
-4. **Панель управления → Безопасность → Сертификат**: получите сертификат Let's Encrypt для `tvizion.ru`.
+4. **Панель управления → Безопасность → Сертификат**: получите сертификат Let's Encrypt для `tveasy.ru`.
 5. **Панель управления → Портал входа → Дополнительно → Обратный прокси → Создать**: источник HTTPS,
-   `tvizion.ru`, порт 443; назначение HTTP, `localhost`, порт 8091.
-6. **Сертификат → Настройки**: для `tvizion.ru` выберите новый сертификат.
+   `tveasy.ru`, порт 443; назначение HTTP, `localhost`, порт 8091.
+6. **Сертификат → Настройки**: для `tveasy.ru` выберите новый сертификат.
 
 ## Обновление
 
-После слияния изменений в main GitHub Actions собирает образ `ghcr.io/djevgenyair-cpu/signage-site:latest`.
-**Container Manager → Проект → signage-site → Действие → Собрать**. Ссылки на скачивание сами ведут на
+После слияния изменений в main GitHub Actions собирает образ `ghcr.io/djevgenyair-cpu/tveasy-site:latest`.
+**Container Manager → Проект → tveasy-site → Действие → Собрать**. Ссылки на скачивание сами ведут на
 последний выпуск.
+
+**Если проект уже стоит под именем `signage-site` или `tvizion-site`,** переделывать его не нужно: образы с этими
+именами обновляются вместе с новым. Чтобы перейти на новое имя, замените в своём `docker-compose.yml` только строку
+`image:` на `ghcr.io/djevgenyair-cpu/tveasy-site:latest` и нажмите **Собрать**. Папку проекта не переименовывайте.

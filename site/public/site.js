@@ -74,7 +74,7 @@
 
 // Демо облака: кнопка появляется, только когда регистрация на портале открыта. Иначе остаётся заявка.
 {
-  fetch('https://portal.tvizion.ru/api/demo/status')
+  fetch('https://portal.tveasy.ru/api/demo/status')
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))
     .then(({ open }) => {
       if (open !== true) return;

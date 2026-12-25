@@ -1,13 +1,13 @@
-Template: tvizion-server/admin-login
+Template: tveasy-server/admin-login
 Type: string
 Default:
 Description: E-mail администратора (логин):
- Ваш e-mail — логин админ-панели TVIZION и аккаунт на портале лицензий: с ним и паролем
+ Ваш e-mail — логин админ-панели TVEasy и аккаунт на портале лицензий: с ним и паролем
  ниже сервер получает купленные лицензии экранов. При первом входе в админку на почту
  придёт код подтверждения. Оставьте пустым — логин будет admin, работает 1 бесплатный экран.
  Позже логин можно сменить в админ-панели, раздел «Настройки».
 
-Template: tvizion-server/admin-password
+Template: tveasy-server/admin-password
 Type: password
 Description: Пароль администратора:
  Не короче 4 символов: латинские буквы, цифры и знаки, без пробелов и кавычек.

@@ -1,17 +1,17 @@
 // Проверка связки плеер ↔ сервер. Запускается только с живым сервером:
-//   TVIZION_SERVER=http://localhost:8080 TVIZION_ADMIN_LOGIN=admin TVIZION_ADMIN_PASSWORD=... flutter test test/server_integration_test.dart
+//   TVEASY_SERVER=http://localhost:8080 TVEASY_ADMIN_LOGIN=admin TVEASY_ADMIN_PASSWORD=... flutter test test/server_integration_test.dart
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:tvizion_player/src/api.dart';
-import 'package:tvizion_player/src/cache.dart';
-import 'package:tvizion_player/src/models.dart';
+import 'package:tveasy_player/src/api.dart';
+import 'package:tveasy_player/src/cache.dart';
+import 'package:tveasy_player/src/models.dart';
 
-final server = Platform.environment['TVIZION_SERVER'];
-final adminLogin = Platform.environment['TVIZION_ADMIN_LOGIN'] ?? 'admin';
-final password = Platform.environment['TVIZION_ADMIN_PASSWORD'] ?? 'admin';
+final server = Platform.environment['TVEASY_SERVER'];
+final adminLogin = Platform.environment['TVEASY_ADMIN_LOGIN'] ?? 'admin';
+final password = Platform.environment['TVEASY_ADMIN_PASSWORD'] ?? 'admin';
 
 void main() {
   test('регистрация, привязка, манифест, кэш', () async {
@@ -59,7 +59,7 @@ void main() {
     expect(manifest.displayName, 'Тест');
     expect(manifest.activePlaylist(DateTime.now())?.items.single.duration, 7);
 
-    final dir = await Directory.systemTemp.createTemp('tvizion_cache');
+    final dir = await Directory.systemTemp.createTemp('tveasy_cache');
     final cache = await MediaCache.at(dir);
     File('${cache.mediaDir.path}/stale.jpg').writeAsStringSync('old');
     await cache.sync(manifest, api);
@@ -78,5 +78,5 @@ void main() {
     await expectLater(api.manifest(), throwsA(isA<ApiException>().having((e) => e.status, 'status', 401)));
 
     await dir.delete(recursive: true);
-  }, skip: server == null ? 'задайте TVIZION_SERVER' : false);
+  }, skip: server == null ? 'задайте TVEASY_SERVER' : false);
 }

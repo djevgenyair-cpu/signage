@@ -18,7 +18,7 @@ import { DEFAULT_LICENSE_PORTAL_URL, TRUSTED_LICENSE_KEYS } from './license-keys
  * Подпись проверяется открытыми ключами из license-keys.js (и LICENSE_PUBLIC_KEY, если задан).
  * Файл действует только на сервере с тем же serverId. Лицензия бессрочная: срока у неё нет.
  *
- * Код активации (TVZ-XXXX-XXXX-XXXX-XXXX, у ключей до переименования — SSG-…) сервер отправляет на портал (LICENSE_PORTAL_URL)
+ * Код активации (TVE-XXXX-XXXX-XXXX-XXXX, у ключей до переименования — SSG-…) сервер отправляет на портал (LICENSE_PORTAL_URL)
  * вместе со своим serverId, портал возвращает новый файл лицензии с суммой всех кодов этого сервера.
  */
 
@@ -30,13 +30,13 @@ export const FREE_STORAGE_GB = 1;
 const b64u = (s) => Buffer.from(s, 'base64url');
 
 /**
- * Приводит введённый код к виду TVZ-XXXX-XXXX-XXXX-XXXX или возвращает null.
+ * Приводит введённый код к виду TVE-XXXX-XXXX-XXXX-XXXX или возвращает null.
  * Начало SSG- старых ключей сохраняется; код без начала считается новым, портал найдёт и старый.
  */
 export function normalizeCode(input) {
   const raw = String(input ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
-  const m = /^(TVZ|SSG)?([0-9A-Z]{16})$/.exec(raw);
-  return m && `${m[1] ?? 'TVZ'}-${m[2].match(/.{4}/g).join('-')}`;
+  const m = /^(TVE|TVZ|SSG)?([0-9A-Z]{16})$/.exec(raw);
+  return m && `${m[1] ?? 'TVE'}-${m[2].match(/.{4}/g).join('-')}`;
 }
 
 function publicKeys() {
@@ -176,7 +176,7 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
     get maxUsers() {
       return Math.max(FREE_USERS, current?.maxUsers ?? 0);
     },
-    /** Облачный сервер (TVIZION_CLOUD=on). Портал узнаёт об этом из запросов: ключи на место действуют только в облаке. */
+    /** Облачный сервер (TVEASY_CLOUD=on). Портал узнаёт об этом из запросов: ключи на место действуют только в облаке. */
     cloud,
     get maxStorageGb() {
       return Math.max(FREE_STORAGE_GB, current?.maxStorageGb ?? 0);
@@ -206,7 +206,7 @@ export function createLicense({ dataDir, serverId, cloud = false, log = console,
      */
     async activate(input, { transfer = false } = {}) {
       const code = normalizeCode(input);
-      if (!code) throw new Error('Код должен быть вида TVZ-XXXX-XXXX-XXXX-XXXX');
+      if (!code) throw new Error('Код должен быть вида TVE-XXXX-XXXX-XXXX-XXXX');
       if (!portalUrl()) throw new Error('Адрес портала лицензий не задан (LICENSE_PORTAL_URL). Активируйте код без интернета');
       const data = await post('/api/activate', { code, serverId, cloud, ...(transfer ? { transfer: true } : {}) });
       return install(data.licenseFile);

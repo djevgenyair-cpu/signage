@@ -1,4 +1,4 @@
-# Сайт tvizion.ru: статические страницы.
+# Сайт tveasy.ru: статические страницы.
 FROM nginx:1.28-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY public /usr/share/nginx/html

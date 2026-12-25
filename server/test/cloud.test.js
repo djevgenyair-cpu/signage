@@ -12,7 +12,7 @@ const quiet = { info() {}, error() {} };
 function start(t, dir, port) {
   const srv = spawn(process.execPath, [fileURLToPath(new URL('../src/index.js', import.meta.url))], {
     env: {
-      ...process.env, DATA_DIR: dir, PORT: String(port), DISCOVERY: 'off', LICENSE_PORTAL_URL: '', TVIZION_CLOUD: 'on',
+      ...process.env, DATA_DIR: dir, PORT: String(port), DISCOVERY: 'off', LICENSE_PORTAL_URL: '', TVEASY_CLOUD: 'on',
       PUBLIC_URL: 'https://romashka.example.ru/', ADMIN_LOGIN: 'a@b.ru', ADMIN_PASSWORD: 'right-pass',
     },
     stdio: 'ignore',
@@ -40,7 +40,7 @@ function start(t, dir, port) {
 }
 
 test('копия работающего облачного сервера запускается с тем же номером, файлами и адресом', async (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tvizion-cloud-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tveasy-cloud-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const src = path.join(root, 'clients', 'romashka');
   fs.mkdirSync(src, { recursive: true });
@@ -72,7 +72,7 @@ test('копия работающего облачного сервера зап
 });
 
 test('хранятся последние дни, а при ошибке старые копии остаются', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tvizion-cloud-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tveasy-cloud-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const days = path.join(root, 'backups', 'days');
   for (const d of ['2026-01-01', '2026-01-02', '2026-01-03']) fs.mkdirSync(path.join(days, d), { recursive: true });

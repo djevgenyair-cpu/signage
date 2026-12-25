@@ -135,6 +135,24 @@ details.help summary { width: fit-content; color: var(--muted); cursor: pointer;
 details.help summary:hover { color: var(--text); }
 details.help p { margin-top: 8px; color: var(--muted); }
 
+/* Выбор даты. Размер окна учтён в app.js: bindDate */
+.date { display: grid; gap: 6px; }
+.date-box { position: relative; }
+.date-box input { padding-right: 48px; font-variant-numeric: tabular-nums; }
+.date-box .icon { position: absolute; inset: 3px 4px 3px auto; }
+.date-box .icon svg, .cal-head svg { stroke-width: 1.8; }
+.calendar { inset: auto; width: 316px; height: 392px; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.calendar:popover-open { display: grid; align-content: space-between; }
+.cal-head { display: flex; align-items: center; }
+.cal-head b { flex: 1; font: 600 16px/1.2 var(--title); text-align: center; }
+.cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; justify-items: center; }
+.cal-days span { padding: 4px 0; color: var(--muted); font-size: 13px; }
+.cal-days button { width: 38px; min-height: 38px; padding: 0; border-radius: 10px; background: none; color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.cal-days button:hover { background: var(--surface-2); }
+.cal-days .other { color: var(--muted); font-weight: 400; }
+.cal-days [aria-current] { border-color: var(--field); }
+.cal-days [aria-pressed] { background: var(--yellow); color: var(--ink); font-weight: 700; }
+
 /* Окна, меню, сообщения */
 dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 28px; overflow-y: auto; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 dialog::backdrop { background: #0c0819b3; }

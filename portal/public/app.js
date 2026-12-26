@@ -556,7 +556,7 @@ async function viewCustomer(view, id) {
 
 // ---------- Платежи ----------
 const payer = (p, own) => `${own ? '' : custLink(p)}${sub(`${p.buyer ? `${esc(p.buyer)}, ИНН ${esc(p.inn)}<br>` : ''}${esc(p.email)}`)}`;
-const payTerm = (p) => (p.added ? `+${screens(p.added)} (всего ${p.displays}) до ${ruDay(p.addUntil)}` : `${screens(p.displays)} на ${p.months === 12 ? 'год' : 'месяц'}`);
+const payTerm = (p) => (p.added ? `+${screens(p.added)} (всего ${p.displays}) до ${ruDay(p.addUntil)}` : !p.months ? `${screens(p.displays)} на свой сервер` : `${screens(p.displays)} на ${p.months === 12 ? 'год' : 'месяц'}`);
 const invoiceLink = (p) => `<a href="/pay/${esc(p.id)}/invoice.pdf" target="_blank">счёт № ${p.number}</a>`;
 /** Счета, по которым ждём деньги. */
 const invoiceList = (rows) => {
@@ -567,15 +567,15 @@ const invoiceList = (rows) => {
 const paidTable = (rows, own) => {
   const done = rows.filter((p) => p.status !== 'new');
   return done.length ? table(['Когда', own ? 'Плательщик' : 'Клиент', 'Сумма', 'За что', 'Оплачено до'], done.map((p) => [date(p.paidAt ?? p.createdAt), payer(p, own),
-    `<b class="nowrap">${rub(p.amount / 100)}</b>${sub(p.number ? invoiceLink(p) : 'карта или СБП')}${p.status === 'refunded' ? badge('bad', 'Возврат') : ''}`, payTerm(p), p.until ? ruDay(p.until) : ''])) : '';
+    `<b class="nowrap">${rub(p.amount / 100)}</b>${sub(p.number ? invoiceLink(p) : 'карта или СБП')}${p.status === 'refunded' ? badge('bad', 'Возврат') : ''}`, payTerm(p), p.months ? (p.until ? ruDay(p.until) : '') : 'бессрочно'])) : '';
 };
 function bindPayments(el, rows) {
   const row = (id) => rows.find((p) => p.id === id);
   on(el, 'paid', (id) => {
     const p = row(id);
-    confirmBox({ title: `Счёт № ${p.number} оплачен?`, ok: 'Да, деньги пришли', text: `${rub(p.amount / 100)} от «${esc(p.buyer)}» пришли на расчётный счёт. ${p.added ? `К подписке сразу добавится ${screens(p.added)}, срок останется прежним.` : 'Подписка продлится сразу.'}`, run: async () => {
+    confirmBox({ title: `Счёт № ${p.number} оплачен?`, ok: 'Да, деньги пришли', text: `${rub(p.amount / 100)} от ${esc(p.buyer)} пришли на расчётный счёт. ${!p.months ? `Серверу клиента добавятся экраны навсегда: ${p.displays}. Код отправлять не нужно: сервер с интернетом получит экраны в течение часа. Если интернета у него нет, скачайте файл лицензии в карточке клиента и отправьте ему.` : p.added ? `К подписке сразу добавится ${screens(p.added)}, срок останется прежним.` : 'Подписка продлится сразу.'}`, run: async () => {
       const { until, displays } = await api(`/payments/${p.id}/paid`, { method: 'POST' });
-      toast(`${p.added ? 'Экраны добавлены' : 'Подписка продлена'}: оплачено ${screens(displays)} до ${ruDay(until)}`);
+      toast(!p.months ? `Экраны добавлены: на сервере теперь ${screens(displays)}` : `${p.added ? 'Экраны добавлены' : 'Подписка продлена'}: оплачено ${screens(displays)} до ${ruDay(until)}`);
       route();
     } });
   });
@@ -592,9 +592,9 @@ async function viewPayments(view) {
   const [rows, { payments: pay }, seller] = await Promise.all([api('/payments'), api('/settings'), api('/seller')]);
   const open = invoiceList(rows);
   view.innerHTML = `
-    ${head('Платежи', 'Оплата облачных тарифов: картой и по счетам.', '<a class="button secondary" href="#settings/billing">Способы оплаты</a>')}
+    ${head('Платежи', 'Оплата облачных тарифов и экранов для своих серверов: картой и по счетам.', '<a class="button secondary" href="#settings/billing">Способы оплаты</a>')}
     ${open ? `<section class="card"><h2>Ждут оплаты</h2>${open}</section>` : ''}
-    <section class="card"><h2>История</h2>${paidTable(rows) || `<p class="muted">Платежей пока нет.${pay.enabled || seller.account ? '' : ' Клиенты не могут оплатить тариф сами: включите оплату картой или счета в настройках.'}</p>`}</section>`;
+    <section class="card"><h2>История</h2>${paidTable(rows) || `<p class="muted">Платежей пока нет.${pay.enabled || seller.account ? '' : ' Клиенты не могут платить сами: включите оплату картой или счета в настройках.'}</p>`}</section>`;
   bindPayments(view, rows);
 }
 
@@ -727,7 +727,7 @@ async function viewCloud(view) {
 }
 
 // ---------- Журнал ----------
-const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-purge': 'Стереть сейчас', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'mail-fail': 'Письмо не ушло', 'mail-test': 'Пробное письмо', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', payment: 'Оплата подписки', 'payment-refund': 'Возврат', invoice: 'Выписан счёт', 'invoice-cancel': 'Счёт отменён', seller: 'Реквизиты для счетов', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', copy: 'Найдена копия сервера', 'copy-limit': 'Лицензия приостановлена', 'copy-claim': 'Лицензия закреплена', 'copy-reset': 'Отмечено: не копия', 'server-delete': 'Удалён сервер из списка', offline: 'Работа без интернета', pair: 'Подключение экрана' };
+const ACTIONS = { demo: 'Новый облачный сервер', 'demo-ready': 'Облачный сервер готов', 'demo-paid': 'Демо стало платным', 'demo-extend': 'Демо продлено', 'demo-stop': 'Сервер остановлен', 'demo-start': 'Сервер запущен', 'demo-keep': 'Удаление по сроку', 'demo-delete': 'Сервер удалён', 'demo-restore': 'Сервер возвращён', 'demo-purge': 'Стереть сейчас', 'demo-gone': 'Данные стёрты', 'demo-mail': 'Письмо клиенту', 'mail-fail': 'Письмо не ушло', 'mail-test': 'Пробное письмо', 'demo-helper': 'Помощник', 'demo-settings': 'Настройки демо', tariff: 'Облачный тариф', payment: 'Оплата', 'payment-refund': 'Возврат', invoice: 'Выписан счёт', 'invoice-cancel': 'Счёт отменён', seller: 'Реквизиты для счетов', login: 'Вход', create: 'Созданы ключи', activate: 'Активация', unbind: 'Отвязка', revoke: 'Отзыв', transfer: 'Перенос на другой сервер', invite: 'Ссылка для смены пароля', password: 'Пароль аккаунта', register: 'Новый аккаунт с сервера', email: 'Смена e-mail', customer: 'Новый клиент', 'customer-delete': 'Удалён клиент', 'code-delete': 'Удалён ключ', verify: 'Почта подтверждена', code: 'Код подтверждения', download: 'Скачан файл лицензии', copy: 'Найдена копия сервера', 'copy-limit': 'Лицензия приостановлена', 'copy-claim': 'Лицензия закреплена', 'copy-reset': 'Отмечено: не копия', 'server-delete': 'Удалён сервер из списка', offline: 'Работа без интернета', pair: 'Подключение экрана' };
 const actor = (r) => (r.actor === 'admin' ? 'вы' : r.actor === 'system' ? 'портал' : r.actor.replace(/^account:/, '').replace(/^server:/, 'сервер '));
 const logTable = (rows) => table(['Событие', 'Подробности', 'Кто', 'Когда'], rows.map((r) => [esc(ACTIONS[r.action] ?? r.action), esc(r.details ?? ''), esc(actor(r)), `<span class="nowrap">${date(r.at)}</span>`]));
 async function viewLog(view) {
@@ -776,7 +776,7 @@ async function settingsMail(el) {
 async function settingsBilling(el) {
   const [{ payments: pay }, seller] = await Promise.all([api('/settings'), api('/seller')]);
   el.innerHTML = `<section class="card"><div class="card-head"><h2>Оплата картой и СБП через Т-Банк</h2>${pay.enabled ? pay.test ? badge('warn', 'Тестовый режим') : badge('ok', 'Подключена') : badge('', 'Не подключена')}</div>
-      <p>${pay.enabled ? pay.test ? 'Деньги не списываются, а подписка продлевается. Для настоящих оплат впишите ключ рабочего терминала.' : 'Клиенты оплачивают тариф в настройках своего сервера.' : 'Клиенты не видят оплату картой: только счёт, если заполнены реквизиты ниже, или вашу почту и телефон.'}</p>
+      <p>${pay.enabled ? pay.test ? 'Деньги не списываются, а подписка продлевается и экраны добавляются. Для настоящих оплат впишите ключ рабочего терминала.' : 'Клиенты оплачивают тариф и экраны в настройках своего сервера.' : 'Клиенты не видят оплату картой: только счёт, если заполнены реквизиты ниже, или вашу почту и телефон.'}</p>
       ${pay.enabled ? `<p class="muted">Чеки ${pay.receipt ? `передаются в кассу. Система налогообложения <code>${esc(pay.taxation)}</code>, НДС <code>${esc(pay.tax)}</code>.` : 'не передаются.'}</p>` : ''}
       ${help('Где это изменить', '<p>В настройках контейнера портала: <code>TBANK_TERMINAL_KEY</code> и <code>TBANK_PASSWORD</code>.</p>')}</section>
     <section class="card"><div class="card-head"><h2>Счета для организаций и ИП</h2>${seller.account ? badge('ok', 'Включены') : badge('', 'Выключены')}</div>

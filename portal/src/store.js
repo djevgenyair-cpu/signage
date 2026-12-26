@@ -15,6 +15,8 @@ export const FREE_USERS = 1;
  * Меняется только здесь (и на сайте).
  */
 export const CLOUD = { price: 490, volumeFrom: 20, volumePrice: 390, minDisplays: 2, maxDisplays: 1000, gbPerDisplay: 2, minGb: 5, extraGb: 10, extraPrice: 500, yearDiscount: 20 };
+/** Экран на своём сервере клиента: платится один раз, ₽. Меняется только здесь (и на сайте). maxDisplays — столько в одной покупке. */
+export const OWN = { price: 2000, maxDisplays: 1000 };
 /** Место, которое входит в тариф, ГБ. */
 export const cloudGb = (displays) => Math.max(CLOUD.minGb, displays * CLOUD.gbPerDisplay);
 /** Цена подписки за months месяцев (1 или 12), ₽. storageGb — место, добавленное ключами. */
@@ -338,6 +340,21 @@ export function openStore(file, signingKey, clock = () => Date.now()) {
     checks,
     isOffline,
     PortalError,
+    serverOwner,
+
+    /** Новый ключ. С serverId он сразу активен на этом сервере. → { id, code } */
+    issueKey({ customerId = null, displays = 0, users = 0, storageGb = 0, basis = null, serverId = null }) {
+      const ins = db.prepare(`INSERT INTO codes (code, customer_id, displays, users, storage_gb, basis, status, server_id, activated_at)
+                              VALUES (?1, ?2, ?3, ?4, ?5, ?6, iif(?7 IS NULL, 'new', 'active'), ?7, iif(?7 IS NULL, NULL, datetime('now')))`);
+      for (;;) {
+        const code = newCode();
+        try {
+          return { id: Number(ins.run(code, customerId, displays, users, storageGb, basis, serverId).lastInsertRowid), code };
+        } catch (e) {
+          if (!/UNIQUE/.test(e.message)) throw e; // совпадение кода — пробуем ещё раз
+        }
+      }
+    },
 
     /**
      * Активация кода сервером. Повтор на том же сервере — не ошибка. Возвращает { license, file }.

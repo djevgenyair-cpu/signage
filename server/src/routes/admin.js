@@ -189,7 +189,7 @@ export default async function adminRoutes(app, { ctx }) {
   });
 
   // Продление облачной подписки: { displays } → цены; { displays, months, email } → страница оплаты банка.
-  // add вместо displays и months — добавить столько экранов к действующей подписке.
+  // add вместо displays и months — добавить столько экранов к действующей подписке, а на своём сервере купить их навсегда.
   const viaPortalPay = async (fn) => {
     try {
       return await fn();
@@ -213,7 +213,8 @@ export default async function adminRoutes(app, { ctx }) {
     return invoice;
   });
   app.post('/license/pay/offer', async (req) => {
-    const o = await viaPortalPay(() => license.payOffer(req.body?.displays ?? Math.max(2, pairedCount()), req.body?.add));
+    const o = await viaPortalPay(() => license.payOffer(req.body?.displays ?? Math.max(2, pairedCount()),
+      req.body?.add ?? (license.cloud ? undefined : Math.max(1, pairedCount() - license.maxDisplays)))); // своему серверу сразу предлагаем недостающие
     return { ...o, email: isEmail(auth.login) ? auth.login : '', usedDisplays: pairedCount(), lastInvoice: lastInvoice('last_invoice'), lastAddInvoice: lastInvoice('last_add_invoice') };
   });
   app.post('/license/pay', async (req) => {
@@ -784,7 +785,7 @@ export default async function adminRoutes(app, { ctx }) {
     if (used >= license.maxDisplays) {
       throw new HttpError(
         402,
-        `Лицензий на экраны: ${license.maxDisplays}, все заняты. Удалите ненужный экран или ${license.cloud ? 'оплатите ещё экраны в Настройках → Подписка' : 'добавьте лицензии в Настройках → Лицензия'}.`,
+        `Лицензий на экраны: ${license.maxDisplays}, все заняты. Удалите ненужный экран или ${license.cloud ? 'оплатите ещё экраны в Настройках → Подписка' : 'купите ещё экраны в Настройках → Лицензия'}.`,
       );
     }
     if (viaPortal) {

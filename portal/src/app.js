@@ -11,7 +11,7 @@ import { rateLimiter, trustProxy } from './net.js';
 import { registerDemo } from './demo-routes.js';
 import { registerPairing } from './pairing.js';
 import { registerPayments } from './payments.js';
-import { CHECK_DAYS, CLOUD, FREE_STORAGE_GB, OFFLINE_DAYS, STORAGE_KEYS, TARIFF_GRACE_DAYS, cloudGb, keyContents, loadSigningKey, newCode, normalizeEmail, normalizeServerId, openStore } from './store.js';
+import { CHECK_DAYS, CLOUD, FREE_STORAGE_GB, OFFLINE_DAYS, STORAGE_KEYS, TARIFF_GRACE_DAYS, cloudGb, keyContents, loadSigningKey, normalizeEmail, normalizeServerId, openStore } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -184,7 +184,7 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
   // Демо облачных серверов: регистрация с сайта, сроки, помощник, который создаёт серверы.
   registerDemo(app, store, { page, esc, secret, clock, publicUrl, notify: mailer.send, mailReady: mailer.enabled });
 
-  // Оплата облачной подписки через Т-Банк. payments — настройки для тестов, иначе из переменных TBANK_….
+  // Оплата облачной подписки и экранов для своего сервера. payments — настройки для тестов, иначе из переменных TBANK_….
   const { checkAll: checkPayments } = registerPayments(app, store, { page, esc, clock, publicUrl, ...payments });
 
   const bad = (m) => new PortalError(400, m);
@@ -339,20 +339,10 @@ export async function buildPortal({ dataDir, adminLogin, adminPassword, logger =
       customerId = ex ? ex.id : Number(db.prepare('INSERT INTO customers (name) VALUES (?)').run(newName).lastInsertRowid);
     }
     const basis = String(b.basis ?? '').trim() || null;
-    const ins = db.prepare('INSERT INTO codes (code, customer_id, displays, users, storage_gb, basis) VALUES (?, ?, ?, ?, ?, ?)');
     const ids = [];
     db.exec('BEGIN');
     try {
-      for (let i = 0; i < count; i++) {
-        for (;;) {
-          try {
-            ids.push(Number(ins.run(newCode(), customerId, displays, users, storageGb, basis).lastInsertRowid));
-            break;
-          } catch (e) {
-            if (!/UNIQUE/.test(e.message)) throw e; // совпадение кода — пробуем ещё раз
-          }
-        }
-      }
+      for (let i = 0; i < count; i++) ids.push(store.issueKey({ customerId, displays, users, storageGb, basis }).id);
       db.exec('COMMIT');
     } catch (e) {
       db.exec('ROLLBACK');

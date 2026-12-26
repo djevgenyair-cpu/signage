@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 
-/** Счёт на оплату подписки для организаций и ИП: проверка реквизитов, сумма прописью и PDF. */
+/** Счёт на оплату подписки или экранов для организаций и ИП: проверка реквизитов, сумма прописью и PDF. */
 
 const font = (name) => fileURLToPath(new URL(`../assets/GolosText-${name}.ttf`, import.meta.url));
 

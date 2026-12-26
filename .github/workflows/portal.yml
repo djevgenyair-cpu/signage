@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      # Тест портала запускает и сервер Signage: активация кода от начала до конца.
+      # Тест портала запускает и сервер TVEasy: активация кода от начала до конца.
       - run: npm ci
         working-directory: server
       - run: npm ci && npm test

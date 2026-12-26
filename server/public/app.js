@@ -2602,7 +2602,7 @@ function subscriptionText(s) {
   }
 }
 
-const payText = () => `Чтобы ${subscription.kind === 'tariff' ? 'продлить' : 'оплатить'} подписку, напишите на
+const payText = () => `Чтобы ${subscription.kind === 'tariff' ? 'продлить подписку или добавить экраны' : 'оплатить подписку'}, напишите на
   <a href="mailto:info@tveasy.ru?subject=${encodeURIComponent(`Оплата подписки TVEasy, сервер ${subscriptionServer}`)}">info@tveasy.ru</a>
   или позвоните: <a href="tel:+79062581714">8&nbsp;906&nbsp;258-17-14</a>.`;
 
@@ -2614,13 +2614,13 @@ function subscriptionCard(s, isOwner) {
         <div><span class="muted small">${s.kind === 'demo' ? 'Демо до' : 'Оплачена до'}</span><b>${esc(ruDay(s.until))}</b></div>
         <div><span class="muted small">Осталось дней</span><b>${s.daysLeft}</b></div>
       </div>` : `<p class="muted">${subscriptionText(s)}</p>`}
-      <div id="pay">${isOwner ? '' : '<p class="muted small">Продлить подписку может главный администратор.</p>'}</div>
+      <div id="pay">${isOwner ? '' : '<p class="muted small">Продлить подписку и добавить экраны может главный администратор.</p>'}</div>
     </section>`;
 }
 
 const fmtRub = (n) => `${n.toLocaleString('ru-RU')}&nbsp;₽`;
 
-/** Форма продления: картой или по счёту, что подключено на портале. Если ничего или портал недоступен, остаются почта и телефон. */
+/** Форма продления и доплаты за новые экраны: картой или по счёту, что подключено на портале. Если ничего или портал недоступен, остаются почта и телефон. */
 async function bindPay(view) {
   const box = $('#pay', view);
   if (!box) return;
@@ -2630,12 +2630,18 @@ async function bindPay(view) {
     box.innerHTML = contacts;
     return;
   }
-  const was = o.lastInvoice ?? {};
+  const was = o.lastInvoice ?? o.lastAddInvoice ?? {};
   box.innerHTML = `
     <form id="pay-form" class="pay-form">
-      <label class="fld">Экраны
+      ${o.add ? `<fieldset class="pay-terms"><legend>Что оплатить</legend>
+        <label><input type="radio" name="what" value="renew" checked><span>Продлить подписку</span></label>
+        <label><input type="radio" name="what" value="add"><span>Добавить экраны</span></label>
+      </fieldset>
+      <label class="fld" data-add>Сколько экранов добавить
+        <input name="add" type="number" min="1" max="${o.add.max}" value="1" required></label>` : ''}
+      <label class="fld" data-renew>Экраны
         <input name="displays" type="number" min="${o.minDisplays}" max="${o.maxDisplays}" value="${o.displays}" required ${o.fixed ? 'readonly' : ''}></label>
-      <fieldset class="pay-terms"><legend>Срок</legend>
+      <fieldset class="pay-terms" data-renew><legend>Срок</legend>
         <label><input type="radio" name="months" value="12" checked><span>Год <em>скидка ${o.yearDiscount}%</em></span><b data-year></b></label>
         <label><input type="radio" name="months" value="1"><span>Месяц</span><b data-month></b></label>
       </fieldset>
@@ -2659,41 +2665,58 @@ async function bindPay(view) {
   const error = $('[data-error]', f);
   const button = $('[data-submit]', f);
   const byInvoice = () => (f.elements.method ? f.elements.method.value === 'invoice' : !o.enabled);
+  const adding = () => f.elements.what?.value === 'add';
   const method = () => {
     const buyer = $('[data-buyer]', f);
     if (buyer) buyer.hidden = buyer.disabled = !byInvoice(); // скрытые поля не мешают отправке
     button.textContent = byInvoice() ? 'Получить счёт' : 'Перейти к оплате';
     $('[data-email-label]', f).textContent = byInvoice() ? 'Почта для связи' : 'Почта для чека';
   };
-  method();
-  f.elements.method?.forEach((r) => (r.onchange = method));
   const showInvoice = (i) => {
     const el = $('[data-invoice]', f);
     el.hidden = false;
     el.innerHTML = `<b>Счёт № ${i.number} на ${fmtRub(i.amount)}</b>
       <a href="${esc(i.url)}" target="_blank" rel="noopener">Скачать PDF</a>
-      <span class="muted small">Оплатите его с расчётного счёта организации или ИП. Подписка продлится, когда мы получим деньги: обычно это 1–2 рабочих дня.</span>`;
+      <span class="muted small">Оплатите его с расчётного счёта организации или ИП. ${adding() ? 'Экраны добавятся' : 'Подписка продлится'}, когда мы получим деньги: обычно это 1–2 рабочих дня.</span>`;
   };
-  if (was.unpaid) showInvoice(was);
   const show = () => {
     $('[data-year]', f).innerHTML = fmtRub(o.year);
     $('[data-month]', f).innerHTML = fmtRub(o.month);
     const n = Number(f.displays.value);
-    $('[data-note]', f).innerHTML = `Место для файлов: ${o.storageGb} ГБ. ${o.fixed
-      ? `Чтобы изменить число экранов до конца оплаченного срока, напишите на <a href="mailto:info@tveasy.ru">info@tveasy.ru</a>.`
+    const test = o.test ? '<b>Тестовый режим: деньги не списываются.</b>' : '';
+    $('[data-note]', f).innerHTML = adding() ? `<b class="pay-sum">Доплата ${fmtRub(o.add.price)}</b>
+      За оставшееся время, до ${esc(ruDay(o.add.until))}. Срок подписки не изменится.
+      Всего станет экранов: ${o.add.displays}, место для файлов: ${o.add.storageGb} ГБ. ${test}` : `Место для файлов: ${o.storageGb} ГБ. ${o.fixed
+      ? `${o.add ? 'Чтобы увеличить число экранов, выберите «Добавить экраны». Чтобы уменьшить' : 'Чтобы изменить число экранов до конца оплаченного срока'}, напишите на <a href="mailto:info@tveasy.ru">info@tveasy.ru</a>.`
       : n < o.usedDisplays ? `<span class="warn-text">Подключено экранов: ${o.usedDisplays}. Лишние через 14 дней перестанут обновляться.</span>` : ''}
-      ${o.test ? '<b>Тестовый режим: деньги не списываются.</b>' : ''}`;
+      ${test}`;
   };
-  show();
   let timer;
   let last = 0;
-  f.displays.oninput = () => {
+  // Продлить или добавить экраны: свои поля, цена и последний счёт.
+  const mode = () => {
+    const toggle = (sel, on) => f.querySelectorAll(sel).forEach((el) => {
+      el.hidden = !on;
+      for (const i of el.querySelectorAll('input')) i.disabled = !on; // скрытые поля не мешают отправке
+    });
+    toggle('[data-renew]', !adding());
+    toggle('[data-add]', adding());
+    error.textContent = '';
+    $('[data-invoice]', f).hidden = true;
+    const invoice = adding() ? o.lastAddInvoice : o.lastInvoice;
+    if (invoice?.unpaid) showInvoice(invoice);
+    method();
+    show();
+  };
+  mode();
+  f.elements.method?.forEach((r) => (r.onchange = method));
+  const reprice = () => {
     clearTimeout(timer);
     button.disabled = true; // цена на экране должна совпадать со счётом
     timer = setTimeout(async () => {
       const id = ++last;
       try {
-        const next = await api('/license/pay/offer', { method: 'POST', body: { displays: Number(f.displays.value) } });
+        const next = await api('/license/pay/offer', { method: 'POST', body: { displays: Number(f.displays.value), ...(adding() && { add: Number(f.add.value) }) } });
         if (id !== last) return;
         o = next;
         error.textContent = '';
@@ -2704,14 +2727,19 @@ async function bindPay(view) {
       }
     }, 300);
   };
+  f.displays.oninput = reprice;
+  f.elements.what?.forEach((r) => (r.onchange = () => { mode(); reprice(); }));
+  if (f.add) f.add.oninput = reprice;
   f.onsubmit = async (e) => {
     e.preventDefault();
     button.disabled = true;
     error.textContent = '';
     try {
-      const body = { displays: Number(f.displays.value), months: Number(f.months.value), email: f.email.value };
+      const body = { ...(adding() ? { add: Number(f.add.value) } : { displays: Number(f.displays.value), months: Number(f.months.value) }), email: f.email.value };
       if (byInvoice()) {
-        showInvoice(await api('/license/pay/invoice', { method: 'POST', body: { ...body, buyer: f.buyer.value, inn: f.inn.value.trim(), kpp: f.kpp.value.trim() } }));
+        const invoice = await api('/license/pay/invoice', { method: 'POST', body: { ...body, buyer: f.buyer.value, inn: f.inn.value.trim(), kpp: f.kpp.value.trim() } });
+        o[adding() ? 'lastAddInvoice' : 'lastInvoice'] = { ...invoice, unpaid: true };
+        showInvoice(invoice);
         button.disabled = false;
         return;
       }
@@ -2731,7 +2759,7 @@ function overText(n, o) {
     ? 'Экраны, добавленные последними, показывают последний плейлист без обновлений.'
     : `До ${esc(fmtDateTime(new Date(o.freezeAt)))} все работают как обычно, потом экраны, добавленные последними, перестанут получать обновления.`}
     ${licenseAlert ? 'Причина и что сделать: Настройки → Лицензия.'
-      : `${subscription ? 'Продлите подписку, увеличьте число экранов в тарифе' : 'Добавьте лицензии'} или удалите лишние экраны.`}`;
+      : `${subscription ? 'Оплатите подписку или ещё экраны в Настройках → Подписка' : 'Добавьте лицензии'} или удалите лишние экраны.`}`;
 }
 
 function licenseCard(lic) {

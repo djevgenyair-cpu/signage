@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildPortal } from '../src/app.js';
 import { rublesInWords, validAccount, validInn } from '../src/invoice.js';
-import { addMonths, sign } from '../src/payments.js';
+import { addMonths, monthsBetween, sign } from '../src/payments.js';
 import { cloudPrice } from '../src/store.js';
 
 const PASSWORD = 'bank-password';
@@ -137,6 +137,81 @@ test('два счёта с разным числом экранов: лишне�
   assert.ok(until < day(45), `год за 2 экрана не стал годом за 100: ${until}`);
 });
 
+test('доля месяца и года', () => {
+  assert.equal(monthsBetween('2027-01-15', '2028-01-15'), 12);
+  assert.equal(monthsBetween('2027-01-15', '2027-02-15'), 1);
+  assert.equal(monthsBetween('2027-04-10', '2027-04-25'), 0.5);
+  assert.equal(monthsBetween('2027-01-31', '2027-02-28'), 1);
+});
+
+test('экраны добавляются к оплаченному году: доплата за остаток, срок прежний', async (t) => {
+  const p = await start(t);
+  const offer = async (add) => (await p.post('/api/pay/offer', { serverId: SERVER, displays: 5, add })).data;
+  assert.equal((await offer()).add, null, 'подписки ещё нет');
+  assert.equal((await p.pay({ add: 2 })).status, 409);
+
+  await p.notify((await p.pay({ months: 12 })).init);
+  const until = addMonths(day(0), 12);
+  const { add } = await offer(2);
+  assert.deepEqual([add.displays, add.until, add.price, add.storageGb], [7, until, cloudPrice(7, 0, 12) - cloudPrice(5, 0, 12), 14], 'за целый год — годовая цена со скидкой');
+
+  const { init } = await p.pay({ add: 2, months: undefined });
+  assert.equal(init.Amount, add.price * 100);
+  assert.match(init.Description, /\+2 экрана \(всего 7\) до \d\d\.\d\d\.\d{4}/);
+  assert.deepEqual(p.tariff(), [5, until]);
+  await p.notify(init);
+  await p.notify(init);
+  assert.deepEqual(p.tariff(), [7, until]);
+  assert.equal(p.store.cloudOf(SERVER).gb, 14);
+  assert.match((await p.app.inject(`/pay/${init.OrderId}`)).body, /Добавлено: 2 экрана/);
+
+  // Два неоплаченных запроса складываются.
+  const a = (await p.pay({ add: 1 })).init;
+  const b = (await p.pay({ add: 3 })).init;
+  await p.notify(a, { PaymentId: 103 });
+  await p.notify(b, { PaymentId: 104 });
+  assert.deepEqual(p.tariff(), [11, until]);
+
+  for (const bad of [0, -1, 1.5, 'x', 990]) assert.equal((await p.pay({ add: bad })).status, 400, String(bad));
+});
+
+test('доплата за экраны: цена месяца без скидки, со второй ступени дешевле, в последний день нельзя', async (t) => {
+  const p = await start(t);
+  const add = async (n) => (await p.post('/api/pay/offer', { serverId: SERVER, displays: 5, add: n })).data.add;
+  await p.notify((await p.pay({ months: 1 })).init);
+  assert.equal((await add(1)).price, 490);
+  p.setTariff(20, addMonths(day(0), 1));
+  assert.equal((await add(1)).price, 390);
+  p.setTariff(5, day(0));
+  assert.equal(await add(1), null);
+  p.setTariff(5, day(-2));
+  assert.equal(await add(1), null, 'в отсрочку сначала продление');
+  p.store.db.prepare('DELETE FROM payments').run();
+  p.setTariff(5, addMonths(day(0), 12)); // срок задал продавец
+  assert.equal((await add(1)).price, 4704);
+});
+
+test('доплата не пропадает, если подписку продлили или она кончилась, а продление не убирает добавленные экраны', async (t) => {
+  const p = await start(t);
+  p.setTariff(5, day(100));
+  const add = (await p.pay({ add: 5 })).init;
+  const renew = (await p.pay({ months: 12 })).init;
+
+  p.setTariff(5, day(200));
+  await p.notify(add, { PaymentId: 101 });
+  assert.deepEqual(p.tariff(), [10, day(150)], '100 дней по 10 экранов и ещё 100 по 5');
+
+  await p.notify(renew, { PaymentId: 102 });
+  const year = (Date.parse(addMonths(day(150), 12)) - Date.parse(day(150))) / 86_400_000;
+  assert.deepEqual(p.tariff(), [10, day(150 + Math.floor(year / 2))]);
+
+  p.setTariff(5, day(100));
+  const late = (await p.pay({ add: 5 })).init;
+  p.setTariff(5, day(-20));
+  await p.notify(late, { PaymentId: 103 });
+  assert.deepEqual(p.tariff(), [10, day(50)]);
+});
+
 test('уведомление не дошло: портал спрашивает банк сам', async (t) => {
   const p = await start(t);
   const { init } = await p.pay();
@@ -219,10 +294,18 @@ test('счёт для организации: реквизиты, PDF, отме�
   assert.deepEqual(p.tariff(), [5, addMonths(day(0), 12)]);
   assert.equal((await admin('POST', `/payments/${id}/paid`)).status, 409, 'второй раз не продлевает');
 
+  const more = (await ask({ add: 2, months: undefined })).data;
+  assert.deepEqual([more.number, more.amount], [3, 9408]);
+  assert.equal((await ask({ add: 2 })).data.url, more.url);
+  assert.equal((await p.app.inject(new URL(more.url).pathname)).statusCode, 200);
+  const id3 = new URL(more.url).pathname.split('/')[2];
+  assert.deepEqual((await admin('GET', '/payments')).data.find((x) => x.number === 3).added, 2);
+  assert.deepEqual((await admin('POST', `/payments/${id3}/paid`)).data, { until: addMonths(day(0), 12), displays: 7 });
+
   const id2 = new URL(second.url).pathname.split('/')[2];
   assert.equal((await admin('POST', `/payments/${id2}/cancel`)).status, 200);
   assert.equal((await admin('POST', `/payments/${id2}/paid`)).status, 409);
-  assert.deepEqual((await admin('GET', '/payments')).data.map((x) => [x.number, x.status]), [[1, 'paid']]);
+  assert.deepEqual((await admin('GET', '/payments')).data.map((x) => [x.number, x.status]), [[3, 'paid'], [1, 'paid']]);
 
   assert.equal((await admin('PUT', '/seller', {})).status, 200);
   assert.equal((await ask()).status, 409, 'реквизиты очищены: счета выключены');

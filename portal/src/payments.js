@@ -15,6 +15,8 @@ import { CLOUD, cloudGb, cloudPrice, normalizeEmail, normalizeServerId } from '.
  *
  * Организации и ИП могут взять счёт (/api/pay/invoice) и оплатить его со своего расчётного счёта. Когда деньги придут, продавец
  * отмечает счёт оплаченным, и срок продлевается так же. Счета выключены, пока на портале не заполнены реквизиты продавца.
+ *
+ * Пока подписка оплачена, к ней можно добавить экраны (add в запросах): доплата только за оставшиеся дни, срок не меняется.
  */
 const API_URL = 'https://securepay.tinkoff.ru/v2';
 const DAY = 86_400_000;
@@ -51,6 +53,17 @@ export function addMonths(day, months) {
   return new Date(Date.UTC(y, m - 1 + months, d === lastDay(m) ? last : Math.min(d, last))).toISOString().slice(0, 10);
 }
 
+const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
+const addDays = (day, n) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
+
+/** Сколько месяцев от from до until, с долей неполного: ровно год — это 12, поэтому доплата за целый год равна годовой цене. */
+export function monthsBetween(from, until) {
+  let n = 0;
+  while (addMonths(from, n + 1) <= until) n++;
+  const start = addMonths(from, n);
+  return n + daysBetween(start, until) / daysBetween(start, addMonths(from, n + 1));
+}
+
 const screens = (n) => `${n} ${{ one: 'экран', few: 'экрана' }[new Intl.PluralRules('ru').select(n)] ?? 'экранов'}`;
 const period = (months) => (months === 12 ? '1 год' : '1 месяц');
 const rub = (kopecks) => `${(kopecks / 100).toLocaleString('ru-RU')} ₽`;
@@ -76,9 +89,10 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     );
     CREATE INDEX IF NOT EXISTS payments_server ON payments(server_id);
   `);
-  // У счёта есть номер и покупатель, у платежа картой они пустые.
+  // У счёта есть номер и покупатель, у платежа картой они пустые. added — сколько экранов добавляется к действующей подписке
+  // (displays тогда — сколько станет всего, add_until — до какого дня за них доплачено); у продления оба поля пустые.
   const cols = db.prepare('PRAGMA table_info(payments)').all().map((c) => c.name);
-  for (const [col, type] of [['number', 'INTEGER'], ['buyer', 'TEXT'], ['inn', 'TEXT'], ['kpp', 'TEXT']]) {
+  for (const [col, type] of [['number', 'INTEGER'], ['buyer', 'TEXT'], ['inn', 'TEXT'], ['kpp', 'TEXT'], ['added', 'INTEGER'], ['add_until', 'TEXT']]) {
     if (!cols.includes(col)) db.exec(`ALTER TABLE payments ADD COLUMN ${col} ${type}`);
   }
   const seller = () => Object.fromEntries(SELLER.map((k) => [k, db.prepare('SELECT value FROM settings WHERE key = ?').get(`seller_${k}`)?.value ?? '']));
@@ -124,39 +138,91 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     return { displays: n, fixed: false };
   }
 
-  /** До какого дня продлить: оплаченные дни и дни демо не сгорают. */
-  function untilFor(p) {
+  /** По годовой ли цене добавлять экраны: да, пока идёт оплаченный год. Если срок задал продавец вручную — когда осталось больше месяца. */
+  function yearly(serverId, left) {
+    const paid = db.prepare("SELECT months FROM payments WHERE server_id = ? AND status = 'paid' AND until >= ?").all(serverId, today());
+    return paid.length ? paid.some((p) => p.months === 12) : left > 31;
+  }
+
+  /** Доплата за added экранов до конца оплаченного срока или null, если добавлять не к чему: подписка не оплачена или идёт последний день. */
+  function addition(serverId, wanted) {
+    const c = store.cloudOf(serverId);
+    const max = CLOUD.maxDisplays - c.displays;
+    if (!c.paid || !c.displays || c.until <= today() || max < 1) return null;
+    const added = Number(wanted);
+    if (!Number.isInteger(added) || added < 1 || added > max) throw new PortalError(400, `Добавить можно от 1 до ${max} экранов`);
+    const displays = c.displays + added;
+    const days = daysBetween(today(), c.until);
+    const months = yearly(serverId, days) ? 12 : 1;
+    const month = (cloudPrice(displays, 0, months) - cloudPrice(c.displays, 0, months)) / months;
+    return { added, displays, months, until: c.until, max, price: Math.max(1, Math.round(month * monthsBetween(today(), c.until))), storageGb: cloudGb(displays) + storageKeys(serverId) };
+  }
+
+  /** Что оплачивает клиент: { displays, months, amount, added, until }. added и until — только у добавленных экранов. */
+  function order(serverId, b) {
+    if (b.add != null) {
+      const a = addition(serverId, b.add);
+      if (!a) throw new PortalError(409, 'Добавить экраны можно только к действующей подписке. Сначала продлите её');
+      return { displays: a.displays, months: a.months, amount: a.price * 100, added: a.added, until: a.until };
+    }
+    const months = termOf(b.months);
+    const { displays } = displaysFor(serverId, b.displays);
+    return { displays, months, amount: price(serverId, displays, months) * 100, added: null, until: null };
+  }
+
+  /** За что платёж: в счёте, чеке и журнале. */
+  const what = (p) => (p.added ? `+${screens(p.added)} (всего ${p.displays}) до ${ruDay(p.add_until ?? p.until)}` : `${screens(p.displays)}, ${period(p.months)}`);
+
+  /**
+   * Экраны добавлены: число экранов растёт, срок прежний. Если пока шли деньги, подписку продлили или она кончилась, доплата
+   * не пропадает, а пересчитывается в дни по новой цене.
+   */
+  function addedTerm(p, c, now) {
+    const had = c.paid ? c.displays || p.displays - p.added : 0;
+    const displays = c.paid ? Math.min(CLOUD.maxDisplays, had + p.added) : p.displays;
+    const left = c.paid ? Math.max(0, daysBetween(now, c.until)) : 0;
+    const covered = daysBetween(now < p.add_until ? now : p.created_at.slice(0, 10), p.add_until);
+    const value = left * cloudPrice(had, 0) + covered * (cloudPrice(displays, 0) - cloudPrice(displays - p.added, 0));
+    return { displays, until: addDays(now, Math.floor(value / cloudPrice(displays, 0))) };
+  }
+
+  /** Сколько экранов и до какого дня будет оплачено: оплаченные дни и дни демо не сгорают. */
+  function termFor(p) {
     const c = store.cloudOf(p.server_id);
     const now = today();
+    if (p.added) return addedTerm(p, c, now);
+    if (c.paid && c.displays > p.displays) {
+      // Счёт на продление выписан до того, как добавили экраны: они остаются, а оплаченный период пересчитывается по цене.
+      const days = daysBetween(c.until, addMonths(c.until, p.months));
+      return { displays: c.displays, until: addDays(c.until, Math.floor((days * cloudPrice(p.displays, 0)) / cloudPrice(c.displays, 0))) };
+    }
     let from = now;
     if (c.paid) {
       from = c.until;
       if (c.displays && c.displays !== p.displays && from > now) {
         // Счёт выписан до смены числа экранов: остаток пересчитывается по цене, иначе лишние экраны достались бы даром.
-        const left = (Date.parse(from) - Date.parse(now)) / DAY;
-        const days = Math.floor((left * cloudPrice(c.displays, 0)) / cloudPrice(p.displays, 0));
-        from = new Date(Date.parse(now) + days * DAY).toISOString().slice(0, 10);
+        from = addDays(now, Math.floor((daysBetween(now, from) * cloudPrice(c.displays, 0)) / cloudPrice(p.displays, 0)));
       }
     } else {
       const demo = store.demos?.bonus(p.server_id)?.until?.slice(0, 10);
       if (demo > now) from = demo;
     }
-    return addMonths(from, p.months);
+    return { displays: p.displays, until: addMonths(from, p.months) };
   }
 
-  /** Деньги пришли: продлевает тариф. Повторные уведомления о том же платеже ничего не меняют. */
+  /** Деньги пришли: продлевает тариф или добавляет экраны. Повторные уведомления о том же платеже ничего не меняют. */
   function settle(id) {
     db.exec('BEGIN IMMEDIATE');
     try {
       const p = byId(id);
       if (p.status !== 'paid' && p.status !== 'refunded') {
-        const until = untilFor(p);
+        const { displays, until } = termFor(p);
         // Продавец мог удалить сервер из списка, пока шёл платёж: оплаченный тариф не должен пропасть.
         db.prepare("INSERT INTO servers (server_id, last_seen, cloud) VALUES (?, datetime('now'), 1) ON CONFLICT(server_id) DO NOTHING").run(p.server_id);
-        db.prepare('UPDATE servers SET tariff_displays = ?, tariff_gb = ?, tariff_until = ? WHERE server_id = ?').run(p.displays, cloudGb(p.displays), until, p.server_id);
+        db.prepare('UPDATE servers SET tariff_displays = ?, tariff_gb = ?, tariff_until = ? WHERE server_id = ?').run(displays, cloudGb(displays), until, p.server_id);
         db.prepare("UPDATE payments SET status = 'paid', until = ?, paid_at = ? WHERE id = ?").run(until, new Date(clock()).toISOString(), id);
         store.demos?.markPaid(p.server_id);
-        log(`server:${p.server_id}`, 'payment', `${rub(p.amount)}, ${screens(p.displays)}, ${period(p.months)}: оплачено до ${ruDay(until)}`);
+        log(`server:${p.server_id}`, 'payment', `${rub(p.amount)}, ${what(p)}: оплачено ${screens(displays)} до ${ruDay(until)}`);
       }
       db.exec('COMMIT');
     } catch (e) {
@@ -169,14 +235,14 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
   function apply(p, { Status, Amount }) {
     if (Status === 'CONFIRMED') {
       if (Number(Amount) !== p.amount) {
-        app.log.error(`Платёж ${p.id}: банк назвал сумму ${Amount}, ожидалось ${p.amount}. Тариф не продлён`);
+        app.log.error(`Платёж ${p.id}: банк назвал сумму ${Amount}, ожидалось ${p.amount}. Тариф не изменён`);
         return;
       }
       settle(p.id);
     } else if (REFUNDED.includes(Status)) {
       // Срок сам не сокращается: что делать с тарифом после возврата, решает продавец.
       if (db.prepare("UPDATE payments SET status = 'refunded' WHERE id = ? AND status = 'paid'").run(p.id).changes) {
-        log(`server:${p.server_id}`, 'payment-refund', `возврат по платежу ${rub(p.amount)}. Срок тарифа не изменён`);
+        log(`server:${p.server_id}`, 'payment-refund', `возврат по платежу ${rub(p.amount)}. Тариф не изменён`);
       }
     } else if (FAILED.includes(Status)) {
       db.prepare("UPDATE payments SET status = 'failed' WHERE id = ? AND status = 'new'").run(p.id);
@@ -192,7 +258,7 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     if (!limit(req.ip)) throw new PortalError(429, 'Слишком много запросов. Повторите через минуту');
   };
 
-  // { serverId, displays } → цены для карточки «Подписка». enabled — карта и СБП, invoice — счёт для организаций и ИП.
+  // { serverId, displays, add } → цены для карточки «Подписка». add — доплата за столько новых экранов или null. enabled — карта и СБП, invoice — счёт для организаций и ИП.
   app.post('/api/pay/offer', async (req) => {
     limited(req);
     const invoice = invoices();
@@ -203,28 +269,27 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     return {
       ok: true, enabled, invoice, test: enabled && test, displays, fixed, minDisplays: CLOUD.minDisplays, maxDisplays: CLOUD.maxDisplays, yearDiscount: CLOUD.yearDiscount,
       storageGb: cloudGb(displays) + storageKeys(serverId), month: price(serverId, displays, 1), year: price(serverId, displays, 12),
+      add: addition(serverId, req.body?.add ?? 1),
     };
   });
 
-  // { serverId, displays, months: 1 | 12, email, returnUrl } → { url } — страница оплаты банка.
+  // { serverId, displays, months: 1 | 12, email, returnUrl } или add вместо displays и months → { url } — страница оплаты банка.
   app.post('/api/pay/start', async (req) => {
     limited(req);
     if (!enabled) throw new PortalError(409, 'Оплата на сайте пока не подключена. Напишите на info@tveasy.ru');
     const b = req.body || {};
     const serverId = normalizeServerId(b.serverId);
     if (!serverId) throw new PortalError(400, 'Неверный номер сервера');
-    const months = termOf(b.months);
     const email = normalizeEmail(b.email);
     if (!email) throw new PortalError(400, 'Укажите почту для чека');
     if (isExampleEmail(email)) throw new PortalError(400, exampleEmailError(email));
-    const { displays } = displaysFor(serverId, b.displays);
-    const amount = price(serverId, displays, months) * 100;
+    const { displays, months, amount, added, until } = order(serverId, b);
     const id = crypto.randomBytes(16).toString('hex');
     // На странице после оплаты даём ссылку только на свои облачные серверы.
     const returnUrl = /^https:\/\/[a-z0-9-]+\.tveasy\.ru\/?$/.test(b.returnUrl ?? '') ? b.returnUrl : null;
-    const name = `Подписка TVEasy: ${screens(displays)}, ${period(months)}`;
-    db.prepare('INSERT INTO payments (id, server_id, displays, months, amount, email, return_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, serverId, displays, months, amount, email, returnUrl, new Date(clock()).toISOString());
+    const name = `Подписка TVEasy: ${what({ displays, months, added, until })}`;
+    db.prepare('INSERT INTO payments (id, server_id, displays, months, amount, email, return_url, created_at, added, add_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, serverId, displays, months, amount, email, returnUrl, new Date(clock()).toISOString(), added, until);
     try {
       const r = await bank('Init', {
         OrderId: id, Amount: amount, Description: name, PayType: 'O',
@@ -241,14 +306,13 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     }
   });
 
-  // { serverId, displays, months, buyer, inn, kpp, email } → { number, url } — счёт в PDF.
+  // { serverId, displays, months, buyer, inn, kpp, email } или add вместо displays и months → { number, url } — счёт в PDF.
   app.post('/api/pay/invoice', async (req) => {
     limited(req);
     if (!invoices()) throw new PortalError(409, 'Счета пока не подключены. Напишите на info@tveasy.ru');
     const b = req.body || {};
     const serverId = normalizeServerId(b.serverId);
     if (!serverId) throw new PortalError(400, 'Неверный номер сервера');
-    const months = termOf(b.months);
     const buyer = clean(b.buyer, 200);
     const inn = clean(b.inn, 20);
     const kpp = clean(b.kpp, 20);
@@ -258,19 +322,18 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     if (kpp && (inn.length === 12 || !/^\d{4}[\dA-Z]{2}\d{3}$/.test(kpp))) throw new PortalError(400, 'Проверьте КПП: 9 знаков, у ИП его нет');
     if (!email) throw new PortalError(400, 'Укажите почту');
     if (isExampleEmail(email)) throw new PortalError(400, exampleEmailError(email));
-    const { displays } = displaysFor(serverId, b.displays);
-    const amount = price(serverId, displays, months) * 100;
+    const { displays, months, amount, added, until } = order(serverId, b);
     const open = db.prepare("SELECT * FROM payments WHERE server_id = ? AND number IS NOT NULL AND status = 'new'").all(serverId);
     // Повторный запрос с теми же данными отдаёт тот же счёт.
-    let p = open.find((o) => o.displays === displays && o.months === months && o.amount === amount && o.buyer === buyer && o.inn === inn && o.kpp === kpp);
+    let p = open.find((o) => o.displays === displays && o.months === months && o.amount === amount && o.added === added && o.add_until === until && o.buyer === buyer && o.inn === inn && o.kpp === kpp);
     if (!p) {
       if (open.length >= MAX_OPEN_INVOICES) throw new PortalError(429, 'Слишком много неоплаченных счетов. Напишите на info@tveasy.ru');
       const id = crypto.randomBytes(16).toString('hex');
-      db.prepare(`INSERT INTO payments (id, server_id, displays, months, amount, email, created_at, buyer, inn, kpp, number)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT coalesce(max(number), 0) + 1 FROM payments))`)
-        .run(id, serverId, displays, months, amount, email, new Date(clock()).toISOString(), buyer, inn, kpp);
+      db.prepare(`INSERT INTO payments (id, server_id, displays, months, amount, email, created_at, buyer, inn, kpp, added, add_until, number)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT coalesce(max(number), 0) + 1 FROM payments))`)
+        .run(id, serverId, displays, months, amount, email, new Date(clock()).toISOString(), buyer, inn, kpp, added, until);
       p = byId(id);
-      log(`server:${serverId}`, 'invoice', `счёт № ${p.number}, ${buyer}, ${rub(amount)}, ${screens(displays)}, ${period(months)}`);
+      log(`server:${serverId}`, 'invoice', `счёт № ${p.number}, ${buyer}, ${rub(amount)}, ${what(p)}`);
     }
     return { ok: true, number: p.number, amount: p.amount / 100, url: `${base || `${req.protocol}://${req.host}`}/pay/${p.id}/invoice.pdf` };
   });
@@ -281,7 +344,7 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     if (!p?.number || !invoices()) throw new PortalError(404, 'Счёт не найден');
     const pdf = await invoicePdf({
       seller: seller(), buyer: { name: p.buyer, inn: p.inn, kpp: p.kpp },
-      invoice: { number: p.number, date: new Date(p.created_at), title: `Подписка на облачный сервер TVEasy: ${screens(p.displays)}, ${period(p.months)}`, amount: p.amount / 100 },
+      invoice: { number: p.number, date: new Date(p.created_at), title: `Подписка на облачный сервер TVEasy: ${what(p)}`, added: !!p.added, amount: p.amount / 100 },
     });
     return reply.type('application/pdf').header('Cache-Control', 'no-store').header('Content-Disposition', `inline; filename="tveasy-invoice-${p.number}.pdf"`).send(pdf);
   });
@@ -309,7 +372,7 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     p = byId(p.id);
     const back = p.return_url ? `<p><a href="${esc(p.return_url)}">Вернуться в админку</a></p>` : '<p class="muted">Вернитесь в админку своего сервера.</p>';
     const [title, body] = {
-      paid: ['Оплата прошла', `<p>Подписка оплачена до ${esc(ruDay(p.until ?? today()))}. Экраны получат обновление в течение нескольких минут.</p>`],
+      paid: ['Оплата прошла', `<p>${p.added ? `Добавлено: ${screens(p.added)}. ` : ''}Подписка оплачена до ${esc(ruDay(p.until ?? today()))}. ${p.added ? 'Сервер' : 'Экраны'} ${p.added ? 'получит' : 'получат'} обновление в течение нескольких минут.</p>`],
       refunded: ['Платёж возвращён', '<p>Деньги возвращены. Если у вас есть вопросы, напишите на <a href="mailto:info@tveasy.ru">info@tveasy.ru</a>.</p>'],
       failed: ['Оплата не прошла', '<p>Деньги не списаны. Попробуйте ещё раз из раздела «Настройки».</p>'],
       new: ['Проверяем оплату', '<p>Банк ещё не подтвердил платёж. Страница обновится сама. Если вы не платили, просто вернитесь назад.</p>'],
@@ -325,11 +388,11 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
     if (p.status !== 'new') throw new PortalError(409, 'Счёт уже оплачен или отменён');
     return p;
   };
-  // Деньги по счёту пришли: срок продлевается.
+  // Деньги по счёту пришли: срок продлевается или добавляются экраны.
   app.post('/api/admin/payments/:id/paid', async (req) => {
     const p = openInvoice(req.params.id);
     settle(p.id);
-    return { until: byId(p.id).until };
+    return { until: byId(p.id).until, displays: store.cloudOf(p.server_id).displays };
   });
   app.post('/api/admin/payments/:id/cancel', async (req) => {
     const p = openInvoice(req.params.id);
@@ -362,7 +425,7 @@ export function registerPayments(app, store, { page, esc, clock, publicUrl, sett
   });
 
   app.get('/api/admin/payments', async () =>
-    db.prepare(`SELECT p.id, p.server_id AS serverId, p.displays, p.months, p.amount, p.email, p.status, p.until, p.created_at AS createdAt, p.paid_at AS paidAt, p.number, p.buyer, p.inn,
+    db.prepare(`SELECT p.id, p.server_id AS serverId, p.displays, p.months, p.amount, p.email, p.status, p.until, p.created_at AS createdAt, p.paid_at AS paidAt, p.number, p.buyer, p.inn, p.added, p.add_until AS addUntil,
                        s.customer_id AS customerId, cu.name AS customer, cu.number AS customerNumber
                 FROM payments p LEFT JOIN servers s ON s.server_id = p.server_id LEFT JOIN customers cu ON cu.id = s.customer_id
                 WHERE p.status IN ('paid', 'refunded') OR (p.number IS NOT NULL AND p.status = 'new')

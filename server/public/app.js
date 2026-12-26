@@ -2367,6 +2367,7 @@ async function viewSettings(view) {
   cards.license = `
     ${subscription ? subscriptionCard(subscription, isOwner) : ''}
     ${lic && isOwner ? licenseCard(lic) : ''}
+    ${lic && !lic.cloud && isOwner ? '<section class="card" id="buy-card"><h2>Купить экраны</h2><div id="pay"></div></section>' : ''}
     ${space ? storageCard(space, isOwner) : ''}`;
   cards.look = `
     <section class="card">
@@ -2479,7 +2480,7 @@ async function viewSettings(view) {
     }
   };
   if ($('#license-card', view)) bindLicenseCard(view);
-  if (subscription && isOwner) bindPay(view);
+  if (isOwner && lic) bindPay(view, lic);
   const clean = $('#storage-clean', view);
   if (clean) clean.onclick = safe(async () => {
     if (await askCleanup({ need: space.limit == null ? 0 : Math.max(0, space.used - space.limit) })) route();
@@ -2620,19 +2621,28 @@ function subscriptionCard(s, isOwner) {
 
 const fmtRub = (n) => `${n.toLocaleString('ru-RU')}&nbsp;₽`;
 
-/** Форма продления и доплаты за новые экраны: картой или по счёту, что подключено на портале. Если ничего или портал недоступен, остаются почта и телефон. */
-async function bindPay(view) {
+const buyText = (serverId) => `Чтобы купить экраны, напишите на
+  <a href="mailto:info@tveasy.ru?subject=${encodeURIComponent(`Экраны TVEasy для сервера ${serverId}`)}">info@tveasy.ru</a>,
+  сколько их нужно, или позвоните: <a href="tel:+79062581714">8&nbsp;906&nbsp;258-17-14</a>. Мы пришлём счёт, а после оплаты код активации. Он действует и на сервере без интернета.`;
+
+/**
+ * Форма оплаты: картой или по счёту, что подключено на портале. В облаке — продление и доплата за новые экраны, на своём сервере —
+ * экраны навсегда. Если ничего не подключено или портал недоступен, остаются почта и телефон.
+ */
+async function bindPay(view, lic) {
   const box = $('#pay', view);
   if (!box) return;
-  const contacts = `<p class="muted small">${payText()} После оплаты новый срок появится здесь в течение часа.</p>`;
+  const own = !lic.cloud;
   let o = await api('/license/pay/offer', { method: 'POST', body: {} }).catch(() => null);
+  const contacts = `<p class="muted small">${!own ? `${payText()} После оплаты новый срок появится здесь в течение часа.`
+    : `${o ? '' : 'Сервер не смог получить цену с портала TVEasy, поэтому счёт здесь пока недоступен. '}${buyText(lic.serverId)}`}</p>`;
   if (!o?.enabled && !o?.invoice) {
     box.innerHTML = contacts;
     return;
   }
   const was = o.lastInvoice ?? o.lastAddInvoice ?? {};
-  box.innerHTML = `
-    <form id="pay-form" class="pay-form">
+  const what = own ? `<label class="fld">Сколько экранов купить
+        <input name="add" type="number" min="1" max="${o.add.max}" value="${o.add.added}" required></label>` : `
       ${o.add ? `<fieldset class="pay-terms"><legend>Что оплатить</legend>
         <label><input type="radio" name="what" value="renew" checked><span>Продлить подписку</span></label>
         <label><input type="radio" name="what" value="add"><span>Добавить экраны</span></label>
@@ -2644,7 +2654,10 @@ async function bindPay(view) {
       <fieldset class="pay-terms" data-renew><legend>Срок</legend>
         <label><input type="radio" name="months" value="12" checked><span>Год <em>скидка ${o.yearDiscount}%</em></span><b data-year></b></label>
         <label><input type="radio" name="months" value="1"><span>Месяц</span><b data-month></b></label>
-      </fieldset>
+      </fieldset>`;
+  box.innerHTML = `
+    <form id="pay-form" class="pay-form">
+      ${what}
       ${o.enabled && o.invoice ? `<fieldset class="pay-terms"><legend>Как оплатить</legend>
         <label><input type="radio" name="method" value="card" checked><span>Картой или по СБП</span></label>
         <label><input type="radio" name="method" value="invoice"><span>По счёту, для организаций и ИП</span></label>
@@ -2665,7 +2678,7 @@ async function bindPay(view) {
   const error = $('[data-error]', f);
   const button = $('[data-submit]', f);
   const byInvoice = () => (f.elements.method ? f.elements.method.value === 'invoice' : !o.enabled);
-  const adding = () => f.elements.what?.value === 'add';
+  const adding = () => own || f.elements.what?.value === 'add';
   const method = () => {
     const buyer = $('[data-buyer]', f);
     if (buyer) buyer.hidden = buyer.disabled = !byInvoice(); // скрытые поля не мешают отправке
@@ -2677,13 +2690,18 @@ async function bindPay(view) {
     el.hidden = false;
     el.innerHTML = `<b>Счёт № ${i.number} на ${fmtRub(i.amount)}</b>
       <a href="${esc(i.url)}" target="_blank" rel="noopener">Скачать PDF</a>
-      <span class="muted small">Оплатите его с расчётного счёта организации или ИП. ${adding() ? 'Экраны добавятся' : 'Подписка продлится'}, когда мы получим деньги: обычно это 1–2 рабочих дня.</span>`;
+      <span class="muted small">Оплатите его с расчётного счёта организации или ИП. ${adding() ? 'Экраны добавятся' : 'Подписка продлится'}, когда мы получим деньги: обычно это 1–2 рабочих дня.${own ? ' Код вводить не нужно, но сервер должен быть подключён к интернету.' : ''}</span>`;
   };
   const show = () => {
+    const test = o.test ? '<b>Тестовый режим: деньги не списываются.</b>' : '';
+    if (own) {
+      $('[data-note]', f).innerHTML = `<b class="pay-sum">${fmtRub(o.add.price)}</b>
+        ${o.add.added} × ${fmtRub(o.add.unit)}, один раз и навсегда. Всего станет экранов: ${o.add.displays}. ${test}`;
+      return;
+    }
     $('[data-year]', f).innerHTML = fmtRub(o.year);
     $('[data-month]', f).innerHTML = fmtRub(o.month);
     const n = Number(f.displays.value);
-    const test = o.test ? '<b>Тестовый режим: деньги не списываются.</b>' : '';
     $('[data-note]', f).innerHTML = adding() ? `<b class="pay-sum">Доплата ${fmtRub(o.add.price)}</b>
       За оставшееся время, до ${esc(ruDay(o.add.until))}. Срок подписки не изменится.
       Всего станет экранов: ${o.add.displays}, место для файлов: ${o.add.storageGb} ГБ. ${test}` : `Место для файлов: ${o.storageGb} ГБ. ${o.fixed
@@ -2716,7 +2734,7 @@ async function bindPay(view) {
     timer = setTimeout(async () => {
       const id = ++last;
       try {
-        const next = await api('/license/pay/offer', { method: 'POST', body: { displays: Number(f.displays.value), ...(adding() && { add: Number(f.add.value) }) } });
+        const next = await api('/license/pay/offer', { method: 'POST', body: { ...(!own && { displays: Number(f.displays.value) }), ...(adding() && { add: Number(f.add.value) }) } });
         if (id !== last) return;
         o = next;
         error.textContent = '';
@@ -2727,7 +2745,7 @@ async function bindPay(view) {
       }
     }, 300);
   };
-  f.displays.oninput = reprice;
+  if (f.displays) f.displays.oninput = reprice;
   f.elements.what?.forEach((r) => (r.onchange = () => { mode(); reprice(); }));
   if (f.add) f.add.oninput = reprice;
   f.onsubmit = async (e) => {
@@ -2759,7 +2777,7 @@ function overText(n, o) {
     ? 'Экраны, добавленные последними, показывают последний плейлист без обновлений.'
     : `До ${esc(fmtDateTime(new Date(o.freezeAt)))} все работают как обычно, потом экраны, добавленные последними, перестанут получать обновления.`}
     ${licenseAlert ? 'Причина и что сделать: Настройки → Лицензия.'
-      : `${subscription ? 'Оплатите подписку или ещё экраны в Настройках → Подписка' : 'Добавьте лицензии'} или удалите лишние экраны.`}`;
+      : `${subscription ? 'Оплатите подписку или ещё экраны в Настройках → Подписка' : 'Купите ещё экраны в Настройках → Лицензия'} или удалите лишние экраны.`}`;
 }
 
 function licenseCard(lic) {
@@ -2783,7 +2801,7 @@ function licenseCard(lic) {
           <ul>${l.codes.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ul>
           <p class="muted small">Сохраните коды: по любому из них лицензии переносятся на новый сервер.</p></details>` : ''}`
         : `<p class="muted small">Бесплатный режим: ${lic.maxDisplays} экран без лицензии. Чтобы подключить больше экранов,
-          введите код активации.</p>`}
+          ${lic.cloud ? '' : 'купите их ниже, в карточке «Купить экраны», или '}введите код активации.</p>`}
       ${lic.problem ? `<p class="error">Файл лицензии не принят: ${esc(lic.problem)}</p>` : ''}
       ${copyBlock(lic)}
       ${l ? confirmLine(lic) : ''}

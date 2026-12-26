@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +27,7 @@ async function start(t, settings = {}) {
     if (url.endsWith('/Init')) return Response.json({ Success: true, PaymentId: String(++n), PaymentURL: `https://pay.example/${n}` });
     return Response.json({ Success: true, ErrorCode: '0', ...(states[b.PaymentId] ?? { Status: 'FORM_SHOWED', Amount: 1 }) });
   };
-  const { app, store, checkPayments } = await buildPortal({
+  const { app, store, signingKey, checkPayments } = await buildPortal({
     dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'pay-')), adminLogin: 'owner', adminPassword: 'pw', publicUrl: 'https://portal.example.ru/',
     payments: { settings: { terminalKey: TERMINAL, password: PASSWORD, receipt: true, taxation: 'usn_income', tax: 'none', ...settings }, fetchImpl },
   });
@@ -46,7 +47,7 @@ async function start(t, settings = {}) {
   };
   const tariff = () => { const c = store.cloudOf(SERVER); return [c.displays, c.until]; };
   const setTariff = (displays, until) => store.db.prepare('UPDATE servers SET tariff_displays = ?, tariff_gb = 10, tariff_until = ? WHERE server_id = ?').run(displays, until, SERVER);
-  return { app, store, post, pay, notify, tariff, setTariff, sent, states, checkPayments, break: (v) => (broken = v) };
+  return { app, store, signingKey, post, pay, notify, tariff, setTariff, sent, states, checkPayments, break: (v) => (broken = v) };
 }
 
 test('подпись совпадает с настоящим уведомлением Т-Банка', () => {
@@ -309,4 +310,73 @@ test('счёт для организации: реквизиты, PDF, отме�
 
   assert.equal((await admin('PUT', '/seller', {})).status, 200);
   assert.equal((await ask()).status, 409, 'реквизиты очищены: счета выключены');
+});
+
+test('свой сервер покупает экраны навсегда: счёт, «Деньги пришли», экраны без ввода ключа', async (t) => {
+  const p = await start(t);
+  const { token } = (await p.post('/api/admin/login', { login: 'owner', password: 'pw' })).data;
+  const admin = async (method, url, payload) => {
+    const r = await p.app.inject({ method, url: `/api/admin${url}`, payload, headers: { authorization: `Bearer ${token}` } });
+    return { status: r.statusCode, data: r.json() };
+  };
+  const account = [...Array(10).keys()].map((d) => `40802810${d}00000000001`).find((a) => validAccount(a, REQUISITES.bik));
+  await admin('PUT', '/seller', { ...REQUISITES, account });
+
+  const { createLicense } = await import('../../server/src/license.js');
+  const serverId = '00112233445566aa';
+  process.env.LICENSE_PORTAL_URL = 'https://portal.example.ru';
+  t.after(() => delete process.env.LICENSE_PORTAL_URL);
+  let online = true;
+  const lic = createLicense({
+    dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'own-')), serverId, proof: 'a'.repeat(64), log: {},
+    keys: [crypto.createPublicKey({ key: Buffer.from(p.signingKey.publicKey, 'base64url'), format: 'der', type: 'spki' })],
+    fetchImpl: async (url, { body }) => {
+      if (!online) throw new Error('нет сети');
+      const r = await p.app.inject({ method: 'POST', url: new URL(url).pathname, payload: JSON.parse(body) });
+      return new Response(r.body, { status: r.statusCode });
+    },
+  });
+  const buyer = { buyer: 'ООО «Ромашка»', inn: '7707083893', kpp: '770701001', email: 'a@b.ru' };
+
+  const offer = await lic.payOffer(undefined, 4);
+  assert.deepEqual([offer.own, offer.invoice, offer.add], [true, true, { added: 4, displays: 5, max: 1000, unit: 2000, price: 8000 }]);
+  assert.equal(await lic.refresh(), false, 'до покупки бесплатный сервер портал не спрашивает');
+  online = false;
+  await assert.rejects(lic.payInvoice({ add: 4, ...buyer }), /Нет связи/);
+  online = true;
+  const invoice = await lic.payInvoice({ add: 4, ...buyer });
+  assert.equal(invoice.amount, 8000);
+  assert.equal((await lic.payInvoice({ add: 4, ...buyer })).url, invoice.url, 'повторный запрос отдаёт тот же счёт');
+  assert.equal((await p.app.inject(new URL(invoice.url).pathname)).rawPayload.subarray(0, 5).toString(), '%PDF-');
+  await lic.refresh();
+  assert.equal(lic.maxDisplays, 1, 'счёт сам ничего не добавляет');
+
+  const id = new URL(invoice.url).pathname.split('/')[2];
+  assert.deepEqual((await admin('POST', `/payments/${id}/paid`)).data, { until: null, displays: 5 });
+  assert.equal((await admin('POST', `/payments/${id}/paid`)).status, 409, 'второй раз не добавляет');
+  await lic.refresh();
+  assert.equal(lic.maxDisplays, 5);
+  assert.equal(lic.cloud, false);
+  const [key] = (await admin('GET', '/codes')).data;
+  assert.deepEqual([key.displays, key.status, key.serverId, key.basis], [4, 'active', serverId, `Счёт № ${invoice.number}, ООО «Ромашка»`]);
+
+  // Картой: после уведомления банка так же, повтор не добавляет второй раз.
+  await lic.payStart({ add: 2, email: 'a@b.ru' });
+  const init = p.sent.at(-1);
+  assert.equal(init.Amount, 400_000);
+  assert.match(init.Description, /^Лицензия TVEasy для своего сервера: 2 экрана, бессрочно$/);
+  await p.notify(init);
+  await p.notify(init);
+  assert.match((await p.app.inject(`/pay/${init.OrderId}`)).body, /Куплено: 2 экрана, бессрочно/);
+  await lic.refresh();
+  assert.equal(lic.maxDisplays, 7);
+
+  for (const add of [0, 1.5, 1001, 'x', undefined]) await assert.rejects(lic.payInvoice({ add, ...buyer }), /Купить можно/);
+  assert.equal((await p.post('/api/pay/invoice', { serverId: SERVER, cloud: false, add: 1, ...buyer })).status, 409, 'облачный сервер не покупает экраны навсегда');
+
+  // Пока шли деньги, сервер стал облачным: ключ не теряется, но в облаке не действует.
+  const late = await lic.payInvoice({ add: 3, ...buyer });
+  await p.post('/api/license', { serverId, cloud: true });
+  await admin('POST', `/payments/${new URL(late.url).pathname.split('/')[2]}/paid`);
+  assert.deepEqual((await admin('GET', '/codes')).data.map((c) => [c.displays, c.status])[0], [3, 'new']);
 });

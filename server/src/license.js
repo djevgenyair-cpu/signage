@@ -230,6 +230,14 @@ export function createLicense({ dataDir, serverId, proof, cloud = false, now = (
   let lastCheck = null; // последняя сверка лицензии с порталом
   let payment = null; // клиент ушёл платить: { was: срок и экраны до оплаты, deadline, timer }
   const paidFor = () => `${current?.storageUntil} ${current?.maxDisplays}`;
+  /**
+   * Свой сервер перед покупкой забирает лицензию, даже если она бесплатная: портал узнаёт сервер до оплаты, а сервер с этого дня
+   * сверяется с порталом раз в час и сам получит купленные экраны.
+   */
+  async function beforeOrder(self) {
+    if (!portalUrl()) throw new Error('Связь с порталом отключена (LICENSE_PORTAL_URL)');
+    if (!cloud) await self.refresh({ first: true });
+  }
   const donePaying = () => {
     clearInterval(payment?.timer);
     payment = null;
@@ -361,10 +369,10 @@ export function createLicense({ dataDir, serverId, proof, cloud = false, now = (
      * Обновление лицензии с портала (раз в час): так до сервера доходят перенос ключей на другой
      * сервер и отзыв. Без адреса портала ничего не делает, без лицензии — только на своём сервере
      * клиента: облачный забирает и первую, чтобы демо действовало до первого входа. Ошибки связи не меняют файл.
-     * claim — закрепить лицензию за этим сервером, когда портал нашёл его копию.
+     * first — забрать и первую лицензию своего сервера. claim — закрепить лицензию за этим сервером, когда портал нашёл его копию.
      */
-    async refresh({ claim = false } = {}) {
-      if ((!current && !cloud) || !portalUrl()) return false;
+    async refresh({ claim = false, first = false } = {}) {
+      if ((!current && !cloud && !first) || !portalUrl()) return false;
       const before = this.maxDisplays;
       try {
         await fetchLicense('/api/license', { claim });
@@ -379,19 +387,22 @@ export function createLicense({ dataDir, serverId, proof, cloud = false, now = (
       return true;
     },
 
-    /** Цена продления облачной подписки: { enabled, displays, fixed, month, year, add, … }; add — доплата за столько новых экранов. */
+    /**
+     * Цена продления облачной подписки: { enabled, displays, fixed, month, year, add, … }; add — доплата за столько новых экранов.
+     * На своём сервере подписки нет: { enabled, invoice, own: true, add } — цена add экранов, купленных навсегда.
+     */
     async payOffer(displays, add) {
-      if (!cloud || !portalUrl()) return { enabled: false };
-      return post('/api/pay/offer', { serverId, displays, add });
+      if (!portalUrl()) return { enabled: false };
+      return post('/api/pay/offer', { serverId, cloud, displays, add });
     },
 
     /**
-     * Счёт на продление или на add новых экранов: { url } — страница оплаты банка. Дальше сервер раз в минуту, а при открытии админки сразу
+     * Оплата продления или add новых экранов: { url } — страница оплаты банка. Дальше сервер раз в минуту, а при открытии админки сразу
      * сверяется с порталом, пока не увидит новый срок или число экранов, но не дольше двух часов.
      */
     async payStart({ displays, months, add, email, returnUrl }) {
-      if (!cloud || !portalUrl()) throw new Error('Продлить подписку можно только на облачном сервере');
-      const { url } = await post('/api/pay/start', { serverId, displays, months, add, email, returnUrl });
+      await beforeOrder(this);
+      const { url } = await post('/api/pay/start', { serverId, cloud, displays, months, add, email, returnUrl });
       if (!/^https:\/\//.test(url ?? '')) throw new Error('Портал не вернул страницу оплаты');
       donePaying();
       payment = { was: paidFor(), deadline: Date.now() + 2 * 3600_000, timer: setInterval(() => this.checkPayment(), 60_000) };
@@ -401,8 +412,8 @@ export function createLicense({ dataDir, serverId, proof, cloud = false, now = (
 
     /** Счёт для организации или ИП: { number, amount, url } — ссылка на PDF. */
     async payInvoice({ displays, months, add, email, buyer, inn, kpp }) {
-      if (!cloud || !portalUrl()) throw new Error('Счёт можно получить только на облачном сервере');
-      const { number, amount, url } = await post('/api/pay/invoice', { serverId, displays, months, add, email, buyer, inn, kpp });
+      await beforeOrder(this);
+      const { number, amount, url } = await post('/api/pay/invoice', { serverId, cloud, displays, months, add, email, buyer, inn, kpp });
       if (!/^https?:\/\//.test(url ?? '')) throw new Error('Портал не вернул счёт');
       return { number, amount, url };
     },

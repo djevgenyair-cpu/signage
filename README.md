@@ -89,12 +89,12 @@ site/     сайт tveasy.ru: страница о Плеере и Сервере
 Версия одна на всё — плеер для всех платформ, сервер и установщики — и хранится в файле `VERSION`.
 
 ```bash
-scripts/set-version.sh 0.10.0     # поменять версию везде (pubspec, api.dart, package.json, versionCode Android)
+scripts/set-version.sh 0.11.0     # поменять версию везде (pubspec, api.dart, package.json, versionCode Android)
 scripts/set-version.sh --check    # проверить, что версии совпадают
-git commit -am "Версия 0.10.0" && git push origin HEAD:release/v0.10.0   # собрать и опубликовать выпуск
+git commit -am "Версия 0.11.0" && git push origin HEAD:release/v0.11.0   # собрать и опубликовать выпуск
 ```
 
-Выпуск можно запустить и тегом: `git tag v0.10.0 && git push origin v0.10.0`. Сборка проверяет, что тег
+Выпуск можно запустить и тегом: `git tag v0.11.0 && git push origin v0.11.0`. Сборка проверяет, что тег
 совпадает с `VERSION`, собирает плеер и сервер для всех платформ и публикует их в GitHub Releases.
 
 ## Сервер
@@ -233,7 +233,7 @@ info@tveasy.ru номер сервера: после этого файл с по
 **Server packages** в GitHub Actions и выполните:
 
 ```bash
-sudo apt install ./tveasy-server_0.10.0_amd64.deb
+sudo apt install ./tveasy-server_0.11.0_amd64.deb
 ```
 
 Установщик спросит e-mail (логин) и пароль администратора (пустой пароль — будет создан случайный).
@@ -307,7 +307,7 @@ APK не встанет поверх версии из выпуска. Хран�
 
 ### Android-приставки
 
-Установка: `adb install tveasy-player-0.10.0.apk` или с флешки через файловый менеджер.
+Установка: `adb install tveasy-player-0.11.0.apk` или с флешки через файловый менеджер.
 Релизный APK подписан отладочным ключом — для распространения заведите свой (`android/key.properties`).
 
 **Режим киоска (рекомендуется для вывесок).** Плеер назначается владельцем устройства
@@ -321,7 +321,7 @@ APK не встанет поверх версии из выпуска. Хран�
 аккаунтов Google** (иначе Android откажет):
 
 ```bash
-adb install tveasy-player-0.10.0.apk
+adb install tveasy-player-0.11.0.apk
 adb shell dpm set-device-owner ru.tveasy.player/.TveasyAdminReceiver
 adb shell am start -n ru.tveasy.player/.MainActivity
 ```

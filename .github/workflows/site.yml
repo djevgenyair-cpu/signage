@@ -38,12 +38,7 @@ jobs:
           context: site
           platforms: linux/amd64,linux/arm64
           push: true
-          # tvizion-site и signage-site — прежние имена: на них настроены уже установленные контейнеры.
           tags: |
             ${{ steps.name.outputs.base }}/tveasy-site:latest
             ${{ steps.name.outputs.base }}/tveasy-site:${{ github.sha }}
-            ${{ steps.name.outputs.base }}/tvizion-site:latest
-            ${{ steps.name.outputs.base }}/tvizion-site:${{ github.sha }}
-            ${{ steps.name.outputs.base }}/signage-site:latest
-            ${{ steps.name.outputs.base }}/signage-site:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}

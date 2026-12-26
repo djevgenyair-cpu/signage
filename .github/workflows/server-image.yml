@@ -91,12 +91,7 @@ jobs:
           context: server
           platforms: linux/amd64,linux/arm64
           push: true
-          # tvizion-server и signage-server — прежние имена: на них настроены уже установленные контейнеры.
           tags: |
             ${{ steps.name.outputs.base }}/tveasy-server:latest
             ${{ steps.name.outputs.base }}/tveasy-server:${{ github.sha }}
-            ${{ steps.name.outputs.base }}/tvizion-server:latest
-            ${{ steps.name.outputs.base }}/tvizion-server:${{ github.sha }}
-            ${{ steps.name.outputs.base }}/signage-server:latest
-            ${{ steps.name.outputs.base }}/signage-server:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}

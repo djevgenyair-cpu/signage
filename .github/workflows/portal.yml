@@ -44,12 +44,7 @@ jobs:
           context: portal
           platforms: linux/amd64,linux/arm64
           push: true
-          # tvizion-portal и signage-portal — прежние имена: на них настроены уже установленные контейнеры.
           tags: |
             ${{ steps.name.outputs.base }}/tveasy-portal:latest
             ${{ steps.name.outputs.base }}/tveasy-portal:${{ github.sha }}
-            ${{ steps.name.outputs.base }}/tvizion-portal:latest
-            ${{ steps.name.outputs.base }}/tvizion-portal:${{ github.sha }}
-            ${{ steps.name.outputs.base }}/signage-portal:latest
-            ${{ steps.name.outputs.base }}/signage-portal:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}

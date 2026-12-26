@@ -23,8 +23,8 @@
 - **Плеер** не изменился, кроме номера версии: плееры 0.8.0 и 0.9.0 обновлять не обязательно. С 0.7.0 обновите и плееры.
 
 Если обновляетесь с 0.8.0 или 0.7.0, посмотрите также, что нового
-[в 0.9.0](https://github.com/djevgenyair-cpu/signage/releases/tag/v0.9.0) и
-[в 0.8.0](https://github.com/djevgenyair-cpu/signage/releases/tag/v0.8.0).
+[в 0.9.0](https://github.com/djevgenyair-cpu/tveasy/releases/tag/v0.9.0) и
+[в 0.8.0](https://github.com/djevgenyair-cpu/tveasy/releases/tag/v0.8.0).
 
 ## Плеер
 

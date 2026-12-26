@@ -16,7 +16,7 @@
 ## 1. Скачать файлы
 
 Все файлы лежат в выпуске на GitHub:
-**https://github.com/djevgenyair-cpu/signage/releases/latest**
+**https://github.com/djevgenyair-cpu/tveasy/releases/latest**
 
 Узнайте архитектуру компьютера:
 
@@ -36,7 +36,7 @@ dpkg --print-architecture      # amd64 или arm64
 ```bash
 V=0.10.0
 ARCH=$(dpkg --print-architecture)
-BASE=https://github.com/djevgenyair-cpu/signage/releases/download/v$V
+BASE=https://github.com/djevgenyair-cpu/tveasy/releases/download/v$V
 
 wget "$BASE/tveasy-server_${V}_${ARCH}.deb"   # для сервера
 wget "$BASE/tveasy-player_${V}_${ARCH}.deb"   # для плеера

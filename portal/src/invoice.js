@@ -47,7 +47,7 @@ const money = (rubles) => `${rubles.toLocaleString('ru-RU')},00`;
 
 /**
  * PDF счёта. seller: { name, inn, ogrnip, address, bank, bik, account, corr, contacts }; buyer: { name, inn, kpp };
- * invoice: { number, date: Date, title, amount: рубли }. → Buffer
+ * invoice: { number, date: Date, title, added: добавляются экраны, amount: рубли }. → Buffer
  */
 export function invoicePdf({ seller, buyer, invoice }) {
   const date = invoice.date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: process.env.TZ || 'Europe/Moscow' });
@@ -102,7 +102,7 @@ export function invoicePdf({ seller, buyer, invoice }) {
   }
   y = text(`Всего к оплате: ${rublesInWords(invoice.amount)}, без НДС.`, left, y + 10, width, { bold: true });
   y = text(`Назначение платежа: Оплата по счёту № ${invoice.number} от ${invoice.date.toLocaleDateString('ru-RU', { timeZone: process.env.TZ || 'Europe/Moscow' })}, ${invoice.title}. Без НДС.`, left, y + 14, width);
-  y = text('Оплата только с расчётного счёта организации или индивидуального предпринимателя. Подписка продлевается после поступления денег.', left, y + 8, width);
+  y = text('Оплата только с расчётного счёта организации или индивидуального предпринимателя. ' + (invoice.added ? 'Экраны добавляются' : 'Подписка продлевается') + ' после поступления денег.', left, y + 8, width);
   doc.moveTo(left, y + 14).lineTo(left + width, y + 14).lineWidth(1.5).stroke();
   y += 44;
   text('Поставщик', left, y, 80, { bold: true });

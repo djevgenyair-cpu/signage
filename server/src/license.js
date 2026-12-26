@@ -228,7 +228,8 @@ export function createLicense({ dataDir, serverId, proof, cloud = false, now = (
   let account = null;
   let pending = null; // { email, password, until }
   let lastCheck = null; // последняя сверка лицензии с порталом
-  let payment = null; // клиент ушёл платить: { until: срок до оплаты, deadline, timer }
+  let payment = null; // клиент ушёл платить: { was: срок и экраны до оплаты, deadline, timer }
+  const paidFor = () => `${current?.storageUntil} ${current?.maxDisplays}`;
   const donePaying = () => {
     clearInterval(payment?.timer);
     payment = null;
@@ -378,30 +379,30 @@ export function createLicense({ dataDir, serverId, proof, cloud = false, now = (
       return true;
     },
 
-    /** Цена продления облачной подписки: { enabled, displays, fixed, month, year, … }. */
-    async payOffer(displays) {
+    /** Цена продления облачной подписки: { enabled, displays, fixed, month, year, add, … }; add — доплата за столько новых экранов. */
+    async payOffer(displays, add) {
       if (!cloud || !portalUrl()) return { enabled: false };
-      return post('/api/pay/offer', { serverId, displays });
+      return post('/api/pay/offer', { serverId, displays, add });
     },
 
     /**
-     * Счёт на продление: { url } — страница оплаты банка. Дальше сервер раз в минуту, а при открытии админки сразу
-     * сверяется с порталом, пока не увидит новый срок, но не дольше двух часов.
+     * Счёт на продление или на add новых экранов: { url } — страница оплаты банка. Дальше сервер раз в минуту, а при открытии админки сразу
+     * сверяется с порталом, пока не увидит новый срок или число экранов, но не дольше двух часов.
      */
-    async payStart({ displays, months, email, returnUrl }) {
+    async payStart({ displays, months, add, email, returnUrl }) {
       if (!cloud || !portalUrl()) throw new Error('Продлить подписку можно только на облачном сервере');
-      const { url } = await post('/api/pay/start', { serverId, displays, months, email, returnUrl });
+      const { url } = await post('/api/pay/start', { serverId, displays, months, add, email, returnUrl });
       if (!/^https:\/\//.test(url ?? '')) throw new Error('Портал не вернул страницу оплаты');
       donePaying();
-      payment = { until: current?.storageUntil ?? null, deadline: Date.now() + 2 * 3600_000, timer: setInterval(() => this.checkPayment(), 60_000) };
+      payment = { was: paidFor(), deadline: Date.now() + 2 * 3600_000, timer: setInterval(() => this.checkPayment(), 60_000) };
       payment.timer.unref();
       return { url };
     },
 
     /** Счёт для организации или ИП: { number, amount, url } — ссылка на PDF. */
-    async payInvoice({ displays, months, email, buyer, inn, kpp }) {
+    async payInvoice({ displays, months, add, email, buyer, inn, kpp }) {
       if (!cloud || !portalUrl()) throw new Error('Счёт можно получить только на облачном сервере');
-      const { number, amount, url } = await post('/api/pay/invoice', { serverId, displays, months, email, buyer, inn, kpp });
+      const { number, amount, url } = await post('/api/pay/invoice', { serverId, displays, months, add, email, buyer, inn, kpp });
       if (!/^https?:\/\//.test(url ?? '')) throw new Error('Портал не вернул счёт');
       return { number, amount, url };
     },
@@ -412,7 +413,7 @@ export function createLicense({ dataDir, serverId, proof, cloud = false, now = (
       if (Date.now() > payment.deadline) return donePaying();
       if (Date.now() - Date.parse(lastCheck?.at ?? 0) < 5000) return;
       await this.refresh().catch(() => {});
-      if (payment && (current?.storageUntil ?? null) !== payment.until) donePaying();
+      if (payment && paidFor() !== payment.was) donePaying();
     },
 
     /** Последняя сверка с порталом: { at, ok, error, okAt } или null, если её ещё не было. */

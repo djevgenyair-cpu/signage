@@ -551,7 +551,7 @@ async function viewCustomer(view, id) {
 
 // ---------- Платежи ----------
 const payer = (p, own) => `${own ? '' : custLink(p)}${sub(`${p.buyer ? `${esc(p.buyer)}, ИНН ${esc(p.inn)}<br>` : ''}${esc(p.email)}`)}`;
-const payTerm = (p) => `${screens(p.displays)} на ${p.months === 12 ? 'год' : 'месяц'}`;
+const payTerm = (p) => (p.added ? `+${screens(p.added)} (всего ${p.displays}) до ${ruDay(p.addUntil)}` : `${screens(p.displays)} на ${p.months === 12 ? 'год' : 'месяц'}`);
 const invoiceLink = (p) => `<a href="/pay/${esc(p.id)}/invoice.pdf" target="_blank">счёт № ${p.number}</a>`;
 /** Счета, по которым ждём деньги. */
 const invoiceList = (rows) => {
@@ -568,9 +568,9 @@ function bindPayments(el, rows) {
   const row = (id) => rows.find((p) => p.id === id);
   on(el, 'paid', (id) => {
     const p = row(id);
-    confirmBox({ title: `Счёт № ${p.number} оплачен?`, ok: 'Да, деньги пришли', text: `${rub(p.amount / 100)} от «${esc(p.buyer)}» пришли на расчётный счёт. Подписка продлится сразу.`, run: async () => {
-      const { until } = await api(`/payments/${p.id}/paid`, { method: 'POST' });
-      toast(`Подписка продлена до ${ruDay(until)}`);
+    confirmBox({ title: `Счёт № ${p.number} оплачен?`, ok: 'Да, деньги пришли', text: `${rub(p.amount / 100)} от «${esc(p.buyer)}» пришли на расчётный счёт. ${p.added ? `К подписке сразу добавится ${screens(p.added)}, срок останется прежним.` : 'Подписка продлится сразу.'}`, run: async () => {
+      const { until, displays } = await api(`/payments/${p.id}/paid`, { method: 'POST' });
+      toast(`${p.added ? 'Экраны добавлены' : 'Подписка продлена'}: оплачено ${screens(displays)} до ${ruDay(until)}`);
       route();
     } });
   });

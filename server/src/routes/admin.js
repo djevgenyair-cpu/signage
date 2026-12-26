@@ -189,6 +189,7 @@ export default async function adminRoutes(app, { ctx }) {
   });
 
   // Продление облачной подписки: { displays } → цены; { displays, months, email } → страница оплаты банка.
+  // add вместо displays и months — добавить столько экранов к действующей подписке.
   const viaPortalPay = async (fn) => {
     try {
       return await fn();
@@ -196,27 +197,28 @@ export default async function adminRoutes(app, { ctx }) {
       throw bad(e.message);
     }
   };
-  // Последний счёт: чтобы скачать его снова и не вводить покупателя второй раз. unpaid — срок с тех пор не продлён.
-  const lastInvoice = () => {
-    const saved = db.prepare("SELECT value FROM settings WHERE key = 'last_invoice'").get()?.value;
+  // Последний счёт на продление и на новые экраны: чтобы скачать его снова и не вводить покупателя второй раз.
+  // unpaid — с тех пор срок не продлён, а у счёта на экраны — их число не изменилось.
+  const lastInvoice = (key) => {
+    const saved = db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value;
     if (!saved) return null;
-    const { until, ...invoice } = JSON.parse(saved);
-    return { ...invoice, unpaid: until === license.storageUntil };
+    const { until, maxDisplays, ...invoice } = JSON.parse(saved);
+    return { ...invoice, unpaid: key === 'last_add_invoice' ? maxDisplays === license.maxDisplays : until === license.storageUntil };
   };
   app.post('/license/pay/invoice', async (req) => {
-    const { displays, months, email, buyer, inn, kpp } = req.body || {};
-    const invoice = await viaPortalPay(() => license.payInvoice({ displays, months, email, buyer, inn, kpp }));
-    db.prepare("INSERT INTO settings (key, value) VALUES ('last_invoice', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-      .run(JSON.stringify({ ...invoice, buyer, inn, kpp, until: license.storageUntil }));
+    const { displays, months, add, email, buyer, inn, kpp } = req.body || {};
+    const invoice = await viaPortalPay(() => license.payInvoice({ displays, months, add, email, buyer, inn, kpp }));
+    db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(add == null ? 'last_invoice' : 'last_add_invoice', JSON.stringify({ ...invoice, buyer, inn, kpp, until: license.storageUntil, maxDisplays: license.maxDisplays }));
     return invoice;
   });
   app.post('/license/pay/offer', async (req) => {
-    const o = await viaPortalPay(() => license.payOffer(req.body?.displays ?? Math.max(2, pairedCount())));
-    return { ...o, email: isEmail(auth.login) ? auth.login : '', usedDisplays: pairedCount(), lastInvoice: lastInvoice() };
+    const o = await viaPortalPay(() => license.payOffer(req.body?.displays ?? Math.max(2, pairedCount()), req.body?.add));
+    return { ...o, email: isEmail(auth.login) ? auth.login : '', usedDisplays: pairedCount(), lastInvoice: lastInvoice('last_invoice'), lastAddInvoice: lastInvoice('last_add_invoice') };
   });
   app.post('/license/pay', async (req) => {
-    const { displays, months, email } = req.body || {};
-    return viaPortalPay(() => license.payStart({ displays, months, email, returnUrl: pairing.publicUrl }));
+    const { displays, months, add, email } = req.body || {};
+    return viaPortalPay(() => license.payStart({ displays, months, add, email, returnUrl: pairing.publicUrl }));
   });
 
   // Сверить лицензию с порталом сейчас (кнопка «Проверить сейчас»). Ошибка связи файл не меняет.
@@ -782,7 +784,7 @@ export default async function adminRoutes(app, { ctx }) {
     if (used >= license.maxDisplays) {
       throw new HttpError(
         402,
-        `Лицензий на экраны: ${license.maxDisplays}, все заняты. Удалите ненужный экран или ${license.cloud ? 'увеличьте число экранов в тарифе: info@tveasy.ru' : 'добавьте лицензии в Настройках → Лицензия'}.`,
+        `Лицензий на экраны: ${license.maxDisplays}, все заняты. Удалите ненужный экран или ${license.cloud ? 'оплатите ещё экраны в Настройках → Подписка' : 'добавьте лицензии в Настройках → Лицензия'}.`,
       );
     }
     if (viaPortal) {

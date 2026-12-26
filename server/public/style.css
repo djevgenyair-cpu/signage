@@ -639,7 +639,8 @@ tr td { transition: background .15s; }
 .pay-form .error:empty { display: none; }
 .pay-form input[readonly] { background: var(--surface-2); color: var(--muted); }
 .pay-buyer { display: grid; gap: 12px; margin: 0; padding: 0; border: 0; }
-.pay-buyer[hidden], .pay-invoice[hidden] { display: none; }
+.pay-form [hidden] { display: none; }
+.pay-sum { display: block; margin-bottom: 4px; color: var(--text); font-size: 18px; }
 .pay-buyer legend { padding: 0; margin-bottom: 6px; }
 .pay-invoice { display: grid; gap: 6px; padding: 14px; border: 1px solid var(--accent-line); border-radius: 12px; background: var(--accent-soft); }
 .pay-terms { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }

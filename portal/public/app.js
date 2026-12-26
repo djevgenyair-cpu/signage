@@ -147,19 +147,24 @@ const confirmBox = ({ title, text, ok, cancel, danger, typed, run }) => modal({
 /** Строка поиска и отборы. filters: { ключ: название }. */
 const toolbar = (hint, filters = {}) => `<div class="toolbar"><input type="search" placeholder="${hint}" aria-label="${hint}">
   ${Object.keys(filters).length ? `<div class="chips" role="group" aria-label="Показать">${Object.entries(filters).map(([k, v], i) => `<button type="button" data-filter="${k}" aria-pressed="${!i}">${v}</button>`).join('')}</div>` : ''}</div>`;
-/** draw(запрос, отбор) при каждом изменении; для запросов к порталу — с задержкой. */
+/** Что введено в поиск и какой отбор нажат. */
+const toolbarState = (view) => ({ q: $('input[type=search]', view)?.value ?? '', filter: $('[data-filter][aria-pressed=true]', view)?.dataset.filter ?? '' });
+/** draw(запрос, отбор) сразу и при каждом изменении; для запросов к порталу — с задержкой. Прежние поиск и отбор load() кладёт в view.dataset. */
 function bindToolbar(view, draw, delay = 0) {
-  let filter = $('[data-filter]', view)?.dataset.filter ?? '';
-  let t;
   const q = $('input[type=search]', view);
-  q.oninput = () => (clearTimeout(t), (t = setTimeout(() => draw(q.value.trim(), filter), delay)));
-  on(view, 'filter', (f, b) => {
-    filter = f;
-    view.querySelectorAll('[data-filter]').forEach((x) => x.setAttribute('aria-pressed', x === b));
-    draw(q.value.trim(), filter);
+  const chips = [...view.querySelectorAll('[data-filter]')];
+  const press = (b) => chips.forEach((x) => x.setAttribute('aria-pressed', x === b));
+  const redraw = () => draw(q.value.trim(), toolbarState(view).filter);
+  let t;
+  q.oninput = () => (clearTimeout(t), (t = setTimeout(safe(redraw), delay)));
+  on(view, 'filter', (_, b) => {
+    press(b);
+    return redraw();
   });
-  draw('', filter);
-  return () => draw(q.value.trim(), filter);
+  q.value = view.dataset.keptQ ?? '';
+  const kept = chips.find((b) => b.dataset.filter === view.dataset.keptFilter);
+  if (kept) press(kept);
+  return redraw();
 }
 
 // ---------- Выбор даты ----------
@@ -447,13 +452,13 @@ async function viewKeys(view) {
     <section class="card">${toolbar('Ключ, клиент, e-mail, сервер или основание', { '': 'Все', new: 'Не активированы', active: 'Активированы', revoked: 'Отозваны' })}<div data-list></div></section>`;
   $('#add-key', view).onclick = safe(() => keyDialog());
   let last = 0;
-  bindToolbar(view, safe(async (q, status) => {
+  await bindToolbar(view, async (q, status) => {
     const n = ++last;
     const rows = await api(`/codes?q=${encodeURIComponent(q)}&status=${status}`);
     if (n !== last) return;
     $('[data-list]', view).innerHTML = rows.length ? keyTable(rows) : `<p class="empty">${q || status ? 'Ничего не нашлось.' : 'Ключей пока нет.'}</p>`;
     bindKeys(view, rows);
-  }), 250);
+  }, 250);
 }
 
 // ---------- Клиенты ----------
@@ -640,7 +645,6 @@ async function viewServers(view) {
 
 // ---------- Облако ----------
 const PHASES = { new: ['info', 'Создаётся'], demo: ['info', 'Демо'], grace: ['warn', 'Демо закончилось'], over: ['bad', 'Остановлен по сроку'], paid: ['ok', 'Платный'], stopped: ['warn', 'Остановлен вами'], deleting: ['bad', 'В корзине'] };
-let cloudTimer;
 async function viewCloud(view) {
   const s = await api('/demos');
   const { rules, helper } = s;
@@ -717,15 +721,9 @@ async function viewCloud(view) {
       } }), true],
     ];
   });
-  // Пока сервер создаётся или удаляется, страница обновляется сама, если на ней ничего не открыто.
-  clearTimeout(cloudTimer);
+  // Пока сервер создаётся или удаляется, раздел обновляется чаще.
   const busy = s.demos.some((d) => d.phase === 'new' || d.state === 'starting' || (d.phase === 'deleting' && (d.state !== 'trash' || (d.purgeAt && helper.online))));
-  const refresh = () => {
-    if (location.hash !== '#cloud') return;
-    if ($('dialog') || $('#menu').matches(':popover-open') || view.contains(document.activeElement)) cloudTimer = setTimeout(refresh, 5000);
-    else route();
-  };
-  if (busy) cloudTimer = setTimeout(refresh, 5000);
+  return busy ? 5000 : undefined;
 }
 
 // ---------- Журнал ----------
@@ -833,48 +831,128 @@ async function settingsLicense(el) {
 
 // ---------- Каркас ----------
 const views = { home: viewHome, customers: viewCustomers, cloud: viewCloud, servers: viewServers, keys: viewKeys, payments: viewPayments, log: viewLog, settings: viewSettings };
+const REFRESH = 30_000; // как часто открытый раздел обновляется сам; view может вернуть свой срок
+const RETRY = 5000; // через сколько попробовать снова, если обновление помешало бы
 let routeNo = 0;
 let shown = null;
+let pace = REFRESH;
+let loadedAt = 0;
+let refreshTimer;
+let offline = false;
+/** Обновление помешает: открыто окно или меню, заполняется форма, выделен текст, нажата кнопка мыши. */
+function inUse() {
+  const view = $('#view');
+  const field = (el) => el.matches('input:not([type=search]), textarea, select');
+  const selection = getSelection();
+  return !!$('dialog') || $('#menu').matches(':popover-open') || view.matches(':active') || (view.contains(document.activeElement) && field(document.activeElement))
+    || (!selection.isCollapsed && view.contains(selection.anchorNode)) || [...view.querySelectorAll('input:not([type=search]), textarea')].some((el) => el.value !== el.defaultValue || el.checked !== el.defaultChecked);
+}
+function schedule(ms) {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(refresh, ms);
+}
+/** Обновить открытый раздел незаметно. Скрытая вкладка ждёт, пока её откроют. */
+async function refresh() {
+  if (!token || document.hidden) return;
+  if (shown !== location.hash || inUse()) return schedule(RETRY);
+  const n = routeNo;
+  loadedAt = Date.now();
+  schedule(pace);
+  try {
+    const page = await load(shown);
+    offline = false;
+    if (n !== routeNo || !token) return;
+    // Пока данные загружались, на странице могли начать что-то делать.
+    if (inUse() || !sameToolbar(page)) return schedule(RETRY);
+    show(page, true);
+    schedule(pace);
+  } catch (e) {
+    if (n !== routeNo || !token) return;
+    if (!offline) toast(`Данные не обновляются: ${e instanceof TypeError ? 'нет связи с порталом' : e.message}`);
+    offline = true;
+  }
+}
+document.addEventListener('visibilitychange', () => !document.hidden && token && schedule(Math.max(0, loadedAt + pace - Date.now())));
+
+const viewOf = (hash) => {
+  const [name, arg] = hash.slice(1).split('/');
+  return [Object.hasOwn(views, name) ? name : 'home', arg];
+};
+/** Готовая страница раздела. На той же странице поиск и отбор остаются. */
+async function load(hash) {
+  const [v, arg] = viewOf(hash);
+  const page = document.createElement('div');
+  page.className = 'page';
+  if (shown === hash) {
+    const { q, filter } = toolbarState($('#view'));
+    page.dataset.keptQ = q;
+    page.dataset.keptFilter = filter;
+  }
+  page.pace = (await views[v](page, arg)) ?? REFRESH;
+  return page;
+}
+/** Поиск и отбор не изменились, пока страница загружалась. */
+const sameToolbar = (page) => {
+  const { q, filter } = toolbarState($('#view'));
+  return q === page.dataset.keptQ && filter === page.dataset.keptFilter;
+};
+/** Показать страницу. На той же странице остаются раскрытые подсказки, фокус и прокрутка. quiet — если ничего не изменилось, не трогать её. */
+function show(page, quiet) {
+  const hash = location.hash;
+  const old = $('#view').firstElementChild;
+  pace = page.pace ?? REFRESH;
+  if (shown === hash && old) {
+    const opened = [...old.querySelectorAll('details[open] > summary')].map((x) => x.textContent);
+    page.querySelectorAll('details > summary').forEach((x) => opened.includes(x.textContent) && (x.parentElement.open = true));
+    if (quiet && old.innerHTML === page.innerHTML) return;
+    const at = old.contains(document.activeElement) ? document.activeElement : null;
+    const caret = at?.type === 'search' && [at.selectionStart, at.selectionEnd];
+    const scrolled = [...old.querySelectorAll('.table-wrap')].map((x) => x.scrollLeft);
+    $('#view').replaceChildren(page);
+    page.querySelectorAll('.table-wrap').forEach((x, i) => (x.scrollLeft = scrolled[i] ?? 0));
+    const same = at && [...page.querySelectorAll(at.tagName)].find((x) => x.outerHTML === at.outerHTML);
+    same?.focus({ preventScroll: true });
+    if (same && caret) same.setSelectionRange(...caret);
+  } else {
+    $('#view').replaceChildren(page);
+    scrollTo(0, 0);
+  }
+  shown = hash;
+  document.title = `${$('h1', page)?.textContent ?? 'Портал'} · TVEasy`;
+}
 async function route() {
   if (!token) return;
   const n = ++routeNo;
   const hash = location.hash;
-  const [name, arg] = hash.slice(1).split('/');
-  if (name === 'demo') return location.replace('#cloud'); // прежний адрес раздела
-  const v = Object.hasOwn(views, name) ? name : 'home';
+  if (hash.slice(1).split('/')[0] === 'demo') return location.replace('#cloud'); // прежний адрес раздела
+  const [v] = viewOf(hash);
   document.querySelectorAll('.side nav a').forEach((a) => (a.getAttribute('href') === `#${v}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   $('.side').classList.remove('open');
   $('#menu-toggle').setAttribute('aria-expanded', 'false');
-  const page = document.createElement('div');
-  page.className = 'page';
+  loadedAt = Date.now();
+  let page;
   try {
-    await views[v](page, arg);
+    page = await load(hash);
   } catch (e) {
     if (!token || n !== routeNo) return;
+    schedule(REFRESH);
     if (shown === hash) return toast(e.message);
+    page = document.createElement('div');
+    page.className = 'page';
     page.innerHTML = `${head('Не удалось открыть раздел', esc(e.message))}<div><button data-retry>Повторить</button></div>`;
     on(page, 'retry', route);
   }
   if (n !== routeNo) return; // пока раздел загружался, открыли другой
-  const old = $('#view').firstElementChild;
-  // После действия на той же странице поиск и отбор остаются.
-  const q = shown === hash && old && $('input[type=search]', old)?.value;
-  const filter = shown === hash && old && $('[data-filter][aria-pressed=true]', old)?.dataset.filter;
-  $('#view').replaceChildren(page);
-  if (filter) $(`[data-filter="${filter}"]`, page)?.click();
-  if (q) {
-    $('input[type=search]', page).value = q;
-    $('input[type=search]', page).oninput();
-  }
-  if (shown !== hash) scrollTo(0, 0);
-  shown = hash;
-  document.title = `${$('h1', page)?.textContent ?? 'Портал'} · TVEasy`;
+  if (shown === hash && page.dataset.keptQ !== undefined && !sameToolbar(page)) return route();
+  show(page);
+  schedule(pace);
 }
 window.onhashchange = route;
 $('#menu-toggle').onclick = (e) => e.target.setAttribute('aria-expanded', $('.side').classList.toggle('open'));
 function logout() {
   token = null;
   shown = null;
+  clearTimeout(refreshTimer);
   localStorage.removeItem('portalToken');
   document.querySelectorAll('dialog').forEach((d) => d.close());
   $('#view').replaceChildren();

@@ -24,6 +24,9 @@
 **Container Manager → Проект → tveasy-site → Действие → Собрать**. Ссылки на скачивание сами ведут на
 последний выпуск.
 
-**Если проект уже стоит под именем `signage-site` или `tvizion-site`,** переделывать его не нужно: образы с этими
-именами обновляются вместе с новым. Чтобы перейти на новое имя, замените в своём `docker-compose.yml` только строку
-`image:` на `ghcr.io/djevgenyair-cpu/tveasy-site:latest` и нажмите **Собрать**. Папку проекта не переименовывайте.
+**Если проект создан раньше под другим именем,** он продолжает работать и обновляться. Чтобы назвать его `tveasy-site`:
+
+1. **Container Manager → Проект** → ваш проект → **Остановить**, **Действие → Удалить**. Папку проекта с файлами не удаляйте.
+2. В **File Station** переименуйте папку проекта в `docker/tveasy-site`.
+3. В `docker-compose.yml` из этой папки поставьте `image: ghcr.io/djevgenyair-cpu/tveasy-site:latest` и `container_name: tveasy-site`.
+4. **Проект → Создать**: имя `tveasy-site`, путь `/docker/tveasy-site`, существующий `docker-compose.yml`.

@@ -308,11 +308,9 @@ sudo apt install ./tveasy-player_0.10.0_amd64.deb   # плеер: сервер �
 
 Плеер после обновления перезапустите (`systemctl --user restart tveasy-player`) или перезагрузите компьютер.
 
-**Переход с 0.6.0 и более ранних.** Раньше пакеты назывались `tvizion-server` и `tvizion-player`, а до 0.5.1
-включительно — `signage-server` и `signage-player`. Новые заменяют
+**Переход с 0.6.0 и более ранних.** Раньше пакеты назывались иначе, новые `tveasy-server` и `tveasy-player` заменяют
 их сами. Сервер переносит базу, ролики, порт, логин и пароль в `/var/lib/tveasy-server` и
 `/etc/tveasy-server/tveasy-server.env`; служба теперь `tveasy-server`. Плеер нужно привязать к экрану заново.
-Остатки старого пакета сервера после проверки можно убрать: `sudo apt purge tvizion-server signage-server`.
 
 ## 5. Удаление
 
